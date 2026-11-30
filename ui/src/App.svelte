@@ -22,7 +22,8 @@
   import GeneralSettings from './lib/GeneralSettings.svelte';
   import SyncSettings from './lib/SyncSettings.svelte';
   import ArtworkSettings from './lib/ArtworkSettings.svelte';
-  import { modal, trap } from './lib/a11y';
+  import { Button, Icon, Modal } from '@ui';
+  import { trap } from './lib/a11y';
   import { tick } from 'svelte';
   import PackageView from './lib/PackageView.svelte';
   import MarketplaceView from './lib/MarketplaceView.svelte';
@@ -378,7 +379,7 @@
 
 <svelte:window on:keydown={onWindowKey} />
 <main>
-  <button class="nav-toggle" aria-label="Menu" aria-expanded={navOpen} aria-controls="sidebar" bind:this={navToggleEl} on:click={() => (navOpen = !navOpen)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <button class="nav-toggle" aria-label="Menu" aria-expanded={navOpen} aria-controls="sidebar" bind:this={navToggleEl} on:click={() => (navOpen = !navOpen)}><Icon name="list" size={20} /></button>
   {#if navOpen}<div class="nav-backdrop" role="presentation" on:click={() => (navOpen = false)}></div>{/if}
   <aside id="sidebar" class:open={navOpen} aria-label="Primary navigation" use:trap={navOpen}><div class="brand"><span class="mark">τ</span><span>Tau Omega<small>Library companion</small></span></div>
   <div class="active-context">
@@ -389,7 +390,7 @@
         <small>{path ? ($cardDevice?.device === 'game_bub' ? 'Game Bub' : 'Analogue Pocket') : 'Open a card to begin'}</small>
         {#if path && page !== 'workbench' && pendingFor(path, pendingTick)}<small class="ctx-pending">{pendingFor(path, pendingTick)} pending</small>{/if}
       </span>
-      <svg class="active-context-chevron" class:open={showSwitcher} viewBox="0 0 24 24" fill="none" width="14" height="14" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <Icon name="caret-down" size={14} className={`active-context-chevron ${showSwitcher ? 'open' : ''}`} />
     </button>
     {#if showSwitcher}
       <div class="switcher-backdrop" role="presentation" on:click={() => showSwitcher = false}></div>
@@ -412,7 +413,7 @@
     {#if $musicFeatures.appearance}<button class:active={page === 'appearance'} on:click={() => page = 'appearance'}>Appearance</button>{/if}
     {#if $musicFeatures.halcyon}<button class:active={page === 'halcyon'} on:click={() => page = 'halcyon'}>Halcyon EQ</button>{/if}
     {#if $developerTools}
-      <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:open={devOpen || devItems.includes(page)}><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><Icon name="caret-down" size={14} className={devOpen || devItems.includes(page) ? 'open' : ''} /></button>
       {#if devOpen || devItems.includes(page)}
         <div class="nav-sub" id="dev-tools">
           <button class:active={page === 'builds'} on:click={() => page = 'builds'}>Builds</button>
@@ -422,7 +423,7 @@
         </div>
       {/if}
     {/if}
-    <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:open={moreOpen}><path d="m6 9 6 6 6-6"/></svg></button>
+    <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen ? 'open' : ''} /></button>
     {#if moreOpen || moreItems.includes(page)}
       <div class="nav-sub" id="more-tools">
         {#if SHOW_LEGACY_TOOLS}
@@ -435,7 +436,7 @@
         <button class:active={page === 'settings'} on:click={() => page = 'settings'}>Settings</button>
       </div>
     {/if}
-    <button class="nav-group" class:has-active={helpItems.includes(page)} aria-expanded={helpOpen || helpItems.includes(page)} aria-controls="help-nav" on:click={toggleHelp}><span>Help</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:open={helpOpen || helpItems.includes(page)}><path d="m6 9 6 6 6-6"/></svg></button>
+    <button class="nav-group" class:has-active={helpItems.includes(page)} aria-expanded={helpOpen || helpItems.includes(page)} aria-controls="help-nav" on:click={toggleHelp}><span>Help</span><Icon name="caret-down" size={14} className={helpOpen || helpItems.includes(page) ? 'open' : ''} /></button>
     {#if helpOpen || helpItems.includes(page)}
       <div class="nav-sub" id="help-nav">
         <button class:active={page === 'help'} on:click={() => page = 'help'}>Using Tau Omega</button>
@@ -508,33 +509,32 @@
 {#if $manualAdd.open}{#key $manualAdd.initial}<ManualAddSheet card={path} initial={$manualAdd.initial} close={() => { manualAdd.set({ open: false, initial: '' }); void openFolder(); }} />{/key}{/if}
 
 {#if tauUpdateZip}
-  <div class="tau-upd-backdrop" role="presentation" on:click={() => (tauUpdateZip = '')}></div>
-  <div class="tau-upd-sheet" role="dialog" aria-modal="true" aria-labelledby="tau-upd-title" use:modal>
-    <div class="tau-upd-head">
-      <h2 id="tau-upd-title">Update Tau</h2>
-      <button class="quiet" aria-label="Close update" on:click={() => (tauUpdateZip = '')}>✕</button>
-    </div>
-    <div class="tau-upd-body">
-      <UpdatePlanView zipPath={tauUpdateZip} cardPath={path} on:installed={() => { void openFolder(); }} />
-    </div>
-  </div>
+  <Modal title="Update Tau" titleId="tau-upd-title" size="lg" closeAriaLabel="Close update" on:close={() => (tauUpdateZip = '')}>
+    <UpdatePlanView zipPath={tauUpdateZip} cardPath={path} on:installed={() => { void openFolder(); }} />
+  </Modal>
 {/if}
 
 {#if page === 'compare' && coreCopyPlan}
-  <section class="move-review" aria-labelledby="move-review-title">
-    <div class="move-review-card">
-      <p class="eyebrow">TRANSFER CONFIRMATION</p>
-      <h2 id="move-review-title">Copy or move this library?</h2>
-      <p>{coreCopyPlan.new_files} new · {coreCopyPlan.updates} updated · {coreCopyPlan.unchanged} unchanged · {size(coreCopyPlan.bytes_to_write)} to write</p>
-      <label><input type="checkbox" bind:checked={moveSource}/> Move after the destination copy verifies</label>
-      {#if moveSource}
-        <label for="move-backup">External backup folder</label>
-        <div class="picker-row"><input id="move-backup" type="text" bind:value={moveBackupPath} placeholder="/Users/me/Documents/Tau Backups"/><button class="picker" on:click={() => chooseFolder('backup')}>Choose</button></div>
-        <label><input type="checkbox" bind:checked={approveDeletion}/> I understand every source file will be backed up, then removed after verification.</label>
-      {/if}
-      <div class="move-actions"><button on:click={() => coreCopyPlan = null}>Cancel</button><button class="danger" on:click={runCoreCopy}>{moveSource ? 'Confirm, backup and move' : 'Confirm and copy'}</button></div>
-    </div>
-  </section>
+  <Modal
+    eyebrow="TRANSFER CONFIRMATION"
+    title="Copy or move this library?"
+    titleId="move-review-title"
+    size="md"
+    className="move-review-card"
+    on:close={() => (coreCopyPlan = null)}
+  >
+    <p>{coreCopyPlan.new_files} new · {coreCopyPlan.updates} updated · {coreCopyPlan.unchanged} unchanged · {size(coreCopyPlan.bytes_to_write)} to write</p>
+    <label><input type="checkbox" bind:checked={moveSource}/> Move after the destination copy verifies</label>
+    {#if moveSource}
+      <label for="move-backup">External backup folder</label>
+      <div class="picker-row"><input id="move-backup" type="text" bind:value={moveBackupPath} placeholder="/Users/me/Documents/Tau Backups"/><Button variant="secondary" size="sm" on:click={() => chooseFolder('backup')}>Choose</Button></div>
+      <label><input type="checkbox" bind:checked={approveDeletion}/> I understand every source file will be backed up, then removed after verification.</label>
+    {/if}
+    <svelte:fragment slot="footer">
+      <Button variant="secondary" size="sm" on:click={() => (coreCopyPlan = null)}>Cancel</Button>
+      <Button variant="primary" size="sm" on:click={runCoreCopy}>{moveSource ? 'Confirm, backup and move' : 'Confirm and copy'}</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 
 <style>
@@ -550,17 +550,7 @@
      as an inert, unstyled, non-overlaying block until this moved. */
   @font-face { font-family: 'Space Grotesk'; src: url('/assets/SpaceGrotesk-VariableFont_wght.ttf') format('truetype'); font-style: normal; font-weight: 300 700; font-display: swap; }
   :global(:root), :global(body) { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; }
-  .tau-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);z-index:60}
-  .tau-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 48px);display:flex;flex-direction:column;background:var(--bg-app);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:61;overflow:hidden}
-  .tau-upd-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border-subtle)}
-  .tau-upd-head h2{margin:0;font-size:16px}
-  .tau-upd-body{padding:16px 18px;overflow:auto}
-  .move-review { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: var(--bg-backdrop); }
-  .move-review-card { width: min(560px, 100%); display: grid; gap: 14px; padding: 28px; border: 1px solid var(--border-strong); border-radius: 15px; background: var(--bg-card); box-shadow: 0 24px 80px rgb(0 0 0 / 40%); }
-  .move-review-card > p:not(.eyebrow) { color: var(--text-secondary); margin: 0; }
-  .move-review-card label { color: var(--text); font-size: 13px; line-height: 1.5; }
-  .move-review-card input[type='text'] { width: 100%; color: var(--text); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 13px; }
-  .move-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
-  .move-actions button:first-child { padding: 11px 14px; background: var(--bg-btn); color: var(--text); }
-  .move-actions .danger { padding: 11px 14px; background: var(--accent-solid); color: var(--accent-on-solid); font-weight: 700; }
+  :global(.move-review-card) > p { color: var(--text-secondary); margin: 0; }
+  :global(.move-review-card) label { color: var(--text); font-size: 13px; line-height: 1.5; }
+  :global(.move-review-card) input[type='text'] { width: 100%; color: var(--text); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 13px; }
 </style>

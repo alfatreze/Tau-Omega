@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button, Tabs } from '@ui';
   import OmegaUpdate from './OmegaUpdate.svelte';
   import type { CheckSummary, LayoutView, ScreenshotEntry, Setting, TaudReport } from './types';
 
@@ -46,24 +47,6 @@
   $: visibleTabs = showMusicTab ? TABS : TABS.filter(([id]) => id !== 'sync');
   $: if (!showMusicTab && tab === 'sync') tab = 'general';
 
-  function tabKey(e: KeyboardEvent) {
-    const i = visibleTabs.findIndex(([t]) => t === tab);
-    const next =
-      e.key === 'ArrowRight'
-        ? (i + 1) % visibleTabs.length
-        : e.key === 'ArrowLeft'
-          ? (i + visibleTabs.length - 1) % visibleTabs.length
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? visibleTabs.length - 1
-              : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    tab = visibleTabs[next][0];
-    requestAnimationFrame(() => document.getElementById(`settings-tab-${tab}`)?.focus());
-  }
-
   let showManualPath = false;
   const size = (bytes: number) =>
     bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -79,22 +62,14 @@
     </div>
   </header>
 
-  <div class="settings-tabs" role="tablist" aria-label="Settings categories" tabindex="-1" on:keydown={tabKey}>
-    {#each visibleTabs as [id, text] (id)}
-      <button
-        id={`settings-tab-${id}`}
-        type="button"
-        role="tab"
-        class:current={tab === id}
-        aria-selected={tab === id}
-        aria-controls={`settings-panel-${id}`}
-        tabindex={tab === id ? 0 : -1}
-        on:click={() => (tab = id)}
-      >
-        {text}
-      </button>
-    {/each}
-  </div>
+  <Tabs
+    className="settings-tabs"
+    idPrefix="settings"
+    ariaLabel="Settings categories"
+    items={visibleTabs.map(([id, text]) => ({ id, label: text }))}
+    value={tab}
+    onChange={(next) => (tab = next as SettingsTab)}
+  />
 
   <div id={`settings-panel-${tab}`} role="tabpanel" aria-labelledby={`settings-tab-${tab}`} class="settings-panel" tabindex="-1">
     {#if tab === 'general'}
@@ -108,14 +83,14 @@
           <div>
             <div class="safety-row">
               <strong>Card write protection</strong>
-              <span class="chip capable">Enabled</span>
+              <Badge tone="accent">Enabled</Badge>
             </div>
             <p>Card writes stay off until you review and confirm an explicit plan. Moves require a verified external backup and a second confirmation.</p>
           </div>
           <div>
             <div class="safety-row">
               <strong>Local-only storage</strong>
-              <span class="chip capable">Local only</span>
+              <Badge tone="accent">Local only</Badge>
             </div>
             <p>Paths, reports, and job journals stay on this computer. Tau Omega never uploads your media or metadata.</p>
           </div>
@@ -134,8 +109,8 @@
           <p>Choose a core’s <code>interact_persist.json</code> to read its saved values. This never writes to the card.</p>
           <div class="picker-row">
             <input bind:value={settingsPath} placeholder="/Volumes/Pocket/Settings/.../interact_persist.json" />
-            <button class="picker" on:click={choose}>Choose</button>
-            <button class="primary" on:click={read}>Read</button>
+            <Button variant="secondary" size="sm" on:click={choose}>Choose</Button>
+            <Button variant="primary" size="sm" on:click={read}>Read</Button>
           </div>
           <p class="notice" role="status">{notice}</p>
           {#if layoutView}
@@ -193,8 +168,8 @@
           </p>
           <div class="picker-row">
             <input bind:value={screenshotCardPath} placeholder="/Volumes/Pocket" />
-            <button class="picker" on:click={chooseScreenshotCard}>Choose</button>
-            <button class="primary" on:click={browseScreenshots}>Browse</button>
+            <Button variant="secondary" size="sm" on:click={chooseScreenshotCard}>Choose</Button>
+            <Button variant="primary" size="sm" on:click={browseScreenshots}>Browse</Button>
           </div>
           <p class="notice" role="status">{screenshotsNotice}</p>
 
@@ -283,15 +258,15 @@
           {/if}
 
           <p class="manual-toggle">
-            <button class="quiet" on:click={() => (showManualPath = !showManualPath)}>
+            <Button variant="ghost" size="xs" on:click={() => (showManualPath = !showManualPath)}>
               {showManualPath ? 'Hide' : 'Or decode a screenshot from elsewhere…'}
-            </button>
+            </Button>
           </p>
           {#if showManualPath}
             <div class="picker-row">
               <input bind:value={qrPath} placeholder="/path/to/screenshot.png" />
-              <button class="picker" on:click={chooseQr}>Choose</button>
-              <button class="primary" on:click={decodeQr}>Decode</button>
+              <Button variant="secondary" size="sm" on:click={chooseQr}>Choose</Button>
+              <Button variant="primary" size="sm" on:click={decodeQr}>Decode</Button>
             </div>
           {/if}
         </div>
@@ -301,31 +276,8 @@
 </section>
 
 <style>
-  .settings-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    border-bottom: 1px solid var(--border);
+  :global(.settings-tabs) {
     margin: 0 0 18px;
-  }
-  .settings-tabs [role='tab'] {
-    padding: 10px 14px;
-    font-size: 13.5px;
-    color: var(--text-secondary);
-    background: transparent;
-    border-radius: 8px 8px 0 0;
-  }
-  .settings-tabs [role='tab']:hover {
-    color: var(--text);
-    background: var(--bg-card);
-  }
-  .settings-tabs [role='tab'].current {
-    color: var(--accent);
-    box-shadow: inset 0 -2px 0 var(--accent-solid);
-  }
-  .settings-tabs [role='tab']:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
   .settings-panel {
     outline: none;
@@ -384,5 +336,5 @@
   .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .manual-toggle { margin: 14px 0 0; }
-  .manual-toggle button { padding: 0; font-size: 12px; color: var(--text-muted); text-decoration: underline; }
+  .manual-toggle :global(button) { padding: 0; font-size: 12px; color: var(--text-muted); text-decoration: underline; }
 </style>

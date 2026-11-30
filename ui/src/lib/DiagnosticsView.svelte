@@ -2,6 +2,7 @@
   // Send diagnostics: reads what a Check run left on the open card and packs it into one zip to attach to a bug
   // report. Read-only on the card; the zip is written to a folder you choose, outside the card. Nothing is uploaded.
   import { open } from '@tauri-apps/plugin-dialog';
+  import { Button } from '@ui';
   import { diagRead, diagZip, errorMessage } from './tau-api';
   import type { DiagView } from './types';
 
@@ -49,9 +50,9 @@
     <p class="dg-note" role="status">Open a card in Cards first.</p>
   {:else}
     <div class="dg-actions">
-      <button class="quiet" disabled={loading} on:click={read}>{loading ? 'Reading…' : 'Read card again'}</button>
-      <button class="quiet" disabled={!view || loading} on:click={copySummary}>Copy summary</button>
-      <button class="primary" disabled={!view || loading || !anyEvidence} title={!anyEvidence && view ? 'There is no Check result to send yet.' : ''} on:click={createZip}>Create zip…</button>
+      <Button variant="ghost" disabled={loading} on:click={read}>{loading ? 'Reading…' : 'Read card again'}</Button>
+      <Button variant="ghost" disabled={!view || loading} on:click={copySummary}>Copy summary</Button>
+      <Button variant="primary" disabled={!view || loading || !anyEvidence} title={!anyEvidence && view ? 'There is no Check result to send yet.' : ''} on:click={createZip}>Create zip…</Button>
     </div>
     {#if notice}<p class="dg-note" role="status">{notice}</p>{/if}
     {#if error}<p class="dg-bad" role="alert">{error}</p>{/if}
@@ -94,9 +95,6 @@
   .dg{display:grid;gap:12px;align-content:start}
   .dg h3,.dg p:not(.eyebrow){margin:0}
   .dg-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .dg button{padding:8px 12px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  .dg button.quiet{background:transparent}.dg button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
-  .dg button:disabled{opacity:.5;cursor:not-allowed}
   .dg-note{padding:8px 12px;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px;font-size:13px}
   .dg-bad{color:var(--danger-text);font-size:13px}
   .dg-card{border:1px solid var(--border);background:var(--bg-surface);border-radius:10px;padding:12px;display:grid;gap:6px}

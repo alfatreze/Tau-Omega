@@ -7,6 +7,7 @@
   // card and core so switching cards switches the list.
   import { onDestroy, onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import { Button, EmptyState, Icon, Modal, Tabs } from '@ui';
   import { cancelJob, cardBreakdown, ledgerForget, checkStorageCapacity, detectConnection, ejectCard, readbackStatus, explainError, executeChanges, getPrefs, listHistory, listLibrary, listLibrarySaved, newJobId, onProgress, planChanges, albumThumbnails, imageThumbnail, setPrefs } from './tau-api';
   import { modal } from './a11y';
   import VirtualList from './VirtualList.svelte';
@@ -704,7 +705,7 @@
             {/if}
           </span>
           <span class="wb-connwrap">
-            <button class="wb-conn" aria-haspopup="menu" aria-expanded={advMenu} title="Options for advanced users" on:click={() => (advMenu = !advMenu)}>Advanced ▾</button>
+            <button class="wb-conn" aria-haspopup="menu" aria-expanded={advMenu} title="Options for advanced users" on:click={() => (advMenu = !advMenu)}>Advanced <Icon name="caret-down" size={11} /></button>
             {#if advMenu}
               <div class="wb-menu" role="menu">
                 <button role="menuitem" on:click={() => { advMenu = false; skipOptions = true; }} title="Leave out long silence at the start and end of tracks when you sync">Skip silence options…</button>
@@ -712,27 +713,27 @@
               </div>
             {/if}
           </span>
-          {#if connected !== false}<button class="wb-eject quiet" disabled={busy || ejecting} title="Unmount the card so it is safe to unplug" on:click={eject}>{ejecting ? 'Ejecting…' : 'Eject safely'}</button>{/if}
+          {#if connected !== false}<Button variant="ghost" size="xs" className="wb-eject" disabled={busy || ejecting} title="Unmount the card so it is safe to unplug" on:click={eject}>{ejecting ? 'Ejecting…' : 'Eject safely'}</Button>{/if}
         {/if}
       </div>
     </div>
     <button class="wb-refresh" class:spin={spinning} aria-label="Refresh this card" title={`${refreshedAt ? `Refresh · updated ${refreshedAt}` : 'Refresh'}${card && (card.files_reused || card.files_read) ? ` · ${(card.files_reused ?? 0) + (card.files_read ?? 0)} files checked, ${card.files_read ?? 0} read` : ''}`} on:click={doRefresh}>
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
+      <Icon name="arrow-clockwise" size={18} />
     </button>
   </header>
 
   {#if disconnected}
     {#if ejectedSafely}
-      <div class="wb-banner" role="status"><span>Safely ejected. You can unplug it now. Your pending changes are kept; plug it back in to continue.</span><button class="quiet" on:click={doRefresh}>Check again</button></div>
+      <div class="wb-banner" role="status"><span>Safely ejected. You can unplug it now. Your pending changes are kept; plug it back in to continue.</span><Button variant="ghost" size="xs" on:click={doRefresh}>Check again</Button></div>
     {:else}
-      <div class="wb-banner" role="alert"><span>This card is disconnected. Your pending changes are kept; reconnect it to continue.</span><button class="quiet" on:click={doRefresh}>Check again</button></div>
+      <div class="wb-banner" role="alert"><span>This card is disconnected. Your pending changes are kept; reconnect it to continue.</span><Button variant="ghost" size="xs" on:click={doRefresh}>Check again</Button></div>
     {/if}
   {/if}
   {#if lastFailed && !run}
-    <div class="wb-banner wb-banner-fail" role="alert"><span>Your last sync didn't finish. Nothing was lost; open the details to see what happened.</span><span class="wb-banner-actions"><button class="quiet" on:click={() => openHistory('latest')}>See what happened</button><button class="quiet" on:click={dismissFailure}>Dismiss</button></span></div>
+    <div class="wb-banner wb-banner-fail" role="alert"><span>Your last sync didn't finish. Nothing was lost; open the details to see what happened.</span><span class="wb-banner-actions"><Button variant="ghost" size="xs" on:click={() => openHistory('latest')}>See what happened</Button><Button variant="ghost" size="xs" on:click={dismissFailure}>Dismiss</Button></span></div>
   {/if}
   {#if noCard}
-    <section class="empty"><div class="empty-art">◒</div><h2>No card selected</h2><p>Connect your Pocket or a card reader, or choose a card on the Cards screen. It will appear here automatically.</p></section>
+    <EmptyState icon="handheld" title="No card selected" description="Connect your Pocket or a card reader, or choose a card on the Cards screen. It will appear here automatically." />
   {:else}
   {#if playlist}
     <div class="wb-info" role="note" aria-label="How this core plays music"><strong>{coreLabel || 'This core'} plays music from playlists only.</strong>
@@ -803,9 +804,15 @@
         <div class="wb-empty" role="alert"><b>Couldn't read this core's music folder</b><p>{cardError}</p><button class="quiet" on:click={reloadCard}>Try again</button></div>
       {:else if card}
         <div class="wb-tabs">
-          <div class="wb-tablist" role="tablist" aria-label="View">
-            {#each ['albums', 'artists', 'tracks', 'playlists'] as t}<button role="tab" aria-selected={view === t} class:on={view === t} on:click={() => { view = t as typeof view; pocketPicked = new Set(); }}>{t[0].toUpperCase() + t.slice(1)}</button>{/each}
-          </div>
+          <Tabs
+            variant="pill"
+            className="wb-tablist"
+            idPrefix="wb"
+            ariaLabel="View"
+            items={['albums', 'artists', 'tracks', 'playlists'].map((t) => ({ id: t, label: t[0].toUpperCase() + t.slice(1) }))}
+            value={view}
+            onChange={(next) => { view = next as typeof view; pocketPicked = new Set(); }}
+          />
           <input class="wb-search inline" bind:value={pocketSearch} placeholder="Search" aria-label="Search the Pocket" />
           {#if view === 'albums'}<select class="wb-sort" aria-label="Sort albums on the Pocket" bind:value={sort}><option value="artist">Artist A–Z</option><option value="title">Title A–Z</option><option value="largest">Largest first</option><option value="smallest">Smallest first</option></select>{/if}
         </div>
@@ -878,14 +885,18 @@
 </section>
 
 {#if dialog === 'review'}
-  <div class="wb-veil" role="presentation" on:click={() => (dialog = null)}></div>
-  <div class="wb-modal" role={slowWarn ? 'alertdialog' : 'dialog'} aria-labelledby="rev-t" aria-describedby={slowWarn ? 'slow-d' : undefined} use:modal>
+  <Modal
+    role={slowWarn ? 'alertdialog' : 'dialog'}
+    title={reviewError ? "This can't be synced yet" : `Ready to sync to ${cardLabel}?`}
+    titleId="rev-t"
+    ariaDescribedby={slowWarn ? 'slow-d' : undefined}
+    size="sm"
+    className="wb-modal"
+    on:close={() => (dialog = null)}
+  >
     {#if reviewError}
-      <h2 id="rev-t">This can't be synced yet</h2>
       <p role="alert">{reviewError}</p>
-      <div class="wb-modal-actions"><button class="primary" data-autofocus on:click={() => (dialog = null)}>Back</button></div>
     {:else if review}
-      <h2 id="rev-t">Ready to sync to {cardLabel}?</h2>
       <dl class="wb-review">
         {#if adds.length}<div><dt>Add</dt><dd>{plural(review.new_files + review.updated_files, 'track')} · {size(review.bytes_to_write)}{review.unchanged_files ? ` (${review.unchanged_files} already up to date)` : ''}</dd></div>{/if}
         {#if review.converted_files}<div><dt>Convert</dt><dd>{plural(review.converted_files, 'file')} the Pocket cannot play become FLAC or MP3 copies. Your originals are not changed.</dd></div>{/if}
@@ -923,25 +934,34 @@
       {/if}
       {#each review.warnings as w}<p class="wb-fine">⚠ {w.message}</p>{/each}
       <p class="wb-fine">Your music on this computer is never changed. Every file is verified, then the index is written last.</p>
-      <div class="wb-modal-actions"><button class="quiet" data-autofocus={slowWarn ? '' : undefined} on:click={() => (dialog = null)}>Back</button><button class="primary" data-autofocus={slowWarn ? undefined : ''} on:click={confirmSync}>{slowWarn ? 'Sync anyway' : 'Confirm and start'}</button></div>
     {/if}
-  </div>
+    <svelte:fragment slot="footer">
+      {#if reviewError}
+        <Button variant="primary" size="sm" autofocus={true} on:click={() => (dialog = null)}>Back</Button>
+      {:else if review}
+        <Button variant="ghost" size="sm" autofocus={slowWarn} on:click={() => (dialog = null)}>Back</Button>
+        <Button variant="primary" size="sm" autofocus={!slowWarn} on:click={confirmSync}>{slowWarn ? 'Sync anyway' : 'Confirm and start'}</Button>
+      {/if}
+    </svelte:fragment>
+  </Modal>
 {/if}
 
 {#if dialog === 'first-remove'}
-  <div class="wb-veil" role="presentation" on:click={() => (dialog = null)}></div>
-  <div class="wb-modal" role="alertdialog" aria-labelledby="fr-t" use:modal>
-    <h2 id="fr-t">Remove from the Pocket?</h2>
+  <Modal role="alertdialog" title="Remove from the Pocket?" titleId="fr-t" size="sm" className="wb-modal" on:close={() => (dialog = null)}>
     <p>Removals are only <b>marked</b> now. Nothing is deleted until you press Start sync, and you can undo until then. By default the files are copied to a backup folder on this computer before they're deleted.</p>
     <p class="wb-fine">You can change this any time in <b>Settings → Library → Removing from the Pocket</b> (ask every time, back up then remove, or just remove).</p>
-    <div class="wb-modal-actions"><button class="quiet" on:click={openSettings}>Open settings</button><button class="quiet" on:click={() => (dialog = null)}>Cancel</button><button class="primary danger-btn" on:click={confirmFirstRemove}>Mark for removal</button></div>
-  </div>
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" on:click={openSettings}>Open settings</Button>
+      <Button variant="ghost" size="sm" on:click={() => (dialog = null)}>Cancel</Button>
+      <Button variant="danger-solid" size="sm" on:click={confirmFirstRemove}>Mark for removal</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 
 {#if dialog === 'edit' && (editAlbum || editTrack)}
   <div class="wb-veil" role="presentation" on:click={() => (dialog = null)}></div>
   <div class="wb-drawer" aria-labelledby="ed-t" role="dialog" aria-modal="true" use:modal>
-    <div class="wb-drawer-head"><h2 id="ed-t">{editTrack ? 'Rename track' : 'Edit album'}</h2><button class="quiet" aria-label="Close" on:click={() => (dialog = null)}>✕</button></div>
+    <div class="wb-drawer-head"><h2 id="ed-t">{editTrack ? 'Rename track' : 'Edit album'}</h2><Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close" on:click={() => (dialog = null)}><Icon name="x" size={14} /></Button></div>
     <p class="wb-fine">Changes apply to the copy on the Pocket only. Your files on this computer stay as they are, and your edits are re-applied on future syncs.</p>
     <label>{editTrack ? 'Track title' : 'Album title'}<input id="edit-title" bind:value={editForm.title} /></label>
     {#if editAlbum}
@@ -951,25 +971,35 @@
       <fieldset><legend>Cover</legend>
         <div class="wb-cover-pick">
           <figure class="wb-cov"><div class="wb-art big" aria-hidden="true">{#if editCurrent}<img src={editCurrent} alt="" />{:else}♪{/if}</div><figcaption>Now</figcaption></figure>
-          {#if editCoverPreview}<span aria-hidden="true">→</span><figure class="wb-cov"><img class="wb-newcov" src={editCoverPreview} alt="New cover" /><figcaption>New</figcaption></figure>{/if}
+          {#if editCoverPreview}<Icon name="arrow-right" size={14} /><figure class="wb-cov"><img class="wb-newcov" src={editCoverPreview} alt="New cover" /><figcaption>New</figcaption></figure>{/if}
           <div><button id="cover-choose" class="wb-covers-file" on:click={chooseCover}>{editCover ? 'Choose a different image…' : 'Choose image…'}</button>{#if editCover}<small>{editCover.split(/[\\/]/).pop()}</small>{/if}</div>
         </div>
         {#if editCoverError}<small role="alert">{editCoverError}</small>{/if}
         <small>Use a JPEG picture under 2 MB. If the Pocket can't show a picture, you'll be told before the sync starts.</small>
       </fieldset>
     {/if}
-    <div class="wb-modal-actions"><button class="quiet" on:click={() => (dialog = null)}>Cancel</button><button class="primary" on:click={stageEdit}>Save (applies when you sync)</button></div>
+    <div class="wb-modal-actions"><Button variant="ghost" size="sm" on:click={() => (dialog = null)}>Cancel</Button><Button variant="primary" size="sm" on:click={stageEdit}>Save (applies when you sync)</Button></div>
   </div>
 {/if}
 
 {#if run && run.error}
-  <div class="wb-veil" role="presentation"></div>
-  <div class="wb-modal wb-run" role="alertdialog" aria-labelledby="run-t" aria-describedby="run-d" use:modal>
-    <h2 id="run-t">{run.cancelled ? 'Sync cancelled' : 'Sync didn\u2019t finish'}</h2>
+  <Modal
+    role="alertdialog"
+    title={run.cancelled ? 'Sync cancelled' : 'Sync didn\u2019t finish'}
+    titleId="run-t"
+    ariaDescribedby="run-d"
+    size="sm"
+    showClose={false}
+    className="wb-modal wb-run"
+    on:close={closeRun}
+  >
     <p id="run-d" role="alert">{run.error}</p>
     {#if run.reassurance}<p class="wb-fine wb-safe">{run.reassurance}</p>{/if}
-    <div class="wb-modal-actions"><button class="quiet" on:click={closeRun}>Close</button><button class="primary" data-autofocus on:click={() => seeDetails(run?.journal ?? '')}>See what happened</button></div>
-  </div>
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" on:click={closeRun}>Close</Button>
+      <Button variant="primary" size="sm" autofocus={true} on:click={() => seeDetails(run?.journal ?? '')}>See what happened</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 {#if syncResult}
   <SyncToast
@@ -997,10 +1027,10 @@
   .wb-dot{width:7px;height:7px;border-radius:50%;background:var(--info-border)}
   .wb-conn{background:var(--bg-hover);color:var(--text-secondary);border-radius:99px;padding:4px 10px;font-size:11px;font-weight:650}
   .wb-conn.slow{background:var(--warn-bg);color:var(--warn-text)}
-  .wb-eject{font-size:11px;padding:3px 10px;margin-left:6px}
+  :global(.wb-eject){font-size:11px;padding:3px 10px;margin-left:6px}
   .wb-refresh{margin-right:52px;background:transparent;color:var(--text-faint);padding:8px;border-radius:9px;border:1px solid transparent}
   .wb-refresh:hover{color:var(--text);border-color:var(--border)}
-  .wb-refresh.spin svg{animation:wb-spin .7s linear}
+  .wb-refresh.spin :global(svg){animation:wb-spin .7s linear}
   @keyframes wb-spin{to{transform:rotate(360deg)}}
   .wb-panes{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;min-height:0}
   @media(max-width:1100px){.wb-panes{grid-template-columns:1fr}.wb{height:auto;min-height:100vh}.wb-list{max-height:320px}}
@@ -1012,9 +1042,7 @@
   .wb-link{background:transparent;color:var(--info-text);font-size:12px;padding:0}
   .wb-search{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);color:var(--text);font-size:13px}
   .wb-search.inline{width:auto;flex:1 1 80px;min-width:0;margin-left:auto;max-width:180px}
-  .wb-tabs{display:flex;gap:4px;align-items:center}.wb-tablist{display:flex;gap:4px}
-  .wb-tabs button{background:transparent;color:var(--text-muted);padding:6px 10px;border-radius:7px;font-size:13px}
-  .wb-tabs button.on{background:var(--bg-card);color:var(--text)}
+  .wb-tabs{display:flex;gap:8px;align-items:center}
   .wb-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:var(--accent-soft-bg);border-radius:9px;font-size:12px;color:var(--accent)}
   .wb-actions button{background:var(--bg-elevated);color:var(--text);border-radius:7px;padding:5px 10px;font-size:12px}
   .wb-actions button:disabled{opacity:.4}.wb-actions .danger{background:var(--danger-bg-strong);color:var(--danger-text);margin-left:auto}
@@ -1044,12 +1072,10 @@
   .wb-slownote{font-size:12px;color:var(--warn-text)}.wb-slownote.bad{color:var(--danger-text);font-weight:650}
   .wb-toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);background:var(--bg-hover);border:1px solid var(--border-strong);padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 10px 30px var(--shadow);z-index:80}
   .wb-veil{position:fixed;inset:0;background:var(--bg-backdrop);z-index:60}
-  .wb-modal{position:fixed;z-index:70;top:50%;left:50%;transform:translate(-50%,-50%);width:min(460px,92vw);background:var(--bg-card);border:1px solid var(--border-strong);border-radius:16px;padding:22px;box-shadow:0 20px 60px var(--shadow)}
-  .wb-modal h2{margin:0 0 10px;font-size:18px}.wb-modal p{color:var(--text-secondary);font-size:14px;line-height:1.5;margin:0 0 12px}
+  :global(.wb-modal) p{color:var(--text-secondary);font-size:14px;line-height:1.5;margin:0 0 8px}
   .wb-fine{font-size:12px!important;color:var(--text-muted)!important}
   .wb-check{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--text-secondary);margin:6px 0 14px}
   .wb-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-  .danger-btn{background:var(--danger-text)!important;color:var(--danger-bg)!important}
   .wb-review{margin:0 0 10px;display:grid;gap:6px}.wb-review div{display:flex;justify-content:space-between;gap:12px;font-size:14px}
   .wb-review dt{color:var(--text-muted)}.wb-review dd{margin:0;text-align:right}
   @keyframes wb-slide{from{margin-left:0}to{margin-left:60%}}

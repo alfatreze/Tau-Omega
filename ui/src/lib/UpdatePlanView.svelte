@@ -2,6 +2,7 @@
   // The install review: what will be installed (one line per core), one summary line, one button. Everything else (the files, where the backup goes) is
   // behind "Details". Works for one core or several: pass `zips` to review and install them all at once.
   import { createEventDispatcher } from 'svelte';
+  import { Badge, Button } from '@ui';
   import SettingsMigration from './SettingsMigration.svelte';
   import { planCoreUpdate, executeCoreUpdate, rollbackCoreUpdate, lintPackage } from './tau-api';
   import LintFindings from './LintFindings.svelte';
@@ -102,7 +103,7 @@
           {#if r.error}<p class="ir-bad" role="alert">{r.zip.split('/').pop()}: {r.error}</p>
           {:else if r.plan}
             {#each r.plan.update.cores as c}
-              <div class="ir-line"><strong>{nameOf(c)}</strong><small>{c.package_release ?? c.package.version}</small><span class="chip" class:capable={c.verdict === 'new_install' || c.verdict === 'update'} class:warn={c.verdict === 'older' || c.verdict === 'same_date_different_build'}>{c.verdict === 'update' && c.installed_release ? `Update from ${c.installed_release}` : VERDICT[c.verdict]}</span></div>
+              <div class="ir-line"><strong>{nameOf(c)}</strong><small>{c.package_release ?? c.package.version}</small><Badge tone={c.verdict === 'new_install' || c.verdict === 'update' ? 'accent' : c.verdict === 'older' || c.verdict === 'same_date_different_build' ? 'warn' : 'neutral'}>{c.verdict === 'update' && c.installed_release ? `Update from ${c.installed_release}` : VERDICT[c.verdict]}</Badge></div>
               {#if bad(c.pair)}<p class="ir-bad">{nameOf(c)}: {pairProblem(c.pair)}</p>{/if}
               {#if c.verdict === 'older'}<label class="ir-tick"><input type="checkbox" checked={r.down} on:change={() => toggleDowngrade(r)} /> Install this older build anyway</label>{/if}
             {/each}
@@ -122,7 +123,7 @@
       <p class="ir-sum" role="status">{plural(files, 'file')}, {size(bytes)}{free !== null ? ` · ${fits ? `fits (${size(free)} free)` : `does not fit (${size(free)} free)`}` : ''} · {replaced ? 'what it replaces is backed up first' : 'nothing on the card is replaced'}</p>
       <div class="ir-go">
         {#if needName}<label class="ir-name">Real card: type <b>{cardLabel(cardPath)}</b> to confirm<input bind:value={typed} autocomplete="off" aria-label="Type the card name to confirm" /></label>{/if}
-        <button class="primary" disabled={busy || !nameOk || lintBlocked || !fits} on:click={install}>{busy ? 'Installing…' : installable.length === 1 ? 'Install' : `Install ${plural(installable.length, 'core')}`}</button>
+        <Button variant="primary" disabled={busy || !nameOk || lintBlocked || !fits} on:click={install}>{busy ? 'Installing…' : installable.length === 1 ? 'Install' : `Install ${plural(installable.length, 'core')}`}</Button>
       </div>
       {#if lintBlocked}<p class="ir-bad" role="alert">The core check found {plural(errors, 'error')}. Fix {errors === 1 ? 'it' : 'them'}, or tick Install anyway.</p>{/if}
       <details class="ir-details"><summary>Details</summary>
@@ -147,7 +148,7 @@
     <ul class="ir-cores" aria-label="Installed cores">
       {#each rows.filter((r) => r.report || r.failed) as r}
         <li><div class="ir-line"><strong>{r.plan ? r.plan.update.cores.map(nameOf).join(', ') : r.zip.split('/').pop()}</strong>
-          {#if r.failed}<span class="chip warn">Not installed</span>{:else if r.report?.nothing_to_do}<span class="chip">Nothing changed</span>{:else if r.report?.checks.every((c) => c.verdict !== 'fail')}<span class="chip capable">Installed and checked</span>{:else}<span class="chip warn">A check failed</span>{/if}</div>
+          {#if r.failed}<Badge tone="warn">Not installed</Badge>{:else if r.report?.nothing_to_do}<Badge>Nothing changed</Badge>{:else if r.report?.checks.every((c) => c.verdict !== 'fail')}<Badge tone="accent">Installed and checked</Badge>{:else}<Badge tone="warn">A check failed</Badge>{/if}</div>
           {#if r.failed}<p class="ir-bad">{r.failed}</p>{/if}</li>
       {/each}
     </ul>
@@ -160,8 +161,8 @@
       {/if}{/each}
     </details>
     {#if reports.length && !undone}
-      {#if !confirmUndo}<button class="quiet" disabled={busy} on:click={() => (confirmUndo = true)}>Undo…</button>
-      {:else}<span role="alert">Put the card back as it was before {reports.length === 1 ? 'this install' : 'these installs'}? <button class="danger" disabled={busy} on:click={undo}>Yes, undo</button> <button class="quiet" on:click={() => (confirmUndo = false)}>Keep {reports.length === 1 ? 'it' : 'them'}</button></span>{/if}
+      {#if !confirmUndo}<Button variant="ghost" disabled={busy} on:click={() => (confirmUndo = true)}>Undo…</Button>
+      {:else}<span role="alert">Put the card back as it was before {reports.length === 1 ? 'this install' : 'these installs'}? <Button variant="danger" disabled={busy} on:click={undo}>Yes, undo</Button> <Button variant="ghost" on:click={() => (confirmUndo = false)}>Keep {reports.length === 1 ? 'it' : 'them'}</Button></span>{/if}
     {/if}
     {#if undone}<p class="ir-ok" role="status">Undone: {plural(undone, 'install')} put back.</p>{/if}
   </section>
@@ -170,8 +171,7 @@
 <style>
   .ir{border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);padding:16px 18px;margin:14px 0;max-width:720px}.ir h2{margin:0 0 10px;font-size:16px}.ir h3{margin:12px 0 4px;font-size:13px}
   .ir-cores{list-style:none;margin:0 0 10px;padding:0}.ir-cores li{padding:9px 0;border-bottom:1px solid var(--border-subtle)}.ir-cores li:last-child{border:0}
-  .ir-line{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ir-line strong{font-size:14px}.ir-line small{color:var(--text-muted);font-size:12px}.ir-line .chip{margin-left:auto}
-  .chip.warn{background:var(--warn-bg);color:var(--warn-text)}
+  .ir-line{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ir-line strong{font-size:14px}.ir-line small{color:var(--text-muted);font-size:12px}.ir-line :global(.chip){margin-left:auto}
   .ir-sub{font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin:4px 0}.ir-sum{font-size:13px;color:var(--text);margin:10px 0}
   .ir-warn{font-size:12.5px;color:var(--warn-text);margin:6px 0}.ir-bad{font-size:12.5px;color:var(--danger-text);margin:6px 0}.ir-ok{font-size:13px;color:var(--accent-soft-text);margin:8px 0}.ir-note{font-size:12px;color:var(--text-muted)}
   .ir-tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text);margin:6px 0}.ir-tick small{color:var(--text-muted)}.ir-override{border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:9px;padding:8px 11px}
@@ -180,5 +180,5 @@
   .ir-files{list-style:none;margin:6px 0;padding:0;border:1px solid var(--border);border-radius:9px;max-height:260px;overflow:auto}
   .ir-files li{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:10px;padding:7px 11px;border-bottom:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary)}.ir-files li:last-child{border:0}.ir-files li>span:last-child{color:var(--text-muted);text-align:right}
   .ir-files li.only_left>span:first-child{color:var(--accent)}.ir-files li.different>span:first-child{color:var(--warn-text)}.ir-files li.only_right>span:first-child{color:var(--danger-text)}
-  button.danger{padding:8px 12px;border-radius:8px;background:var(--danger-bg-strong);color:var(--danger-text);font-weight:700}
+  :global(button.danger){padding:8px 12px;border-radius:8px;background:var(--danger-bg-strong);color:var(--danger-text);font-weight:700}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings -> Music & Sync: removal, backup folder, and sync history retention preferences.
   import { onMount } from 'svelte';
+  import { Button } from '@ui';
   import { open } from '@tauri-apps/plugin-dialog';
   import {
     clearHistory,
@@ -157,11 +158,11 @@
         <small>{prefs.backup_dir || prefs.default_backup_dir}{prefs.backup_dir ? '' : ' (default)'}</small>
       </div>
       <div class="ls-btns">
-        <button class="picker" on:click={chooseBackup}>Choose…</button>
+        <Button variant="secondary" size="sm" on:click={chooseBackup}>Choose…</Button>
         {#if prefs.backup_dir}
-          <button class="quiet" on:click={() => update({ backup_dir: null }, 'Using the default backup folder.')}>
+          <Button variant="ghost" size="sm" on:click={() => update({ backup_dir: null }, 'Using the default backup folder.')}>
             Use default
-          </button>
+          </Button>
         {/if}
       </div>
     </div>
@@ -194,7 +195,7 @@
     </div>
     <div class="ls-row">
       <div><b>History folder</b><small>{prefs.reports_dir}</small></div>
-      <div><button class="picker" on:click={chooseHistoryFolder}>Choose…</button></div>
+      <div><Button variant="secondary" size="sm" on:click={chooseHistoryFolder}>Choose…</Button></div>
     </div>
     <div class="ls-row">
       <div>
@@ -202,14 +203,14 @@
         <small>Browse what each one changed, or clear the list.</small>
       </div>
       <div class="ls-btns">
-        <button class="picker" on:click={openHistory}>Browse sync history</button>
+        <Button variant="secondary" size="sm" on:click={openHistory}>Browse sync history</Button>
         {#if !confirmClear}
-          <button class="quiet" disabled={!stored} on:click={() => (confirmClear = true)}>Clear history…</button>
+          <Button variant="ghost" size="sm" disabled={!stored} on:click={() => (confirmClear = true)}>Clear history…</Button>
         {:else}
           <span class="ls-confirm" role="alert">
             Delete all {stored}?
-            <button class="quiet danger" on:click={doClear}>Delete</button>
-            <button class="quiet" on:click={() => (confirmClear = false)}>Cancel</button>
+            <Button variant="danger" size="xs" on:click={doClear}>Delete</Button>
+            <Button variant="ghost" size="xs" on:click={() => (confirmClear = false)}>Cancel</Button>
           </span>
         {/if}
       </div>
@@ -232,5 +233,5 @@
   .ls-row > div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.ls-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ls-row select{background:var(--bg-input);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font-size:13px}
   .ls-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-  .ls-confirm{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger-text)}.ls-confirm .danger{color:var(--danger-text)}
+  .ls-confirm{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger-text)}
 </style>

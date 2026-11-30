@@ -13,7 +13,7 @@
   import { confirmRealCard, developerTools } from './devStore';
   import { musicFeatures, musicFlagsConfig, setHarpMuddMode, setTauAlphaMode, type MusicCoreMode } from './musicFlagsStore';
   import { showToast } from './toastStore';
-  import ToggleSwitch from './ToggleSwitch.svelte';
+  import { Button, ToggleSwitch } from '@ui';
 
   export let card = '';
 
@@ -91,7 +91,7 @@
       <div class="ls-btns">
         <ToggleSwitch checked={prefs.card_marker === 'on'} label="Keep Spotlight off Pocket cards" on:click={toggleMarker} />
         {#if marker?.present}
-          <button type="button" class="quiet" on:click={dropMarker}>Remove from this card</button>
+          <Button variant="ghost" size="xs" on:click={dropMarker}>Remove from this card</Button>
         {/if}
       </div>
     </div>
@@ -141,9 +141,9 @@
         <small>Show the one-time messages again.</small>
       </div>
       <div>
-        <button
-          type="button"
-          class="quiet"
+        <Button
+          variant="ghost"
+          size="xs"
           disabled={!prefs.remove_explained && !prefs.slow_alert_suppressed && prefs.card_marker === 'ask' && !prefs.update_notice_shown}
           on:click={() =>
             update(
@@ -152,7 +152,7 @@
             )}
         >
           Reset notices
-        </button>
+        </Button>
       </div>
     </div>
   </section>

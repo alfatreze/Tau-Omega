@@ -5,12 +5,9 @@
   import { open as pick } from '@tauri-apps/plugin-dialog';
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
-  import Icon from './Icon.svelte';
-  import OverflowMenu from './OverflowMenu.svelte';
+  import { Badge, Button, Icon, OverflowMenu, ViewToggle } from '@ui';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
-  import UiButton from './UiButton.svelte';
   import UserDirTransferSheet from './UserDirTransferSheet.svelte';
-  import ViewToggle from './ViewToggle.svelte';
   import VirtualList from './VirtualList.svelte';
   import { defaultCapabilitiesFor, joinFolderRel } from './coreAdapter';
   import { KIND_LABEL, day, plural, size } from './coresFormat';
@@ -242,9 +239,9 @@
               </span>
             </span>
             {#if capabilities.rom_transfer_mode === 'fixed_platform_dir'}
-              <UiButton variant="secondary" size="sm" on:click={() => chooseFor(m.folder_rel)}>
+              <Button variant="secondary" size="sm" on:click={() => chooseFor(m.folder_rel)}>
                 Add {m.filename}…
-              </UiButton>
+              </Button>
             {/if}
           </li>
         {/each}
@@ -306,13 +303,13 @@
         </div>
         <span class="cf-actions">
           {#if selectMode && f.entries.length}
-            <UiButton variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
+            <Button variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
               Done
-            </UiButton>
+            </Button>
           {/if}
-          <UiButton variant="secondary" size="sm" on:click={() => choose(f, false)}>
+          <Button variant="secondary" size="sm" on:click={() => choose(f, false)}>
             Add files…
-          </UiButton>
+          </Button>
           {#if menuItems.length}
             <OverflowMenu label={`More options for ${f.folder.label}`} items={menuItems} />
           {/if}
@@ -354,12 +351,12 @@
             <span>{zonePicked.length} selected</span>
             <div class="cf-sel-btns">
               {#if list.length}
-                <UiButton variant="ghost" size="sm" on:click={() => selectAllInFolder(f, list)}>
+                <Button variant="ghost" size="sm" on:click={() => selectAllInFolder(f, list)}>
                   {zonePicked.length === list.length ? 'Clear selection' : `Select all (${list.length})`}
-                </UiButton>
+                </Button>
               {/if}
               {#if zonePicked.length}
-                <UiButton
+                <Button
                   variant="danger"
                   size="sm"
                   on:click={() => {
@@ -372,7 +369,7 @@
                   }}
                 >
                   Remove {zonePicked.length} selected…
-                </UiButton>
+                </Button>
               {/if}
             </div>
           </div>
@@ -499,10 +496,10 @@
                       Art
                     </button>
                   {/if}
-                  {#if g}<span class="chip cf-genre">{g}</span>{/if}
-                  <span class="chip" class:capable={item.kind === 'Rom' || item.kind === 'Bios'}>
+                  {#if g}<Badge tone="neutral" className="cf-genre">{g}</Badge>{/if}
+                  <Badge tone={item.kind === 'Rom' || item.kind === 'Bios' ? 'accent' : 'neutral'}>
                     {KIND_LABEL[item.kind]}
-                  </span>
+                  </Badge>
                   <span class="cf-size">{size(item.bytes)}</span>
                   <span class="cf-date">{day(item.modified)}</span>
                 </div>
@@ -618,7 +615,7 @@
   .cf-fi{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--bg-card);color:var(--accent);overflow:hidden}
   .cf-thumb{width:100%;height:100%;object-fit:cover;display:block}
   .cf-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}.cf-size{width:70px;text-align:right;color:var(--text-secondary);flex:none}.cf-date{width:78px;text-align:right;color:var(--text-muted);font-size:11.5px;flex:none}
-  .cf-genre{font-size:11px}
+  :global(.cf-genre){font-size:11px}
   .cf-art-btn{flex:none;padding:2px 8px;font-size:11px;background:var(--bg-card);color:var(--text-secondary);border:1px solid var(--border-strong);border-radius:6px;opacity:0;transition:opacity .12s ease}
   .cf-row:hover .cf-art-btn,.cf-art-btn:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent)}
   .cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:14px}

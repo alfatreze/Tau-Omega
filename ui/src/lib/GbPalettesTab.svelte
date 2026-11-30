@@ -2,6 +2,7 @@
   // Game Boy colour palettes (`Assets/gb/common/Palettes/*.pal`): browse the community pack with live 160x144
   // 4-layer previews, see what is on the card, and install or remove palettes via the reviewed plan/execute flow.
   import { onMount } from 'svelte';
+  import { Badge, Button, EmptyState } from '@ui';
   import { errorMessage } from './backend';
   import { showToast } from './toastStore';
   import {
@@ -229,10 +230,10 @@
         {#if installPlan.unchanged} · {installPlan.unchanged} already on card{/if}
       </p>
       <div class="pal-plan-btns">
-        <button class="primary" disabled={busy || (installPlan.new_files.length + installPlan.updated_files.length === 0)} on:click={runInstall}>
+        <Button variant="primary" size="sm" disabled={busy || (installPlan.new_files.length + installPlan.updated_files.length === 0)} on:click={runInstall}>
           {busy ? 'Installing…' : 'Install on card'}
-        </button>
-        <button class="quiet" disabled={busy} on:click={() => (installPlan = null)}>Cancel</button>
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy} on:click={() => (installPlan = null)}>Cancel</Button>
       </div>
     </div>
   {/if}
@@ -242,8 +243,8 @@
       <strong>Remove “{nameOf(removePlan.rel_path)}”?</strong>
       <p>Deletes <code>{PALETTE_DIR}/{removePlan.rel_path}</code> after saving a verified backup outside the card.</p>
       <div class="pal-plan-btns">
-        <button class="primary" disabled={busy} on:click={runRemove}>{busy ? 'Removing…' : 'Remove palette'}</button>
-        <button class="quiet" disabled={busy} on:click={() => (removePlan = null)}>Cancel</button>
+        <Button variant="primary" size="sm" disabled={busy} on:click={runRemove}>{busy ? 'Removing…' : 'Remove palette'}</Button>
+        <Button variant="ghost" size="sm" disabled={busy} on:click={() => (removePlan = null)}>Cancel</Button>
       </div>
     </div>
   {/if}
@@ -252,8 +253,8 @@
     <div class="pal-selbar" role="status">
       <span><strong>{selected.size}</strong> {selected.size === 1 ? 'palette' : 'palettes'} selected</span>
       <span class="pal-sel-btns">
-        <button class="quiet" on:click={clearSelection}>Clear</button>
-        <button class="primary" disabled={busy} on:click={reviewInstall}>Review install…</button>
+        <Button variant="ghost" size="sm" on:click={clearSelection}>Clear</Button>
+        <Button variant="primary" size="sm" disabled={busy} on:click={reviewInstall}>Review install…</Button>
       </span>
     </div>
   {/if}
@@ -272,9 +273,9 @@
         {/each}
       </select>
     </label>
-    <button class="quiet pal-toggle" class:on={onlyInstalled} aria-pressed={onlyInstalled} on:click={() => { onlyInstalled = !onlyInstalled; resetLimit(); }}>
+    <Button variant="secondary" size="sm" active={onlyInstalled} ariaPressed={onlyInstalled} on:click={() => { onlyInstalled = !onlyInstalled; resetLimit(); }}>
       On this card ({onCard.length})
-    </button>
+    </Button>
   </div>
 
   <div class="pal-families" role="group" aria-label="Colour family">
@@ -293,7 +294,7 @@
         {#each customOnCard as rel}
           <li>
             <span><strong>{nameOf(rel)}</strong><small>{rel}</small></span>
-            <button class="quiet" disabled={busy} on:click={() => reviewRemove(rel)}>Remove</button>
+            <Button variant="ghost" size="xs" disabled={busy} on:click={() => reviewRemove(rel)}>Remove</Button>
           </li>
         {/each}
       </ul>
@@ -303,10 +304,11 @@
   {#if loading}
     <p class="pal-empty" role="status">Loading palettes…</p>
   {:else if !filtered.length}
-    <div class="pal-empty">
-      <strong>No palettes match</strong>
-      <p>{onlyInstalled && !onCard.length ? 'No palettes are installed on this card yet. Turn off “On this card” to browse the pack.' : 'Try clearing the search or colour filter.'}</p>
-    </div>
+    <EmptyState
+      compact={true}
+      title="No palettes match"
+      description={onlyInstalled && !onCard.length ? 'No palettes are installed on this card yet. Turn off “On this card” to browse the pack.' : 'Try clearing the search or colour filter.'}
+    />
   {:else}
     <ul class="pal-grid" aria-label="Game Boy palettes">
       {#each shown as item (item.path)}
@@ -327,12 +329,12 @@
           </div>
           <div class="pal-foot">
             {#if installed}
-              <span class="chip capable">On card</span>
-              <button class="quiet pal-rm" disabled={busy} on:click={() => reviewRemove(item.path)}>Remove</button>
+              <Badge tone="accent">On card</Badge>
+              <Button variant="ghost" size="xs" disabled={busy} on:click={() => reviewRemove(item.path)}>Remove</Button>
             {:else}
-              <button class="quiet pal-pick" class:picked on:click={() => toggleSelect(item.path)}>
+              <Button variant={picked ? 'secondary' : 'ghost'} size="xs" active={picked} on:click={() => toggleSelect(item.path)}>
                 {picked ? 'Selected' : 'Select'}
-              </button>
+              </Button>
             {/if}
           </div>
         </li>
@@ -340,9 +342,9 @@
     </ul>
     {#if filtered.length > shown.length}
       <div class="pal-more">
-        <button class="quiet" on:click={() => (limit += 36)}>
+        <Button variant="secondary" size="sm" on:click={() => (limit += 36)}>
           Show more ({filtered.length - shown.length} remaining)
-        </button>
+        </Button>
       </div>
     {/if}
   {/if}
@@ -367,7 +369,6 @@
   .pal-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .pal-search{flex:1;min-width:200px}
   .pal-search input,.pal-select select{width:100%;box-sizing:border-box;font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:8px 12px}
-  .pal-toggle.on{border-color:var(--accent-soft-border);color:var(--accent);background:var(--accent-soft-bg)}
   .pal-families{display:flex;flex-wrap:wrap;gap:6px}
   .fam-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text-secondary)}
   .fam-chip:hover{border-color:var(--border-strong);color:var(--text)}
@@ -389,8 +390,6 @@
   .pal-body strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pal-body small{font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pal-foot{padding:6px 11px 10px;margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px}
-  .pal-pick,.pal-rm{padding:4px 9px;font-size:12px}
-  .pal-pick.picked{color:var(--accent);border-color:var(--accent-soft-border)}
   .pal-more{display:flex;justify-content:center;padding:6px 0}
   .pal-empty{padding:24px;text-align:center;color:var(--text-muted);font-size:13px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

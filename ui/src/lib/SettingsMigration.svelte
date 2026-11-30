@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button, Icon } from '@ui';
   import { executeSettingsMigration, planSettingsMigration, rollbackSettingsMigration, errorMessage } from './tau-api';
   import type { MigrationPlan, MigrationReport } from './types';
 
@@ -32,17 +33,17 @@
       <h2>Carry over saved settings?</h2>
       <p>The new core has a different name, so it starts with factory settings. Omega can copy the old core's saved settings across, but only when the release shows that none of them changed meaning.</p>
       {#each pairs() as pair}
-        <button class="quiet" disabled={busy} on:click={() => check(pair.from, pair.to)}>Check {pair.from} → {pair.to}</button>
+        <Button variant="ghost" size="sm" disabled={busy} on:click={() => check(pair.from, pair.to)}>Check {pair.from} <Icon name="arrow-right" size={13} /> {pair.to}</Button>
       {/each}
       {#if plan}
         {#if plan.allowed}
           <p class="safety">{plan.reasons.join(' ')} {plan.bytes} bytes will be copied to <code>{plan.dest}</code>. An existing file is never overwritten.</p>
-          <button class="primary" disabled={busy} on:click={copy}>Copy settings</button>
+          <Button variant="primary" size="sm" disabled={busy} on:click={copy}>Copy settings</Button>
         {:else}
           <p class="safety" role="status">Not copied: {plan.reasons.join(' ')}</p>
         {/if}
       {/if}
-      {#if report}<button class="quiet" disabled={busy} on:click={undo}>Undo the copy</button>{/if}
+      {#if report}<Button variant="ghost" size="sm" disabled={busy} on:click={undo}>Undo the copy</Button>{/if}
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
     </div>
   </section>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // App-wide action confirmation toasts (replaces inline banner alerts across Palettes, Artwork, Firmware, Cores, Game Bub).
   import { onDestroy } from 'svelte';
+  import { Icon } from '@ui';
   import { dismissToast, toasts } from './toastStore';
   import type { ToastItem } from './toastStore';
 
@@ -75,7 +76,7 @@
           aria-label="Dismiss notification"
           on:click={() => dismissToast(t.id)}
         >
-          ✕
+          <Icon name="x" size={13} />
         </button>
       </div>
     {/each}

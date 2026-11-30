@@ -6,7 +6,7 @@
   // is a separate, reviewed step. Themes and meter presets already in the file are kept untouched.
   import { open, save } from '@tauri-apps/plugin-dialog';
   import { halcyonCurve, halcyonExport, halcyonImportApo, halcyonInstall, halcyonOpen, halcyonPlanInstall, halcyonValidate, errorMessage, getPrefs } from './tau-api';
-  import { modal } from './a11y';
+  import { Button, Modal, Tabs } from '@ui';
   import type { ApoImport, AssetsInstallPlan, HalcyonPreset } from './types';
 
   export let mediaRoot = '';
@@ -127,18 +127,23 @@
   <header><div><p class="eyebrow">SOUND</p><h1 id="hx-title">Halcyon EQ</h1><p class="lede">Your own sound presets for the Pocket. Make one from six simple controls, or import an Equalizer APO / AutoEQ headphone profile.</p></div></header>
 
   <div class="hx-bar">
-    <div role="tablist" aria-label="Presets" class="hx-tabs">
-      {#each presets as p, i (i)}
-        <button role="tab" aria-selected={i === current} class:on={i === current} on:click={() => pick(i)}>{p.name || '(unnamed)'}</button>
-      {/each}
-      <button class="quiet" disabled={presets.length >= MAX} on:click={addControl} title={presets.length >= MAX ? `A file holds up to ${MAX} presets.` : ''}>+ New preset</button>
-      <button class="quiet" disabled={busy || presets.length >= MAX} on:click={() => fileInput.click()}>Import APO / AutoEQ…</button>
+    <div class="hx-tabs-row">
+      <Tabs
+        variant="pill"
+        idPrefix="hx"
+        ariaLabel="Presets"
+        items={presets.map((p, i) => ({ id: String(i), label: p.name || '(unnamed)' }))}
+        value={String(current)}
+        onChange={(next) => pick(Number(next))}
+      />
+      <Button variant="ghost" size="sm" disabled={presets.length >= MAX} on:click={addControl} title={presets.length >= MAX ? `A file holds up to ${MAX} presets.` : ''}>+ New preset</Button>
+      <Button variant="ghost" size="sm" disabled={busy || presets.length >= MAX} on:click={() => fileInput.click()}>Import APO / AutoEQ…</Button>
       <input bind:this={fileInput} type="file" accept=".txt,text/plain" hidden on:change={importApo} />
     </div>
     <div class="hx-actions">
-      <button class="quiet" disabled={busy} on:click={openFile}>Open file…</button>
-      <button class="quiet" disabled={busy || planning || !presets.length || !!problem || !mediaRoot} title={!mediaRoot ? 'Open a card in Cards first.' : problem ? 'Fix the problem below first.' : ''} on:click={startInstall}>{planning ? 'Preparing…' : 'Install on card…'}</button>
-      <button class="primary" disabled={busy || !presets.length || !!problem} title={problem ? 'Fix the problem below first.' : ''} on:click={exportFile}>Save tau-assets.bin…</button>
+      <Button variant="ghost" size="sm" disabled={busy} on:click={openFile}>Open file…</Button>
+      <Button variant="ghost" size="sm" disabled={busy || planning || !presets.length || !!problem || !mediaRoot} title={!mediaRoot ? 'Open a card in Cards first.' : problem ? 'Fix the problem below first.' : ''} on:click={startInstall}>{planning ? 'Preparing…' : 'Install on card…'}</Button>
+      <Button variant="primary" size="sm" disabled={busy || !presets.length || !!problem} title={problem ? 'Fix the problem below first.' : ''} on:click={exportFile}>Save tau-assets.bin…</Button>
     </div>
   </div>
   {#if notice}<p class="hx-notice" role="status">{notice}</p>{/if}
@@ -176,15 +181,13 @@
         {/if}
       </div>
     {/if}
-    <p><button class="quiet" on:click={remove}>Delete “{preset.name}”</button></p>
+    <p><Button variant="ghost" size="sm" on:click={remove}>Delete “{preset.name}”</Button></p>
   {/if}
 </section>
 
 {#if reviewing && plan}
-  <div class="hx-veil" role="presentation" on:click={closeReview}></div>
-  <div class="hx-modal" role="dialog" aria-labelledby="hx-rev" use:modal>
-    <h2 id="hx-rev">Install on {cardLabel || 'the card'}?</h2>
-    <dl>
+  <Modal title={`Install on ${cardLabel || 'the card'}?`} titleId="hx-rev" size="sm" busy={installing} on:close={closeReview}>
+    <dl class="hx-rev-dl">
       <div><dt>Presets</dt><dd>{plan.presets.join(', ')}</dd></div>
       <div><dt>Writes</dt><dd>{plan.destination} ({plan.bytes} bytes)</dd></div>
       <div><dt>Replaces</dt><dd>{#if plan.existing}a {plan.existing.readable ? 'Tau assets file' : 'file that is not readable'} ({plan.existing.bytes} bytes{plan.existing.themes.length ? `, themes: ${plan.existing.themes.join(', ')}` : ''}){:else}nothing (no file there yet){/if}</dd></div>
@@ -193,22 +196,17 @@
     {#if plan.interrupted_install}<p class="hx-warn">An earlier install was interrupted. The old file is put back first.</p>{/if}
     {#each plan.warnings as w}<p class="hx-warn" role="note">{w}</p>{/each}
     {#if installError}<p class="hx-bad" role="alert">{installError}</p>{/if}
-    <div class="hx-modal-actions">
-      <button class="quiet" disabled={installing} on:click={closeReview}>Cancel</button>
-      <button class="primary" data-autofocus disabled={installing} on:click={confirmInstall}>{installing ? 'Installing…' : 'Install'}</button>
-    </div>
-  </div>
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" disabled={installing} on:click={closeReview}>Cancel</Button>
+      <Button variant="primary" size="sm" autofocus={true} disabled={installing} on:click={confirmInstall}>{installing ? 'Installing…' : 'Install'}</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 
 <style>
   .hx{display:grid;gap:14px;align-content:start}
-  .hx button{padding:8px 12px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  .hx button.quiet{background:transparent}
-  .hx button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
-  .hx button:disabled{opacity:.5;cursor:not-allowed}
   .hx-bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
-  .hx-tabs,.hx-actions{display:flex;gap:6px;flex-wrap:wrap}
-  .hx .hx-tabs button.on{background:var(--accent-solid);color:var(--accent-on-solid);border-color:var(--accent);font-weight:700}
+  .hx-tabs-row,.hx-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .hx-notice{margin:0;padding:8px 12px;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px}
   .hx-bad{margin:0;color:var(--danger-text);font-size:13px}
   .hx-field{display:grid;gap:4px;font-size:12px;font-weight:650;color:var(--text-secondary)}
@@ -221,13 +219,7 @@
   svg{width:100%;max-width:560px;background:var(--bg-input);border:1px solid var(--border);border-radius:10px}
   svg line{stroke:var(--border);stroke-width:1}svg line.zero{stroke:var(--border-strong)}svg line.v{stroke:var(--bg-hover)}
   svg text{fill:var(--text-secondary);font-size:10px}svg path{fill:none;stroke:var(--accent);stroke-width:2}
-  .hx-veil{position:fixed;inset:0;z-index:60;background:var(--shadow)}
-  .hx-modal{position:fixed;z-index:70;top:50%;left:50%;transform:translate(-50%,-50%);width:min(520px,92vw);background:var(--bg-card);border:1px solid var(--border-strong);border-radius:16px;padding:22px;box-shadow:0 20px 60px var(--shadow);display:grid;gap:12px}
-  .hx-modal h2{margin:0;font-size:18px}.hx-modal dl{margin:0;display:grid;gap:8px}.hx-modal dl div{display:grid;grid-template-columns:90px 1fr;gap:10px}
-  .hx-modal dt{color:var(--text-secondary);font-size:12px}.hx-modal dd{margin:0;font-size:13px;overflow-wrap:anywhere}
+  .hx-rev-dl{margin:0;display:grid;gap:8px}.hx-rev-dl div{display:grid;grid-template-columns:90px 1fr;gap:10px}
+  .hx-rev-dl dt{color:var(--text-secondary);font-size:12px}.hx-rev-dl dd{margin:0;font-size:13px;overflow-wrap:anywhere}
   .hx-warn{margin:0;color:var(--warn-text);font-size:13px}
-  .hx-modal-actions{display:flex;justify-content:flex-end;gap:8px}
-  .hx-modal button{padding:8px 14px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  .hx-modal button.quiet{background:transparent}.hx-modal button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
-  .hx-modal button:disabled{opacity:.5;cursor:not-allowed}
 </style>

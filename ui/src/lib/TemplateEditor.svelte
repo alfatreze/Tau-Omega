@@ -2,6 +2,7 @@
   // View and edit the template a build starts from, and see what it will look like: the Pocket's core list, the platform screen, and the files on the card.
   // Nothing here writes anything; the edits travel with the build and are applied when the package is made.
   import { open as pick } from '@tauri-apps/plugin-dialog';
+  import { Button } from '@ui';
   import { builderPreviewImage } from './tau-api';
   import { errorMessage } from './backend';
   import { size } from './coresFormat';
@@ -78,8 +79,8 @@
     <label>Name<input bind:value={pName} aria-label="Platform name" /></label>
     <div class="te-two"><label>Category<input bind:value={pCat} aria-label="Platform category" placeholder="Handheld" /></label><label>Manufacturer<input bind:value={pMaker} aria-label="Platform manufacturer" /></label><label>Year<input bind:value={pYear} aria-label="Platform year" inputmode="numeric" /></label></div>
     <h3>Pictures</h3>
-    <div class="te-pic"><label>Author icon: a PNG or JPEG of any size<input bind:value={icon} aria-label="Author icon picture" placeholder="keep the template’s icon" /></label><select bind:value={iconFit} aria-label="How the icon is fitted">{#each FITS as [v, l]}<option value={v}>{l}</option>{/each}</select><button class="quiet" on:click={() => choose('icon')}>Choose…</button></div>
-    <div class="te-pic"><label>Platform banner: a PNG or JPEG of any size<input bind:value={banner} aria-label="Platform banner picture" placeholder="keep the template’s banner" /></label><select bind:value={bannerFit} aria-label="How the banner is fitted">{#each FITS as [v, l]}<option value={v}>{l}</option>{/each}</select><button class="quiet" on:click={() => choose('banner')}>Choose…</button></div>
+    <div class="te-pic"><label>Author icon: a PNG or JPEG of any size<input bind:value={icon} aria-label="Author icon picture" placeholder="keep the template’s icon" /></label><select bind:value={iconFit} aria-label="How the icon is fitted">{#each FITS as [v, l]}<option value={v}>{l}</option>{/each}</select><Button variant="ghost" on:click={() => choose('icon')}>Choose…</Button></div>
+    <div class="te-pic"><label>Platform banner: a PNG or JPEG of any size<input bind:value={banner} aria-label="Platform banner picture" placeholder="keep the template’s banner" /></label><select bind:value={bannerFit} aria-label="How the banner is fitted">{#each FITS as [v, l]}<option value={v}>{l}</option>{/each}</select><Button variant="ghost" on:click={() => choose('banner')}>Choose…</Button></div>
     {#if idList.length > 1}<label>Banner goes on platform<select bind:value={bannerPlatform} aria-label="Platform for the banner">{#each idList as i}<option value={i}>{i}</option>{/each}</select></label>{/if}
     <p class="te-hint">Pictures are turned into the Pocket’s own brightness bitmaps: white or bright is “on”, dark is “off”. The preview shows exactly what the Pocket will draw.</p>
     {#if prevErr}<p class="te-err" role="alert">{prevErr}</p>{/if}

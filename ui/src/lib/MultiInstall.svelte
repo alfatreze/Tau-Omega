@@ -3,7 +3,7 @@
   // (UpdatePlanView for Pocket, or gamebubPlanInstall/Execute for Game Bub). Nothing is written to the card before the plan is confirmed.
   import { onMount } from 'svelte';
   import UpdatePlanView from './UpdatePlanView.svelte';
-  import { modal } from './a11y';
+  import { Button, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { size } from './marketplace';
   import { gamebubDownloadCore, gamebubExecuteInstall, gamebubPlanInstall, marketplaceDownload } from './tau-api';
@@ -52,33 +52,37 @@
     }
   }
 </script>
-<svelte:window on:keydown={(e) => e.key === 'Escape' && close()} />
-<div class="mi-backdrop" role="presentation" on:click={close}></div>
-<div class="mi" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="mi-title" use:modal>
-  <header class="mi-head"><div><p class="eyebrow">INSTALL TOGETHER</p><h2 id="mi-title">{cores.length} cores on {cardName(card)}</h2></div><button class="quiet" data-autofocus on:click={close}>{done ? 'Done' : 'Cancel'}</button></header>
+<Modal
+  eyebrow="INSTALL TOGETHER"
+  title={`${cores.length} cores on ${cardName(card)}`}
+  titleId="mi-title"
+  size="lg"
+  closeLabel={done ? 'Done' : 'Cancel'}
+  autofocusClose={true}
+  on:close={close}
+>
   {#if !reviewing}
     <p class="mi-note">Omega downloads each core, checks it, and then shows one plan for all of them. Nothing is written yet.</p>
     <ul class="mi-list" aria-label="Cores to install">
       {#each rows as r}<li><b>{r.name}</b><span class:bad={r.state === 'failed'} class:ok={r.state === 'ok'}>{r.state === 'waiting' ? 'Waiting' : r.state === 'downloading' ? 'Downloading and checking…' : r.state === 'ok' ? `Ready · ${r.note}` : `Left out: ${r.note}`}</span></li>{/each}
     </ul>
-    <div class="mi-actions"><button class="primary" disabled={!finished || !ready.length} on:click={() => (reviewing = true)}>{finished ? (ready.length ? `Review ${ready.length === 1 ? 'the install' : `${ready.length} installs`}` : 'Nothing could be downloaded') : 'Downloading…'}</button></div>
   {:else if device === 'game_bub'}
     <p class="mi-note">Writes {ready.reduce((n, r) => n + (r.plan?.files_to_write.length ?? 0), 0)} file(s) into <code>/cores/</code> on {cardName(card)}. Existing files are backed up outside the card first.</p>
     {#if gbError}<p class="bad">{gbError}</p>{/if}
     {#if done}<p class="ok">Installed {ready.length} Game Bub {ready.length === 1 ? 'core' : 'cores'}.</p>{/if}
-    <div class="mi-actions">
-      {#if !done}<button class="primary" disabled={gbBusy} on:click={runGameBubInstalls}>{gbBusy ? 'Installing…' : `Install ${ready.length} to card`}</button>{/if}
-    </div>
   {:else}
     <UpdatePlanView zips={ready.map((r) => r.path)} cardPath={card} on:installed={onInstalled} />
   {/if}
-</div>
+  <svelte:fragment slot="footer">
+    {#if !reviewing}
+      <Button variant="primary" size="md" disabled={!finished || !ready.length} on:click={() => (reviewing = true)}>{finished ? (ready.length ? `Review ${ready.length === 1 ? 'the install' : `${ready.length} installs`}` : 'Nothing could be downloaded') : 'Downloading…'}</Button>
+    {:else if device === 'game_bub' && !done}
+      <Button variant="primary" size="md" disabled={gbBusy} on:click={runGameBubInstalls}>{gbBusy ? 'Installing…' : `Install ${ready.length} to card`}</Button>
+    {/if}
+  </svelte:fragment>
+</Modal>
 <style>
-  .mi-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .mi{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:20px 24px;color:var(--text)}
-  .mi-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}.mi-head h2{margin:0}
   .mi-note{font-size:12.5px;color:var(--text-muted);line-height:1.55}.mi-list{list-style:none;margin:10px 0;padding:0;border:1px solid var(--border);border-radius:10px}
   .mi-list li{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-bottom:1px solid var(--bg-hover);font-size:13px}.mi-list li:last-child{border:0}
   .mi-list span{color:var(--text-muted);text-align:right}.mi-list span.ok,.ok{color:var(--accent-soft-text)}.mi-list span.bad,.bad{color:var(--danger-text)}
-  .mi-actions{display:flex;justify-content:flex-end;margin-top:12px}
 </style>

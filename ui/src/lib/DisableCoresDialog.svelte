@@ -1,7 +1,7 @@
 <script lang="ts">
   // Offered once per card per session: cores the Pocket cannot use (a file they need is missing, or the core itself is broken) can be hidden from its
   // menu. Nothing is deleted; each core is moved to "Disabled Cores" and can be enabled again from the Cores page. The setting decides whether we ask.
-  import { modal } from './a11y';
+  import { Button, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { coreKeep, coreSuggestions } from './tau-api';
   import { setCoresEnabled } from './coreStateStore';
@@ -42,11 +42,17 @@
     finally { busy = false; }
   }
 </script>
-{#if autoNote}<p class="dc-auto" role="status">{autoNote} <button class="quiet" on:click={() => (autoNote = '')}>Dismiss</button></p>{/if}
+{#if autoNote}<p class="dc-auto" role="status">{autoNote} <Button variant="ghost" size="xs" on:click={() => (autoNote = '')}>Dismiss</Button></p>{/if}
 {#if open}
-  <div class="dc-backdrop" role="presentation"></div>
-  <div class="dc" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="dc-title" use:modal on:keydown={(e) => e.key === 'Escape' && !busy && later()}>
-    <header><p class="eyebrow">THE POCKET CANNOT USE THESE</p><h2 id="dc-title">Hide {plural(list.length, 'core')} from the Pocket’s menu?</h2></header>
+  <Modal
+    eyebrow="THE POCKET CANNOT USE THESE"
+    title={`Hide ${plural(list.length, 'core')} from the Pocket’s menu?`}
+    titleId="dc-title"
+    size="lg"
+    {busy}
+    showClose={false}
+    on:close={later}
+  >
     <p class="dc-lede">{list.length === 1 ? 'This core' : 'These cores'} cannot start or has nothing to play on this card. Hiding keeps the menu short. <strong>Nothing is deleted</strong>: each core is moved to <code>Disabled Cores</code> with its saves and settings in place, and you can enable it again from Cores any time.</p>
     {#if error}<p class="dc-err" role="alert">{error}</p>{/if}
     <ul class="dc-list" aria-label="Cores to hide">
@@ -57,21 +63,20 @@
     </ul>
     <p class="dc-note">A core that needs no files, or has a quirk these checks cannot see, can be left enabled: untick it.</p>
     <label class="dc-remember"><input type="checkbox" bind:checked={remember} /> Don’t remind me again about the cores I leave enabled</label>
-    <div class="dc-actions"><button class="quiet" data-autofocus disabled={busy} on:click={later}>Not now</button>
-      <button class="primary" disabled={busy || !chosen.length} on:click={confirm}>{busy ? 'Working…' : `Hide ${plural(chosen.length, 'core')}`}</button></div>
-  </div>
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" autofocus={true} disabled={busy} on:click={later}>Not now</Button>
+      <Button variant="primary" size="sm" disabled={busy || !chosen.length} on:click={confirm}>{busy ? 'Working…' : `Hide ${plural(chosen.length, 'core')}`}</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 <style>
-  .dc-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .dc{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(660px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:22px 24px;box-sizing:border-box}
-  .dc h2{margin:0 0 8px}.dc-lede{font-size:13px;line-height:1.6;color:var(--text);margin:0 0 12px}.dc-err{color:var(--danger-text);font-size:12.5px}
+  .dc-lede{font-size:13px;line-height:1.6;color:var(--text);margin:0 0 12px}.dc-err{color:var(--danger-text);font-size:12.5px}
   .dc-list{list-style:none;margin:0 0 10px;padding:0;border:1px solid var(--border);border-radius:10px;max-height:300px;overflow:auto}
   .dc-list li{border-bottom:1px solid var(--border)}.dc-list li:last-child{border:0}
   .dc-list label{display:flex;gap:12px;align-items:flex-start;padding:11px 14px;cursor:pointer}.dc-list label:hover{background:var(--bg-card)}
   .dc-main{display:grid;gap:3px;min-width:0}.dc-main strong{font-size:14px}.dc-main small{font-size:12px;color:var(--text-muted)}
   .dc-why{font-size:12px;color:var(--warn-text);line-height:1.5}.dc-why em{font-style:normal;color:var(--text-secondary)}
-  .dc-note{font-size:12px;color:var(--text-muted);margin:6px 0}.dc-remember{display:flex;gap:9px;align-items:center;font-size:12.5px;color:var(--text-secondary);margin:8px 0 14px}
-  .dc-actions{display:flex;justify-content:flex-end;gap:10px}
+  .dc-note{font-size:12px;color:var(--text-muted);margin:6px 0}.dc-remember{display:flex;gap:9px;align-items:center;font-size:12.5px;color:var(--text-secondary);margin:8px 0 4px}
   .dc-auto{margin:12px 16px;padding:10px 14px;border:1px solid var(--border-strong);border-radius:10px;background:var(--info-bg);color:var(--text);font-size:13px}
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
 </style>

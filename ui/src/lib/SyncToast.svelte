@@ -4,6 +4,7 @@
   // there is something to read (a warning, an eject in progress or that failed) and while the pointer or
   // keyboard focus is on it; otherwise it goes away by itself.
   import { onDestroy } from 'svelte';
+  import { Button, Icon } from '@ui';
 
   export let summary = '';
   /** The first thing worth knowing about from the plan (for example an unusable cover), or empty. */
@@ -42,9 +43,9 @@
     {#if ejectMsg}<small class={ejectOk ? 'ok' : 'warn'}>{ejectMsg}</small>{/if}
   </div>
   <div class="actions">
-    {#if !ejectOk}<button class="quiet" disabled={ejecting} title="Unmount the card so it is safe to unplug" on:click={onEject}>{ejecting ? 'Ejecting…' : 'Eject safely'}</button>{/if}
-    <button class="quiet" on:click={onDetails}>View details</button>
-    <button class="quiet" aria-label="Dismiss" on:click={onDismiss}>✕</button>
+    {#if !ejectOk}<Button variant="ghost" size="xs" disabled={ejecting} title="Unmount the card so it is safe to unplug" on:click={onEject}>{ejecting ? 'Ejecting…' : 'Eject safely'}</Button>{/if}
+    <Button variant="ghost" size="xs" on:click={onDetails}>View details</Button>
+    <Button variant="ghost" size="xs" iconOnly={true} ariaLabel="Dismiss" on:click={onDismiss}><Icon name="x" size={13} /></Button>
   </div>
 </div>
 
@@ -58,5 +59,4 @@
   .body small{font-size:12px;overflow-wrap:anywhere}
   .warn{color:var(--warn-text)}.ok{color:var(--accent)}
   .actions{display:flex;align-items:center;gap:4px;margin-left:auto;flex-shrink:0}
-  .actions button{font-size:12px;padding:4px 10px}
 </style>

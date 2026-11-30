@@ -2,6 +2,7 @@
   // Download a catalog core, vet it, then hand the zip to the same reviewed install plan every package uses.
   // Nothing is written to the card here: UpdatePlanView shows the plan and asks for the confirmation.
   import { createEventDispatcher } from 'svelte';
+  import { Button } from '@ui';
   import UpdatePlanView from './UpdatePlanView.svelte';
   import { errorMessage } from './backend';
   import { marketplaceDownload } from './tau-api';
@@ -29,7 +30,7 @@
 </script>
 {#if !download}
   {#if intro && !buttonless}<p class="ci-small">Omega downloads the zip, checks it, and shows exactly what would change on <strong>{card.split('/').pop()}</strong>. Nothing is written yet.</p>{/if}
-  {#if !buttonless}<button class="primary" disabled={busy} on:click={fetchZip}>{busy ? 'Downloading and checking…' : label}</button>{:else if busy}<p class="ci-small" role="status">Downloading and checking…</p>{/if}
+  {#if !buttonless}<Button variant="primary" disabled={busy} on:click={fetchZip}>{busy ? 'Downloading and checking…' : label}</Button>{:else if busy}<p class="ci-small" role="status">Downloading and checking…</p>{/if}
   {#if error}<p class="ci-err" role="alert">{error}</p>{/if}
 {:else}
   <p class="ci-small" role="status">Downloaded {size(download.download.bytes)} · {download.download.checksum === 'Verified' ? 'checksum verified against GitHub’s' : 'no checksum was published for this release'} · {download.vetted.files} files{download.vetted.asset_files ? ` (${download.vetted.asset_files} in Assets)` : ''}.

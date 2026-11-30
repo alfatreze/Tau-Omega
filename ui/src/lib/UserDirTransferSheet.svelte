@@ -10,7 +10,7 @@
     gamebubPlanAddFiles,
     gamebubPlanDeleteFiles,
   } from './tau-api';
-  import UiButton from './UiButton.svelte';
+  import { Button, Modal } from '@ui';
   import type { GameBubAddPlan, GameBubDeletePlan } from './types';
 
   export let card: string;
@@ -91,28 +91,15 @@
   });
 </script>
 
-<div class="ud-backdrop" role="presentation" on:click={() => !busy && dispatch('close')}></div>
-<div
-  class="ud-sheet"
-  role="dialog"
-  tabindex="-1"
-  aria-modal="true"
-  aria-labelledby="ud-title"
-  use:modal
-  on:keydown={(e) => e.key === 'Escape' && !busy && dispatch('close')}
+<Modal
+  eyebrow={mode === 'add' ? 'ADD FILES' : 'REMOVE FILES'}
+  title={mode === 'add' ? `Add to ${coreName || coreId}` : `Remove from ${coreName || coreId}`}
+  titleId="ud-title"
+  size="md"
+  {busy}
+  closeLabel="Cancel"
+  on:close={() => dispatch('close')}
 >
-  <header class="ud-head">
-    <div>
-      <p class="eyebrow">{mode === 'add' ? 'ADD FILES' : 'REMOVE FILES'}</p>
-      <h2 id="ud-title">
-        {mode === 'add' ? `Add to ${coreName || coreId}` : `Remove from ${coreName || coreId}`}
-      </h2>
-    </div>
-    <UiButton variant="ghost" size="sm" disabled={busy} on:click={() => dispatch('close')}>
-      Cancel
-    </UiButton>
-  </header>
-
   {#if error}
     <p class="ud-err" role="alert">{error}</p>
   {/if}
@@ -149,11 +136,6 @@
       {#if addPlan.skipped.length}
         <p class="ud-warn" role="note">Skipped: {addPlan.skipped.join('; ')}</p>
       {/if}
-      <div class="ud-actions">
-        <UiButton variant="primary" size="md" disabled={busy || !addPlan.items.length} on:click={confirmAdd}>
-          {busy ? 'Copying…' : `Copy ${plural(addPlan.items.length, 'file')}`}
-        </UiButton>
-      </div>
     {/if}
   {:else}
     {#if busy && !deletePlan}
@@ -167,48 +149,22 @@
           <li><span class="ud-name"><code>/{rel}</code></span></li>
         {/each}
       </ul>
-      <div class="ud-actions">
-        <UiButton variant="danger" size="md" disabled={busy} on:click={confirmDelete}>
-          {busy ? 'Removing…' : `Remove ${plural(deletePlan.rel_paths.length, 'file')}`}
-        </UiButton>
-      </div>
     {/if}
   {/if}
-</div>
+  <svelte:fragment slot="footer">
+    {#if mode === 'add' && addPlan}
+      <Button variant="primary" size="md" disabled={busy || !addPlan.items.length} on:click={confirmAdd}>
+        {busy ? 'Copying…' : `Copy ${plural(addPlan.items.length, 'file')}`}
+      </Button>
+    {:else if mode !== 'add' && deletePlan}
+      <Button variant="danger" size="md" disabled={busy} on:click={confirmDelete}>
+        {busy ? 'Removing…' : `Remove ${plural(deletePlan.rel_paths.length, 'file')}`}
+      </Button>
+    {/if}
+  </svelte:fragment>
+</Modal>
 
 <style>
-  .ud-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--shadow);
-    z-index: 100;
-  }
-  .ud-sheet {
-    position: fixed;
-    z-index: 101;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(640px, calc(100vw - 32px));
-    max-height: calc(100vh - 48px);
-    overflow: auto;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 22px 24px;
-    box-sizing: border-box;
-    display: grid;
-    gap: 12px;
-  }
-  .ud-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-  }
-  .ud-head h2 {
-    margin: 2px 0 0;
-  }
   .ud-fields {
     display: grid;
     gap: 10px;
@@ -288,10 +244,5 @@
   .ud-size {
     color: var(--text-muted);
     flex: none;
-  }
-  .ud-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 4px;
   }
 </style>

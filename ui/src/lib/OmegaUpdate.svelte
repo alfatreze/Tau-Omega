@@ -3,6 +3,7 @@
   // the Settings page; otherwise it is a bar that appears at start-up only when a newer Tau Omega exists. Nothing is downloaded
   // or installed until the user presses Update; the installer is verified against the app's built-in key first.
   import { onMount } from 'svelte';
+  import { Button } from '@ui';
   import { getPrefs, omegaUpdateCheck, omegaUpdateInstall, setPrefs } from './tau-api';
   import { errorMessage } from './backend';
   import type { OmegaUpdate } from './types';
@@ -47,8 +48,8 @@
     </label>
     <p class="muted ou-hint">{channel === 'preview' ? 'Preview builds are pre-releases: tested, but with rough edges. You also get every stable release.' : channel === 'stable' ? 'Only published releases are offered. Choosing Stable while running a Preview or Dev build offers a switch to the newest release.' : channel === 'dev' ? 'Dev builds are test builds you install yourself, like the ones in releases/dev-builds. No updates are offered.' : 'A release follows Stable, a Preview build follows Preview, and a Dev build gets no offers.'}</p>
     <div class="ou-row">
-      <button class="quiet" disabled={busy || installing} on:click={() => check(true)}>{busy ? 'Checking…' : 'Check now'}</button>
-      {#if found}<button class="primary" disabled={installing} on:click={install}>{installing ? 'Installing…' : found.switch ? `Switch to ${found.version}` : `Update to ${found.version}`}</button>{/if}
+      <Button variant="secondary" size="sm" disabled={busy || installing} on:click={() => check(true)}>{busy ? 'Checking…' : 'Check now'}</Button>
+      {#if found}<Button variant="primary" size="sm" disabled={installing} on:click={install}>{installing ? 'Installing…' : found.switch ? `Switch to ${found.version}` : `Update to ${found.version}`}</Button>{/if}
     </div>
     {#if found}<p>{found.switch ? `Switch to ${found.channel}: version ${found.version}` : `Version ${found.version} is available${found.channel === 'preview' ? ' on the preview channel' : ''}`} (you have {found.current}). Tau Omega restarts to finish.{found.switch ? ' Your settings are kept.' : ''}</p>{#if found.notes}<pre class="ou-notes">{found.notes}</pre>{/if}{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
@@ -57,8 +58,8 @@
   <div class="ou-bar" role="status">
     <span>Tau Omega {found.version} is available{found.channel === 'preview' ? ' on the preview channel' : ''} (you have {found.current}). It downloads a signed installer and restarts the app.</span>
     <span class="ou-actions">
-      <button class="primary" disabled={installing} on:click={install}>{installing ? 'Installing…' : 'Update Tau Omega'}</button>
-      <button class="quiet" disabled={installing} on:click={() => (dismissed = true)}>Not now</button>
+      <Button variant="primary" size="sm" disabled={installing} on:click={install}>{installing ? 'Installing…' : 'Update Tau Omega'}</Button>
+      <Button variant="ghost" size="sm" disabled={installing} on:click={() => (dismissed = true)}>Not now</Button>
     </span>
     {#if notice}<span class="ou-error" role="alert">{notice}</span>{/if}
   </div>
@@ -73,7 +74,4 @@
   .ou-card .muted{color:var(--text-muted);font-size:13px;line-height:1.5}
   .ou-channel{display:grid;gap:4px;font-size:12.5px;color:var(--text-secondary)}.ou-channel select{font:inherit;color:var(--text);background:var(--bg-app);border:1px solid var(--border);border-radius:8px;padding:8px 10px;max-width:360px}.ou-hint{font-size:12px}
   .ou-notes{white-space:pre-wrap;margin:0;font-size:12px;max-height:160px;overflow:auto}
-  button{padding:8px 12px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  button.quiet{background:transparent}button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
-  button:disabled{opacity:.5;cursor:not-allowed}
 </style>

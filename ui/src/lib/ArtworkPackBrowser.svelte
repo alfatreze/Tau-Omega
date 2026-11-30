@@ -3,7 +3,7 @@
   // switch creator variants, preview every platform grouped by Category -> Manufacturer -> Platform,
   // and review/apply either the whole pack ("Apply all") or any individual hierarchy segment.
   import { onMount } from 'svelte';
-  import { modal } from './a11y';
+  import { Button, Icon, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { cardDevice } from './systemStore';
   import { showToast } from './toastStore';
@@ -228,22 +228,17 @@
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
-  }
 </script>
 
-<svelte:window on:keydown={onKey} />
-<div class="pb-backdrop" role="presentation" on:click={close}></div>
-<div
-  class="pb-shell"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="pb-title"
-  use:modal
+<Modal
+  {title}
+  titleId="pb-title"
+  size="2xl"
+  flush={true}
+  hideHeader={true}
+  busy={applyBusy}
+  className="pb-shell"
+  on:close={close}
 >
   <header class="pb-head">
     <div class="pb-title-wrap">
@@ -272,18 +267,17 @@
 
     <div class="pb-head-actions">
       {#if canApplyToCard && allInstalledIds.length > 0}
-        <button
-          type="button"
-          class="primary"
+        <Button
+          variant="primary"
           disabled={loading || planBusy || applyBusy}
           on:click={() => void startApply(`All installed platforms (${allInstalledIds.length})`, null)}
         >
           {planBusy && pendingOnlyPlatforms === null ? 'Planning…' : `Apply all (${allInstalledIds.length})`}
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="quiet pb-close" aria-label="Close pack browser" on:click={close}>
-        ✕
-      </button>
+      <Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close pack browser" on:click={close}>
+        <Icon name="x" size={14} />
+      </Button>
     </div>
   </header>
 
@@ -342,9 +336,9 @@
       <div class="pb-state err">
         <strong>Could not open this image pack</strong>
         <p>{error}</p>
-        <button type="button" class="primary" on:click={() => void loadPack(activePackId)}>
+        <Button variant="primary" on:click={() => void loadPack(activePackId)}>
           Try again
-        </button>
+        </Button>
       </div>
     {:else if !grouped.length}
       <div class="pb-state">
@@ -467,9 +461,8 @@
             </p>
           </div>
           <div class="pb-review-btns">
-            <button
-              type="button"
-              class="quiet"
+            <Button
+              variant="ghost"
               disabled={applyBusy}
               on:click={() => {
                 plan = null;
@@ -477,18 +470,17 @@
               }}
             >
               Cancel
-            </button>
+            </Button>
             {#if plan.items.length > 0}
-              <button
-                type="button"
-                class="primary"
+              <Button
+                variant="primary"
                 disabled={applyBusy}
                 on:click={confirmApply}
               >
                 {applyBusy
                   ? 'Applying…'
                   : `Confirm & apply ${plan.items.length}`}
-              </button>
+              </Button>
             {/if}
           </div>
         </div>
@@ -497,31 +489,11 @@
       {/if}
     </footer>
   {/if}
-</div>
+</Modal>
 
 <style>
-  .pb-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--bg-backdrop);
-    backdrop-filter: blur(5px);
-    z-index: 65;
-  }
-  .pb-shell {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(1160px, calc(100vw - 36px));
-    height: min(90vh, 860px);
+  :global(.pb-shell) {
     background: var(--bg-app);
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    box-shadow: 0 28px 72px var(--shadow);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    z-index: 66;
   }
   .pb-head {
     flex: none;
@@ -591,10 +563,6 @@
     align-items: center;
     gap: 10px;
     flex: none;
-  }
-  .pb-close {
-    font-size: 16px;
-    padding: 6px 10px;
   }
   .pb-nav {
     flex: none;

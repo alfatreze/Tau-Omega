@@ -2,6 +2,7 @@
   // The card's space and the effect of what is staged, in one place (docs/CAPACITY_BAR_SPEC.md):
   // a stacked bar of each Tau core's media, other data, what is being added or removed, and what
   // stays free, with a text legend (nothing depends on colour) and a Details button.
+  import { Button } from '@ui';
   import type { CardBreakdown, SyncView } from './types';
   import { size } from './format';
 
@@ -99,7 +100,7 @@
     <div class="wb-legend">
       <span class="keep" role="note">{sync.note}</span>
       {#if sync.slow}<span role="note">{sync.slow}</span>{/if}
-      <span class="wb-actions"><button class="quiet" on:click={onCancel}>Cancel sync</button></span>
+      <span class="wb-actions"><Button variant="ghost" size="xs" on:click={onCancel}>Cancel sync</Button></span>
     </div>
     {/if}
     <span class="sr-only" role="status">{sync.phase}</span>
@@ -139,9 +140,9 @@
       {#if removeBytes}<span><i class="sw k-rm"></i>Removing about {size(removeBytes)}</span>{/if}
       {#if addBytes}<span><i class="sw k-add" class:over={overCapacity}></i>Adding about {size(addBytes)}</span>{/if}
       <span class="wb-actions">
-        <button class="quiet" aria-haspopup="dialog" bind:this={detailsButton} on:click={onDetails}>Details</button>
-        <button class="quiet" disabled={clearDisabled || !hasPending} on:click={onClear}>Clear all</button>
-        <button class="primary" disabled={!canStart} title={canStart ? '' : startReason} aria-describedby="cap-start-desc" bind:this={startButton} on:click={onStart}>Start sync</button>
+        <Button variant="ghost" ariaHaspopup="dialog" bind:el={detailsButton} on:click={onDetails}>Details</Button>
+        <Button variant="ghost" disabled={clearDisabled || !hasPending} on:click={onClear}>Clear all</Button>
+        <Button variant="primary" disabled={!canStart} title={canStart ? '' : startReason} aria-describedby="cap-start-desc" bind:el={startButton} on:click={onStart}>Start sync</Button>
         <span id="cap-start-desc" class="sr-only">{canStart ? `Opens the review of: ${pendingSummary}. Nothing is written until you confirm.` : startReason}</span>
       </span>
     </div>
@@ -178,6 +179,6 @@
   .wb-notes{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:12px;color:var(--warn-text)}
   .wb-notes .bad{color:var(--danger-text);font-weight:650}
   .wb-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
-  .wb-actions button{font-size:12px;padding:5px 14px}
+  .wb-actions :global(button){font-size:12px;padding:5px 14px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>

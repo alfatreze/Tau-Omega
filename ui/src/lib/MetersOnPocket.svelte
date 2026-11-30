@@ -2,6 +2,7 @@
   // Meters on the Pocket: shows which list each Tau core uses, and (for Tau 0.7.5+ cores that read tau-meters.bin)
   // lets the user reorder, hide/show, remove, reset, or install a .tmeter package through a reviewed plan and verified backup.
   import { open as pickFile } from '@tauri-apps/plugin-dialog';
+  import { Button } from '@ui';
   import {
     errorMessage,
     meterBinExecuteEdit,
@@ -268,16 +269,16 @@
   {:else}
     {#if editableSource}
       <div class="ml-actions" data-testid="mop-actions">
-        <button type="button" class="btn-primary" on:click={choosePackage} disabled={busy} data-testid="mop-install-btn">
+        <Button variant="primary" size="sm" on:click={choosePackage} disabled={busy} data-testid="mop-install-btn">
           Install a meter package…
-        </button>
-        <button type="button" class="btn" on:click={startEdit} disabled={busy || editing} data-testid="mop-edit-btn">
+        </Button>
+        <Button variant="secondary" size="sm" on:click={startEdit} disabled={busy || editing} data-testid="mop-edit-btn">
           Edit meter list
-        </button>
+        </Button>
         {#if data.user_file}
-          <button type="button" class="btn" on:click={reviewReset} disabled={busy} data-testid="mop-reset-btn">
+          <Button variant="ghost" size="sm" on:click={reviewReset} disabled={busy} data-testid="mop-reset-btn">
             Reset to shipped meters…
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
@@ -311,10 +312,10 @@
           </label>
         {/if}
         <div class="ml-panel-actions">
-          <button type="button" class="btn-primary" on:click={reviewInstall} disabled={busy} data-testid="mop-plan-install-btn">
+          <Button variant="primary" size="sm" on:click={reviewInstall} disabled={busy} data-testid="mop-plan-install-btn">
             Review install plan…
-          </button>
-          <button type="button" class="btn" on:click={clearWorkflow} disabled={busy}>Cancel</button>
+          </Button>
+          <Button variant="ghost" size="sm" on:click={clearWorkflow} disabled={busy}>Cancel</Button>
         </div>
       </section>
     {/if}
@@ -346,10 +347,10 @@
           {/each}
         </div>
         <div class="ml-panel-actions">
-          <button type="button" class="btn-primary" on:click={reviewEdit} disabled={busy} data-testid="mop-review-edit-btn">
+          <Button variant="primary" size="sm" on:click={reviewEdit} disabled={busy} data-testid="mop-review-edit-btn">
             Review changes…
-          </button>
-          <button type="button" class="btn" on:click={clearWorkflow} disabled={busy}>Cancel</button>
+          </Button>
+          <Button variant="ghost" size="sm" on:click={clearWorkflow} disabled={busy}>Cancel</Button>
         </div>
       </section>
     {/if}
@@ -382,16 +383,16 @@
           </label>
         {/if}
         <div class="ml-panel-actions">
-          <button
-            type="button"
-            class="btn-primary"
+          <Button
+            variant="primary"
+            size="sm"
             on:click={confirmWrite}
             disabled={busy || (plan.same_id_different_source && !allowSourceChange)}
             data-testid="mop-confirm-write-btn"
           >
             {busy ? 'Writing…' : 'Write to card'}
-          </button>
-          <button type="button" class="btn" on:click={clearWorkflow} disabled={busy}>Cancel</button>
+          </Button>
+          <Button variant="ghost" size="sm" on:click={clearWorkflow} disabled={busy}>Cancel</Button>
         </div>
       </section>
     {/if}
@@ -443,10 +444,7 @@
   .ml-edit-row.dim{opacity:.65}
   .ml-row-btns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
   .ml-panel-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .btn,.btn-primary,.btn-sm{font:inherit;border-radius:8px;cursor:pointer}
-  .btn{padding:6px 12px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border-strong)}
-  .btn-primary{padding:6px 12px;font-size:13px;background:var(--bg-btn);color:var(--accent);border:1px solid var(--border-strong)}
-  .btn-sm{padding:3px 8px;font-size:12px;background:var(--bg-hover);color:var(--text);border:1px solid var(--border-strong)}
+  .btn-sm{padding:3px 8px;font-size:12px;background:var(--bg-hover);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;cursor:pointer}
   button:disabled{opacity:.45;cursor:not-allowed}
   .ml-core{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-surface)}
   .ml-core h3{margin:0;font-size:15px}.ml-core h3 small{color:var(--text-muted);font-weight:500;font-size:12px}

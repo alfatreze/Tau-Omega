@@ -2,7 +2,7 @@
   // Skip silence: the tracks with what would be skipped, and a per-track editor: the waveform with two cut marks (drag them, or type seconds),
   // "never skip", and reset to what was detected. docs/SKIP_SILENCE.md. A change is written to the card's tau-skip.bin for that folder.
   import { onMount } from 'svelte';
-  import { modal } from './a11y';
+  import { Button, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { getPrefs, setPrefs, skipDetail, skipSetEdit, skipTracks } from './tau-api';
   import type { SkipDetail, SkipTrack } from './types';
@@ -61,13 +61,18 @@
   const reset = () => write(null, 'Back to what was detected.');
   const secs = (t: SkipTrack) => (t.skip && t.rate ? `${fmt(sec(t.skip.lead_skip, t.rate))} · ${fmt(sec(t.skip.tail_skip, t.rate))}` : 'not measured');
 </script>
-<svelte:window on:keydown={(e) => e.key === 'Escape' && close()} />
-<div class="sk-backdrop" role="presentation" on:click={close}></div>
-<div class="sk" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="sk-title" use:modal>
-  <header class="sk-head"><div><p class="eyebrow">SKIP SILENCE</p><h2 id="sk-title">Tracks and what is skipped</h2></div><button class="quiet" data-autofocus on:click={close}>Done</button></header>
+<Modal
+  eyebrow="SKIP SILENCE"
+  title="Tracks and what is skipped"
+  titleId="sk-title"
+  size="xl"
+  closeLabel="Done"
+  autofocusClose={true}
+  on:close={close}
+>
   {#if loading}<p class="sk-note">Reading the tracks…</p>
   {:else if !enabled}<p class="sk-note you">Skip silence is off. Turn it on to measure the tracks already on the card (it reads each track once, so a big library takes a while the first time).</p>
-    <button class="picker" on:click={turnOn}>Turn on and measure</button>
+    <div><Button variant="secondary" size="sm" on:click={turnOn}>Turn on and measure</Button></div>
   {:else}
     <p class="sk-note">{withSkip} of {tracks.length} tracks have silence to skip. Lead then tail shown for each track. Changes are written to the card straight away.</p>
     <div class="sk-body">
@@ -98,18 +103,15 @@
             <label>Skip at the end (s)<input type="number" min="0" step="0.1" disabled={never} value={tailS.toFixed(2)} on:change={(e) => (tailS = clampS(Number(e.currentTarget.value)))} aria-label="Seconds skipped at the end" /></label>
           </div>
           <label class="sk-check"><input type="checkbox" bind:checked={never} /> Never skip silence on this track</label>
-          <div class="sk-actions"><button class="quiet" disabled={busy || !detail.edit} on:click={reset}>Back to detected</button><button class="picker" disabled={busy} on:click={save}>Save</button></div>
+          <div class="sk-actions"><Button variant="ghost" size="sm" disabled={busy || !detail.edit} on:click={reset}>Back to detected</Button><Button variant="primary" size="sm" disabled={busy} on:click={save}>Save</Button></div>
         {/if}
         {#if notice}<p class="sk-note ok" role="status">{notice}</p>{/if}
       </section>
     </div>
   {/if}
   {#if error}<p class="sk-note bad" role="alert">{error}</p>{/if}
-</div>
+</Modal>
 <style>
-  .sk-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .sk{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(980px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:20px 24px;color:var(--text)}
-  .sk-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}.sk-head h2{margin:0}
   .sk-body{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.3fr);gap:18px}
   .sk-list{list-style:none;margin:0;padding:0;max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:10px}
   .sk-dir{padding:6px 12px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);background:var(--bg-subtle);position:sticky;top:0}

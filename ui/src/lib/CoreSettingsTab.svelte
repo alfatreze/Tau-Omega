@@ -6,7 +6,7 @@
   import { coreSettings } from './tau-api';
   import { day, plural, size } from './coresFormat';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
-  import Icon from './Icon.svelte';
+  import { Badge, Button, Icon } from '@ui';
   import { defaultCapabilitiesFor, type DeclaredSettingItem } from './coreAdapter';
   import { GROUP_ICON, fileIcon } from './iconFor';
   import type { CoreCapabilities, CoreDetail, CoreFiles, CoreSettings } from './types';
@@ -66,8 +66,8 @@
       {#if confirmEnable && files.missing.length}
         <p class="cg-warn" role="alert">
           It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway?
-          <button type="button" class="quiet" on:click={() => setVisible(true)}>Enable anyway</button>
-          <button type="button" class="quiet" on:click={cancelEnable}>Cancel</button>
+          <Button variant="ghost" size="xs" on:click={() => setVisible(true)}>Enable anyway</Button>
+          <Button variant="ghost" size="xs" on:click={cancelEnable}>Cancel</Button>
         </p>
       {/if}
     </section>
@@ -81,7 +81,7 @@
           <li class="warn"><span><strong>{bs}</strong> <small>Bitstream is missing in <code>/cores/{detail.id}/</code></small></span></li>
         {/each}
         {#each files.missing as m}
-          <li class="warn"><span><strong>{m.filename}</strong> <small>{m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}: put it in <code>{m.folder_rel}</code></small></span>{#if capabilities.rom_transfer_mode === 'fixed_platform_dir'}<button class="quiet" on:click={() => addMissing(m.folder_rel)}>Add {m.filename}…</button>{/if}</li>
+          <li class="warn"><span><strong>{m.filename}</strong> <small>{m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}: put it in <code>{m.folder_rel}</code></small></span>{#if capabilities.rom_transfer_mode === 'fixed_platform_dir'}<Button variant="ghost" size="xs" on:click={() => addMissing(m.folder_rel)}>Add {m.filename}…</Button>{/if}</li>
         {/each}
       </ul>
     {:else}<p class="cg-ok">Nothing is missing. Every required file with a fixed name is on the card.</p>{/if}
@@ -90,7 +90,7 @@
   {#if capabilities.has_settings_files || support.length}
     <section class="cg-sec" aria-labelledby="cg-support">
       <div class="cg-head"><h3 id="cg-support">Required and configuration files</h3>
-        {#if picked.length}<button class="danger-quiet" on:click={() => (removing = picked)}>Remove {picked.length} selected…</button>{/if}</div>
+        {#if picked.length}<Button variant="danger" size="xs" on:click={() => (removing = picked)}>Remove {picked.length} selected…</Button>{/if}</div>
       {#if support.length}
         {#each supportGroups as g (g.name)}
           <h4 class="cg-group"><span class="cg-gi"><Icon name={GROUP_ICON[g.name] ?? 'package'} size={16} /></span>{g.name} <small>{g.items.length}</small></h4>
@@ -98,7 +98,7 @@
             <li><input type="checkbox" class="cg-pick" aria-label={`Select ${s.name}`} checked={picked.includes(s.rel)} on:change={() => toggle(s.rel)} />
               <span class="cg-fi" aria-hidden="true"><Icon name={fileIcon(s.name, s.group)} size={17} /></span>
               <span class="cg-fmain"><strong title={s.rel}>{s.name}</strong>{#if s.purpose}<small>{s.purpose}</small>{/if}
-                <span class="cg-meta">{#if s.slot}<span class="chip">{s.slot}</span>{/if}<span class="chip" title="Where the explanation comes from">{SOURCE[s.source] ?? s.source}</span><span class="cg-where">{s.shared ? 'shared by every core of the platform' : 'only this core'}</span></span></span>
+                <span class="cg-meta">{#if s.slot}<Badge>{s.slot}</Badge>{/if}<Badge title="Where the explanation comes from">{SOURCE[s.source] ?? s.source}</Badge><span class="cg-where">{s.shared ? 'shared by every core of the platform' : 'only this core'}</span></span></span>
               <span class="cg-d">{size(s.bytes)} · {day(s.modified)}</span></li>
           {/each}</ul>
         {/each}
@@ -113,7 +113,7 @@
         <p class="cg-note">Change these in the core’s menu directly on the handheld.</p>
         <ul class="cg-list" aria-label="Declared settings">
           {#each declaredSettings as ds (ds.id)}
-            <li><span class="cg-v"><strong>{ds.label}</strong></span><span class="chip">{ds.kind || 'option'}</span></li>
+            <li><span class="cg-v"><strong>{ds.label}</strong></span><Badge>{ds.kind || 'option'}</Badge></li>
           {/each}
         </ul>
       {:else}
@@ -131,7 +131,7 @@
         {#if st.unreadable}<p class="cg-err" role="alert">{st.unreadable}.</p>{/if}
         {#if st.values.length}
           <ul class="cg-list" aria-label="Saved settings">{#each st.values as v (v.id)}
-            <li><span class="cg-k">{v.name}</span><span class="cg-v">{v.display}{#if v.display !== v.default_display && v.default_display}<small class="cg-def">(default {v.default_display})</small>{/if}</span>{#if !v.known}<span class="chip" title="This core's menu no longer has this setting">unknown</span>{/if}</li>
+            <li><span class="cg-k">{v.name}</span><span class="cg-v">{v.display}{#if v.display !== v.default_display && v.default_display}<small class="cg-def">(default {v.default_display})</small>{/if}</span>{#if !v.known}<Badge title="This core's menu no longer has this setting">unknown</Badge>{/if}</li>
           {/each}</ul>
         {:else}<p class="cg-note">Nothing saved yet. Change a setting in the core's menu on the Pocket and it appears here.</p>{/if}
         {#if st.files.length}
@@ -151,7 +151,7 @@
       <ul class="cg-list" aria-label="Data slots">{#each detail.slots as s}
         <li><span class="cg-k">{s.name}</span>
           <span class="cg-v">{s.filename ? s.filename : s.extensions.length ? s.extensions.map((e) => '.' + e).join(' ') : 'any file'} <small>{where(s)}{s.nonvolatile ? ' · saves' : ''}</small></span>
-          {#if s.required}<span class="chip">required</span>{/if}</li>
+          {#if s.required}<Badge>required</Badge>{/if}</li>
       {/each}</ul>
     {:else}<p class="cg-note">This core does not declare any files.</p>{/if}
   </section>
@@ -164,7 +164,7 @@
   .cg-list{list-style:none;margin:0;padding:0;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-card)}
   .cg-list li{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--bg-hover);font-size:12.5px}.cg-list li:last-child{border:0}.cg-list li.warn{background:var(--warn-bg);color:var(--warn-text)}
   .cg-k{width:190px;flex:none;color:var(--text-secondary)}.cg-v{flex:1;min-width:0;color:var(--text);overflow-wrap:anywhere}.cg-v small,.cg-list small{color:var(--text-muted);font-size:11.5px}.cg-d{color:var(--text-muted);font-size:11.5px}
-  .cg-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.cg-head h3{margin:0 0 8px}.cg-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}.danger-quiet{background:none;border:1px solid var(--danger-border);color:var(--danger-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+  .cg-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.cg-head h3{margin:0 0 8px}.cg-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}
   .cg-group{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary)}.cg-group small{font-size:11px;color:var(--text-muted)}.cg-gi,.cg-fi{flex:none;display:inline-grid;place-items:center;border-radius:8px;background:var(--bg-card);color:var(--accent)}.cg-gi{width:26px;height:26px}.cg-fi{width:30px;height:30px}
   .cg-files li{align-items:flex-start}.cg-fmain{flex:1;min-width:0;display:grid;gap:3px}.cg-fmain strong{font-size:13px;font-weight:600;overflow-wrap:anywhere}.cg-fmain>small{font-size:12px;color:var(--text-secondary);line-height:1.5}.cg-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px}.cg-where{font-size:11.5px;color:var(--text-muted)}
   .cg-def{margin-left:6px}
@@ -174,7 +174,7 @@
   .cg-vis:hover{border-color:var(--border-strong)}.cg-vis:disabled{opacity:.55}
   .cg-vis.off{color:var(--text-secondary)}.cg-vis.off .cg-vis-knob{background:var(--bg-btn)}.cg-vis.off .cg-vis-knob::after{left:2px;background:var(--text-strong)}
   .cg-vis-knob{position:relative;width:28px;height:16px;border-radius:999px;background:var(--accent-solid);flex:none}.cg-vis-knob::after{content:'';position:absolute;top:2px;left:14px;width:12px;height:12px;border-radius:50%;background:var(--accent-on-solid)}
-  .cg-warn{margin:10px 0 0;padding:10px 12px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:9px;font-size:12.5px}.cg-warn button{margin-left:8px}
+  .cg-warn{margin:10px 0 0;padding:10px 12px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:9px;font-size:12.5px}.cg-warn :global(button){margin-left:6px}
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
   @media(max-width:720px){.cg-k{width:110px}}
 </style>

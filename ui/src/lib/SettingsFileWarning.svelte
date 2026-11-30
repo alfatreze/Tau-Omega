@@ -2,6 +2,7 @@
   // The Pocket does not skip a per-meter settings file of the wrong size: it stops at start with "Error in framework file id [11] size bad" and
   // the core does not run (Tau Alpha 032, measured). This tells the person, and offers the one thing that fixes it: delete that file, after a
   // reviewed plan and a verified copy outside the card. A settings file of the right size is never touched.
+  import { Button } from '@ui';
   import { meterSettingsDelete, meterSettingsPlanDelete, meterSettingsScan } from './tau-api';
   import { errorMessage } from './backend';
   import type { SettingsDeletePlan, SettingsFile } from './types';
@@ -31,14 +32,14 @@
   <div class="sf-bar" role="region" aria-label="Meter settings file problem">
     {#if done}
       <span role="status">{done}</span>
-      <span class="sf-actions"><button class="quiet" on:click={() => (done = '')}>Close</button></span>
+      <span class="sf-actions"><Button variant="ghost" size="sm" on:click={() => (done = '')}>Close</Button></span>
     {:else if plan}
       <div class="sf-plan">
         <p><strong>Delete <code>{plan.rel_path}</code> ({bytes(plan.bytes)} bytes)?</strong></p>
         {#if plan.blocked}<p>{plan.blocked}</p>{:else}
           <p>Omega first copies it to a backup folder outside your card and checks the copy, then deletes the file. Your meters go back to their default settings, and the Pocket makes a new file the next time you change a meter. Nothing else on the card is touched.</p>{/if}
       </div>
-      <span class="sf-actions">{#if !plan.blocked}<button class="primary" disabled={busy} on:click={remove}>{busy ? 'Deleting…' : 'Delete the file'}</button>{/if}<button class="quiet" disabled={busy} on:click={() => (plan = null)}>Cancel</button></span>
+      <span class="sf-actions">{#if !plan.blocked}<Button variant="primary" size="sm" disabled={busy} on:click={remove}>{busy ? 'Deleting…' : 'Delete the file'}</Button>{/if}<Button variant="ghost" size="sm" disabled={busy} on:click={() => (plan = null)}>Cancel</Button></span>
     {:else}
       <div class="sf-text">
         {#each files as f}
@@ -46,7 +47,7 @@
         {/each}
         <p class="sf-small">Deleting that file fixes it. Your meters then start from their defaults.</p>
       </div>
-      <span class="sf-actions">{#each files as f}<button class="primary" disabled={busy} on:click={() => review(f)}>Review{files.length > 1 ? ` ${f.core}` : ''}…</button>{/each}</span>
+      <span class="sf-actions">{#each files as f}<Button variant="primary" size="sm" disabled={busy} on:click={() => review(f)}>Review{files.length > 1 ? ` ${f.core}` : ''}…</Button>{/each}</span>
     {/if}
     {#if notice}<span class="sf-error" role="alert">{notice}</span>{/if}
   </div>

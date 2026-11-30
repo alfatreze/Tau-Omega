@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings -> Appearance: lets users pick System, Light, or Dark theme and their primary accent color.
+  import { Button } from '@ui';
   import {
     ACCENT_PRESETS,
     accentPreference,
@@ -70,9 +71,9 @@
     <div class="ts-accent-head">
       <legend>Primary color</legend>
       {#if $accentPreference.id !== 'sage'}
-        <button type="button" class="quiet" on:click={() => setAccentPreset('sage')}>
+        <Button variant="ghost" size="xs" on:click={() => setAccentPreset('sage')}>
           Reset to Sage
-        </button>
+        </Button>
       {/if}
     </div>
     <p class="ts-accent-help">Adapts automatically for readable contrast in both Light and Dark modes.</p>
@@ -312,7 +313,7 @@
   .ts-accent-head legend {
     margin-bottom: 0;
   }
-  .ts-accent-head .quiet {
+  .ts-accent-head :global(button) {
     padding: 4px 10px;
     font-size: 12px;
     border: 1px solid var(--border);

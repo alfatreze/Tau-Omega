@@ -12,7 +12,8 @@
 <script lang="ts">
   // Global three-dot overflow options menu for secondary toolbar actions.
   import { onDestroy } from 'svelte';
-  import UiButton from './UiButton.svelte';
+  import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
 
   export let items: OverflowMenuItem[] = [];
   export let label = 'More options';
@@ -59,7 +60,7 @@
 </script>
 
 <div class="om-wrap" bind:this={wrapEl}>
-  <UiButton
+  <Button
     variant="secondary"
     size="sm"
     iconOnly={true}
@@ -70,12 +71,8 @@
     ariaExpanded={open}
     on:click={toggle}
   >
-    <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-      <circle cx="3.2" cy="8" r="1.4" />
-      <circle cx="8" cy="8" r="1.4" />
-      <circle cx="12.8" cy="8" r="1.4" />
-    </svg>
-  </UiButton>
+    <Icon name="dots-three" size={16} />
+  </Button>
 
   {#if open && items.length}
     <div class="om-menu" role="menu" aria-label={label}>
@@ -91,9 +88,7 @@
         >
           <span>{item.label}</span>
           {#if item.active}
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-            </svg>
+            <Icon name="check" size={13} />
           {/if}
         </button>
       {/each}

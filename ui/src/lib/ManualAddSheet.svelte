@@ -4,9 +4,8 @@
   // docs/MARKETPLACE_SPEC.md section 7.
   import { onMount, tick } from 'svelte';
   import { open as pick } from '@tauri-apps/plugin-dialog';
-  import Icon from './Icon.svelte';
+  import { Badge, Button, Icon, Modal } from '@ui';
   import UpdatePlanView from './UpdatePlanView.svelte';
-  import { modal } from './a11y';
   import { errorMessage } from './backend';
   import { categoryIcon } from './iconFor';
   import { plural, size } from './coresFormat';
@@ -66,23 +65,32 @@
   $: supply = result?.preview.needs.filter((n) => n.you_supply) ?? [];
   $: group = result?.preview.platforms[0];
 </script>
-<svelte:window on:keydown={(e) => e.key === 'Escape' && close()} />
-<div class="ma-backdrop" role="presentation" on:click={close}></div>
-<div class="ma" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="ma-title" use:modal>
-  <header class="ma-head"><div><p class="eyebrow">ADD A CORE MANUALLY</p><h2 id="ma-title">{step === 'preview' && result ? result.preview.shortname || result.preview.core_id : step === 'review' ? `Install ${basket.length} cores` : 'Add a core that is not in the Library'}</h2>
-    <ol class="ma-steps" aria-label="Steps"><li class:cur={step === 'source' || step === 'reading' || step === 'choose'}>1 Source</li><li class:cur={step === 'preview' && !trust}>2 Preview</li><li class:cur={(step === 'preview' && trust) || step === 'review'}>3 Review install</li></ol></div>
-    <button class="quiet" data-autofocus on:click={close}>{installed ? 'Done' : 'Cancel'}</button></header>
+<Modal
+  eyebrow="ADD A CORE MANUALLY"
+  title={step === 'preview' && result ? result.preview.shortname || result.preview.core_id : step === 'review' ? `Install ${basket.length} cores` : 'Add a core that is not in the Library'}
+  titleId="ma-title"
+  size="lg"
+  className="ma"
+  closeLabel={installed ? 'Done' : 'Cancel'}
+  autofocusClose={true}
+  on:close={close}
+>
+  <ol class="ma-steps" aria-label="Steps">
+    <li class:cur={step === 'source' || step === 'reading' || step === 'choose'}>1 Source</li>
+    <li class:cur={step === 'preview' && !trust}>2 Preview</li>
+    <li class:cur={(step === 'preview' && trust) || step === 'review'}>3 Review install</li>
+  </ol>
 
   {#if basket.length && step !== 'review' && !installed}
     <div class="ma-basket" role="region" aria-label="Cores ready to install">
       <strong>Ready to install ({basket.length})</strong>
-      <ul>{#each basket as b (b.zip)}<li><span>{b.name} <small>{b.version}</small></span><button class="quiet" on:click={() => dropQueued(b.zip)} aria-label={`Remove ${b.name} from the list`}>Remove</button></li>{/each}</ul>
-      {#if step === 'source'}<button class="primary" on:click={() => (step = 'review')}>Review and install {basket.length === 1 ? '1 core' : `${basket.length} cores`}</button>{/if}
+      <ul>{#each basket as b (b.zip)}<li><span>{b.name} <small>{b.version}</small></span><Button variant="ghost" size="xs" on:click={() => dropQueued(b.zip)} ariaLabel={`Remove ${b.name} from the list`}>Remove</Button></li>{/each}</ul>
+      {#if step === 'source'}<Button variant="primary" on:click={() => (step = 'review')}>Review and install {basket.length === 1 ? '1 core' : `${basket.length} cores`}</Button>{/if}
     </div>
   {/if}
   {#if step === 'review'}
     <ul class="ma-basket-list" aria-label="Cores to install">{#each basket as b (b.zip)}<li>{b.name} <small>{b.version}</small></li>{/each}</ul>
-    {#if !installed}<div class="ma-actions"><button class="quiet" on:click={() => (step = 'source')}>Add another core</button></div>{/if}
+    {#if !installed}<div class="ma-actions"><Button variant="ghost" on:click={() => (step = 'source')}>Add another core</Button></div>{/if}
     <UpdatePlanView zips={basket.map((b) => b.zip)} cardPath={card} lintGate={false} on:installed={onInstalled} />
   {/if}
   {#if step === 'source' || step === 'reading'}
@@ -95,7 +103,7 @@
     <p id="ma-addr-note" class="ma-note" class:bad={cls && !cls.ok} role="status" aria-live="polite">{#if !input.trim()}A repository, a release or a release's zip. Only github.com addresses are accepted.{:else if cls?.ok}{cls.kind === 'zip' ? 'A zip file on this computer.' : cls.kind === 'folder' ? 'A folder on this computer.' : cls.kind === 'github-repo' ? 'A GitHub repository: its newest release is used (you can choose another).' : cls.kind === 'github-release' ? 'One GitHub release.' : 'One GitHub download.'}{:else if cls}{cls.reason}{/if}</p>
     {#if github}<label class="ma-check"><input type="checkbox" bind:checked={readme} /> Also read the README and its pictures from GitHub <small>(two more requests to GitHub; shown here only, never written to the card)</small></label>{/if}
     {#if error}<p class="ma-err" role="alert">{error}</p>{/if}
-    <div class="ma-actions"><button class="primary" disabled={!cls?.ok || step === 'reading'} on:click={() => read()}>{step === 'reading' ? 'Reading the core…' : 'Read this core'}</button></div>
+    <div class="ma-actions"><Button variant="primary" disabled={!cls?.ok || step === 'reading'} on:click={() => read()}>{step === 'reading' ? 'Reading the core…' : 'Read this core'}</Button></div>
     <p class="ma-safe">Omega reads the core first and shows you what it found. Nothing is installed until you review the plan and confirm it.</p>
 
   {:else if step === 'choose' && choose}
@@ -103,7 +111,7 @@
     <label class="ma-row"><span>Release</span><select bind:value={pickTag}>{#each choose.releases as r}<option value={r.tag}>{r.name}{r.name !== r.tag ? ` (${r.tag})` : ''} · {r.published}{r.prerelease ? ' · pre-release' : ''}{r.zips.length ? '' : ' · no zip'}</option>{/each}</select></label>
     <label class="ma-row"><span>Zip</span><select bind:value={pickAsset} disabled={!releaseOf(pickTag)?.zips.length}>{#each releaseOf(pickTag)?.zips ?? [] as z}<option value={z}>{z}</option>{/each}</select></label>
     {#if !releaseOf(pickTag)?.zips.length}<p class="ma-note bad" role="status">This release has no zip download. Choose another release, or add the zip yourself.</p>{/if}
-    <div class="ma-actions"><button class="quiet" on:click={() => (step = 'source')}>Back</button><button class="primary" disabled={!pickAsset} on:click={() => read(pickTag, pickAsset)}>Use this zip</button></div>
+    <div class="ma-actions"><Button variant="ghost" on:click={() => (step = 'source')}>Back</Button><Button variant="primary" disabled={!pickAsset} on:click={() => read(pickTag, pickAsset)}>Use this zip</Button></div>
 
   {:else if step === 'preview' && result}
     {@const p = result.preview}
@@ -123,7 +131,7 @@
       <h3>Core check</h3>
       <p class="ma-note" role="status">{result.lint.errors ? `${plural(result.lint.errors, 'error')} found` : 'No errors'}{result.lint.warnings ? `, ${plural(result.lint.warnings, 'warning')}` : ''}{result.lint.notes ? `, ${plural(result.lint.notes, 'note')}` : ''}. Each finding names the documentation rule it comes from.</p>
       <ul class="ma-lint" aria-label="Core check findings">{#each result.lint.findings as f}
-        <li class={f.severity.toLowerCase()}><span class="chip {f.severity === 'Error' ? 'bad' : f.severity === 'Warning' ? 'warn' : ''}">{f.severity}</span><div><span>{f.message}</span><small>{f.fix} <em>({f.rule})</em></small></div></li>
+        <li class={f.severity.toLowerCase()}><Badge tone={f.severity === 'Error' ? 'danger' : f.severity === 'Warning' ? 'warn' : 'neutral'}>{f.severity}</Badge><div><span>{f.message}</span><small>{f.fix} <em>({f.rule})</em></small></div></li>
       {/each}</ul>
       {#if lintErrors}<label class="ma-check ma-override"><input type="checkbox" bind:checked={override} /> Install anyway: I know what {lintErrors === 1 ? 'this error means' : 'these errors mean'} <small>(the core may not start or show in the menu)</small></label>{/if}
     {/if}
@@ -135,7 +143,7 @@
       <h3>Files it uses</h3>
       {#if supply.length}<p class="ma-note you" role="note">You supply {plural(supply.length, 'file')}: {supply.map((s) => s.filename).join(', ')}. They are not downloaded or included.</p>{/if}
       <ul class="ma-needs" aria-label="Files it uses">{#each p.needs as n}
-        <li><div class="ma-nm"><strong>{n.filename || n.slot}</strong><span class="chip">{n.slot}</span>{#if n.you_supply}<span class="chip warn">you supply this</span>{:else if n.in_package}<span class="chip capable">in the package</span>{:else if !n.required}<span class="chip">optional</span>{:else}<span class="chip">your files</span>{/if}</div>
+        <li><div class="ma-nm"><strong>{n.filename || n.slot}</strong><Badge>{n.slot}</Badge>{#if n.you_supply}<Badge tone="warn">you supply this</Badge>{:else if n.in_package}<Badge tone="accent">in the package</Badge>{:else if !n.required}<Badge>optional</Badge>{:else}<Badge>your files</Badge>{/if}</div>
           <small>{n.purpose} Goes in <code>{n.folder_rel}</code>{n.extensions.length ? ` (${n.extensions.map((e) => '.' + e).join(' ')})` : ''}.</small></li>
       {/each}</ul>
     {/if}
@@ -156,18 +164,15 @@
 
     {#if blocked}<p class="ma-err" role="alert">{blocked}</p>{/if}
     {#if !installed}<label class="ma-check ma-trust"><input type="checkbox" bind:checked={trust} disabled={!!blocked || lintBlocked} /> I trust this source <small>(asked every time, never remembered)</small></label>{/if}
-    <div class="ma-actions"><button class="quiet" on:click={() => (step = 'source')}>Back</button>{#if !installed}<button class="quiet" disabled={!trust || !!blocked || lintBlocked} on:click={addAnother} title="Keep this core on a list and add another, then install them all at once">Add another core</button>{/if}</div>
+    <div class="ma-actions"><Button variant="ghost" on:click={() => (step = 'source')}>Back</Button>{#if !installed}<Button variant="ghost" disabled={!trust || !!blocked || lintBlocked} on:click={addAnother} title="Keep this core on a list and add another, then install them all at once">Add another core</Button>{/if}</div>
     {#if trust && !blocked}
       <UpdatePlanView zips={[...basket.map((b) => b.zip), result.zip_path]} cardPath={card} lintGate={false} knownOverrides={override ? result.lint.findings.filter((f) => f.severity === 'Error').map((f) => `${f.id}: ${f.message}`) : []} on:installed={onInstalled} />
     {/if}
   {/if}
-</div>
+</Modal>
 <style>
   .ma-basket{border:1px solid var(--border-strong);background:var(--info-bg);border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:13px}.ma-basket ul,.ma-basket-list{list-style:none;margin:6px 0 8px;padding:0}.ma-basket li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}.ma-basket small,.ma-basket-list small{color:var(--text-muted)}.ma-basket-list{font-size:13px;color:var(--text);margin:0 0 8px}
-  .ma-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .ma{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:22px 24px;box-sizing:border-box}
-  .ma-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.ma-head h2{margin:0 0 8px}
-  .ma-steps{display:flex;gap:6px;list-style:none;margin:0;padding:0;font-size:12px;color:var(--text-muted)}.ma-steps li{padding:3px 10px;border-radius:99px;background:var(--bg-subtle)}.ma-steps li.cur{background:var(--accent-soft-bg);color:var(--accent)}
+  .ma-steps{display:flex;gap:6px;list-style:none;margin:0 0 12px;padding:0;font-size:12px;color:var(--text-muted)}.ma-steps li{padding:3px 10px;border-radius:99px;background:var(--bg-subtle)}.ma-steps li.cur{background:var(--accent-soft-bg);color:var(--accent)}
   .ma-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:6px 0 14px}
   .ma-choice{display:grid;gap:4px;justify-items:start;text-align:left;padding:16px;background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;color:inherit}.ma-choice:hover:not(:disabled){border-color:var(--border-strong);background:var(--bg-card)}.ma-choice:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .ma-choice small{color:var(--text-muted);font-size:12px}.ma-ci{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--bg-card);color:var(--accent);margin-bottom:4px}
@@ -181,9 +186,9 @@
   .ma-icon{flex:none;width:48px;height:48px;display:grid;place-items:center;background:var(--bg-elevated);border-radius:11px;color:var(--accent);font-weight:700}.ma-icon img{image-rendering:pixelated}
   .ma-desc{font-size:13px;color:var(--text-secondary);line-height:1.55;margin:10px 0}
   .ma-banner-warn{border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;padding:10px 12px;font-size:12.5px;margin:10px 0;line-height:1.5}
-  .ma-lint{list-style:none;margin:6px 0;padding:0;border:1px solid var(--border);border-radius:9px}.ma-lint li{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid var(--border);font-size:12.5px}.ma-lint li:last-child{border:0}.ma-lint small{display:block;color:var(--text-muted);font-size:11.5px;margin-top:2px}.ma-lint em{font-style:normal;color:var(--text-muted)}.ma-lint .chip.bad{background:var(--danger-bg);color:var(--danger-text)}.ma-override{border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:10px;padding:10px 12px}
+  .ma-lint{list-style:none;margin:6px 0;padding:0;border:1px solid var(--border);border-radius:9px}.ma-lint li{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid var(--border);font-size:12.5px}.ma-lint li:last-child{border:0}.ma-lint small{display:block;color:var(--text-muted);font-size:11.5px;margin-top:2px}.ma-lint em{font-style:normal;color:var(--text-muted)}.ma-lint :global(.chip.bad){background:var(--danger-bg);color:var(--danger-text)}.ma-override{border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:10px;padding:10px 12px}
   .ma-warn{border:1px solid var(--accent-soft-border);background:var(--accent-soft-bg);color:var(--accent);border-radius:9px;padding:8px 11px;font-size:12px;margin:6px 0}
-  .ma h3{margin:16px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}
+  :global(.ma) h3{margin:16px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}
   .ma-facts{display:grid;gap:6px;margin:0}.ma-facts>div{display:grid;grid-template-columns:120px 1fr;gap:10px;font-size:12.5px}.ma-facts dt{color:var(--text-muted)}.ma-facts dd{margin:0;color:var(--text);overflow-wrap:anywhere}
   .ma-needs{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px;background:var(--bg-subtle)}.ma-needs li{padding:10px 12px;border-bottom:1px solid var(--bg-hover);display:grid;gap:4px}.ma-needs li:last-child{border:0}
   .ma-nm{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ma-needs small{font-size:12px;color:var(--text-secondary);line-height:1.5}.chip.warn{background:var(--warn-bg);color:var(--warn-text)}

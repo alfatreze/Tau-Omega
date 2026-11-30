@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '@ui';
   import type { BackupPlan, CapacityCheck } from './types';
   export let sourcePath = ''; export let destinationPath = '';
   export let chooseSource: () => void; export let chooseDestination: () => void;
@@ -16,10 +17,10 @@
     <div style="width:100%">
       <h2>Plan a backup</h2>
       <label for="backup-source">Source folder</label>
-      <div class="picker-row"><input id="backup-source" bind:value={sourcePath} placeholder="/Users/me/Music"/><button class="picker" on:click={chooseSource}>Choose</button></div>
+      <div class="picker-row"><input id="backup-source" bind:value={sourcePath} placeholder="/Users/me/Music"/><Button on:click={chooseSource}>Choose</Button></div>
       <label for="backup-destination">Backup destination</label>
-      <div class="picker-row"><input id="backup-destination" bind:value={destinationPath} placeholder="/Volumes/Backup Drive/Music"/><button class="picker" on:click={chooseDestination}>Choose</button></div>
-      <button class="primary" disabled={!sourcePath.trim() || !destinationPath.trim()} on:click={review}>Plan backup</button>
+      <div class="picker-row"><input id="backup-destination" bind:value={destinationPath} placeholder="/Volumes/Backup Drive/Music"/><Button on:click={chooseDestination}>Choose</Button></div>
+      <Button variant="primary" disabled={!sourcePath.trim() || !destinationPath.trim()} on:click={review}>Plan backup</Button>
       <p class="notice" role="status">{backupNotice}</p>
     </div>
   </section>

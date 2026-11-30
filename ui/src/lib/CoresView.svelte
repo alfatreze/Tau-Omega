@@ -3,7 +3,6 @@
   // A core opens on Files; the right-hand details panel can be hidden and the choice is remembered.
   import { onDestroy, tick } from 'svelte';
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
-  import { modal } from './a11y';
   import CoreDetailsTab from './CoreDetailsTab.svelte';
   import CoreFilesTab from './CoreFilesTab.svelte';
   import CoreInstall from './CoreInstall.svelte';
@@ -26,8 +25,7 @@
   import CoreUpdates from './CoreUpdates.svelte';
   import { onFileDrop } from './dropTarget';
   import { openManualAdd } from './manualAddStore';
-  import Icon from './Icon.svelte';
-  import UiButton from './UiButton.svelte';
+  import { Badge, Button, EmptyState, Icon, Modal, Tabs } from '@ui';
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
@@ -299,13 +297,6 @@
   }
   async function addMissing(folderRel: string) { tab = 'files'; await tick(); await filesTab?.chooseFor(folderRel); }
 
-  function tabKey(e: KeyboardEvent) {
-    const i = visibleTabs.findIndex(([t]) => t === tab);
-    const next = e.key === 'ArrowRight' ? (i + 1) % visibleTabs.length : e.key === 'ArrowLeft' ? (i + visibleTabs.length - 1) % visibleTabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? visibleTabs.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault(); tab = visibleTabs[next][0];
-    tick().then(() => document.getElementById(`cores-tab-${tab}`)?.focus());
-  }
   // A category page (`c:Console`) or a manufacturer page (`m:Console/Nintendo`), chosen in the menu.
   $: grp = (() => {
     const key = $coresSelection.group ?? ''; if (!key || $coresSelection.platform || $coresSelection.core) return null;
@@ -467,19 +458,19 @@
   {:else if $coresSelection.core}
     <header class="cp-head">
       <nav class="crumbs" aria-label="Where you are">
-        <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
-        {#if node && node.cores.length > 1 && node.platform.id !== 'gamebub'}<span aria-hidden="true">›</span><button class="quiet" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</button>{/if}
+        <Button variant="ghost" size="xs" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</Button>
+        {#if node && node.cores.length > 1 && node.platform.id !== 'gamebub'}<span aria-hidden="true">›</span><Button variant="ghost" size="xs" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</Button>{/if}
         {#if activeGameGroup}
           <span aria-hidden="true">›</span>
-          <button class="quiet" on:click={() => { activeGameKey = ''; activeVariantRel = ''; }}>{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</button>
+          <Button variant="ghost" size="xs" on:click={() => { activeGameKey = ''; activeVariantRel = ''; }}>{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</Button>
           <span aria-hidden="true">›</span>
           <span class="crumb-cur">{activeGameGroup.title}</span>
         {/if}
       </nav>
     </header>
-    {#if capabilities?.can_toggle_visibility && isDisabled && detail}<p class="dis-banner" role="status"><button class="primary dis-on" disabled={stateBusy} on:click={() => setVisible(detail?.id ?? '', true)}>Enable on the Pocket</button><span><strong>Disabled on the Pocket.</strong> The Pocket does not list this core. {files && files.missing.length ? `It still needs ${files.missing.map((m) => m.filename).join(', ')}: add ${files.missing.length === 1 ? 'it' : 'them'} in Files, then open Settings and switch “Visible on the Pocket” on.` : 'Open Settings and switch “Visible on the Pocket” on to bring it back.'}</span></p>{/if}
-    {#if capabilities?.can_toggle_visibility && confirmEnable && files && tab !== 'settings'}<p class="dis-warn" role="alert">It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway? <button class="quiet" on:click={() => setVisible(detail?.id ?? '', true)}>Enable anyway</button><button class="quiet" on:click={() => (confirmEnable = false)}>Cancel</button></p>{/if}
-    {#if error}<div class="empty"><h2>This core could not be read</h2><p>{error}</p><button class="primary" on:click={() => load(activeDevice, $coresSelection.core)}>Try again</button></div>
+    {#if capabilities?.can_toggle_visibility && isDisabled && detail}<p class="dis-banner" role="status"><Button variant="primary" size="sm" className="dis-on" disabled={stateBusy} on:click={() => setVisible(detail?.id ?? '', true)}>Enable on the Pocket</Button><span><strong>Disabled on the Pocket.</strong> The Pocket does not list this core. {files && files.missing.length ? `It still needs ${files.missing.map((m) => m.filename).join(', ')}: add ${files.missing.length === 1 ? 'it' : 'them'} in Files, then open Settings and switch “Visible on the Pocket” on.` : 'Open Settings and switch “Visible on the Pocket” on to bring it back.'}</span></p>{/if}
+    {#if capabilities?.can_toggle_visibility && confirmEnable && files && tab !== 'settings'}<p class="dis-warn" role="alert">It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway? <Button variant="ghost" size="xs" on:click={() => setVisible(detail?.id ?? '', true)}>Enable anyway</Button><Button variant="ghost" size="xs" on:click={() => (confirmEnable = false)}>Cancel</Button></p>{/if}
+    {#if error}<EmptyState title="This core could not be read" description={error}><svelte:fragment slot="actions"><Button variant="primary" size="sm" on:click={() => load(activeDevice, $coresSelection.core)}>Try again</Button></svelte:fragment></EmptyState>
     {:else if !unified || !detail || !files || !capabilities}<p class="cores-note" role="status">Reading the card…</p>
     {:else if activeGameGroup}
       <div class="cores-game-scroll">
@@ -544,12 +535,12 @@
             {#if detail?.platforms.length || (hasCoreUpdate && catalogMatch)}
               <div class="cp-tags">
                 {#each detail?.platforms ?? [] as p (p.id)}
-                  <span class="cp-tag">{p.name}</span>
+                  <Badge tone="neutral" className="cp-tag">{p.name}</Badge>
                 {/each}
                 {#if hasCoreUpdate && catalogMatch}
-                  <UiButton variant="primary" pill={true} on:click={() => (showHeaderUpdateSheet = true)}>
+                  <Button variant="primary" pill={true} on:click={() => (showHeaderUpdateSheet = true)}>
                     Update to {newestCoreVersion}…
-                  </UiButton>
+                  </Button>
                 {/if}
               </div>
             {/if}
@@ -557,20 +548,24 @@
 
           {#if unified?.artworkTarget.platformId}
             <span class="cp-art-edit">
-              <UiButton variant="secondary" size="sm" on:click={() => (showCoreArtPicker = true)}>
+              <Button variant="secondary" size="sm" on:click={() => (showCoreArtPicker = true)}>
                 Change image
-              </UiButton>
+              </Button>
             </span>
           {/if}
         </div>
 
-        <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
-          {#each visibleTabs as [id, label]}
-            <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>
-              {label}{#if id === 'saves' && savesCount}{' '}<span class="tab-n">{savesCount}</span>{/if}{#if id === 'files' && (files.missing.length || unified.missingBitstreams.length)}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
-            </button>
-          {/each}
-        </div>
+        <Tabs
+          idPrefix="cores"
+          ariaLabel="Core sections"
+          items={visibleTabs.map(([id, label]) => ({
+            id,
+            label,
+            count: id === 'saves' && savesCount ? savesCount : null,
+            dot: id === 'files' && !!(files?.missing.length || unified?.missingBitstreams.length),
+          }))}
+          bind:value={tab}
+        />
         <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
           {#if tab === 'files'}
             <CoreFilesTab
@@ -647,11 +642,11 @@
     {/if}
   {:else if grp}
     <header><div>
-      <nav class="crumbs" aria-label="Where you are"><button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</button>{#if grp.maker}<span aria-hidden="true">›</span><button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '', group: `c:${grp.cat}` })}>{grp.cat}</button>{/if}</nav>
+      <nav class="crumbs" aria-label="Where you are"><Button variant="ghost" size="xs" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</Button>{#if grp.maker}<span aria-hidden="true">›</span><Button variant="ghost" size="xs" on:click={() => coresSelection.set({ platform: '', core: '', group: `c:${grp.cat}` })}>{grp.cat}</Button>{/if}</nav>
       <p class="eyebrow">{grp.maker ? 'MANUFACTURER' : 'CATEGORY'}</p><h1 id="cores-title"><span class="ov-ic"><Icon name={categoryIcon(grp.cat)} size={22} /></span>{grp.maker || grp.cat}</h1>
       <p class="lede">{grp.maker ? `${grp.cat} · ` : ''}{plural(grp.platforms, 'platform')}, {plural(grp.cores, 'core')} on this card</p></div></header>
     {#each grp.makers as m (m.name)}
-      {#if !grp.maker && m.name}<h3 class="ov-maker"><button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '', group: `m:${grp.cat}/${m.name}` })}>{m.name}</button></h3>{/if}
+      {#if !grp.maker && m.name}<h3 class="ov-maker"><Button variant="ghost" size="xs" on:click={() => coresSelection.set({ platform: '', core: '', group: `m:${grp.cat}/${m.name}` })}>{m.name}</Button></h3>{/if}
       <ul class="ov-grid" aria-label={`${grp.cat}${m.name ? ', ' + m.name : ''}`}>
         {#each m.platforms as n (n.platform.id)}
           {@const st = cardMeta(n)}
@@ -659,10 +654,10 @@
             <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
               <img src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: grp.cat, manufacturer: n.platform.manufacturer })} alt="" />
               {#if st.disabled > 0}
-                <span class="ov-badge" class:ov-badge-all={st.allDisabled}>
-                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M3.8 12.2L12.2 3.8" /></svg>
+                <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
+                  <Icon name="prohibit" size={12} />
                   {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
-                </span>
+                </Badge>
               {/if}
             </span>
             <span class="ov-body">
@@ -675,26 +670,31 @@
     {/each}
   {:else if node}
     <header><div>
-      <nav class="crumbs" aria-label="Where you are"><button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</button></nav>
+      <nav class="crumbs" aria-label="Where you are"><Button variant="ghost" size="xs" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</Button></nav>
       <p class="eyebrow">{node.platform.category ? node.platform.category.toUpperCase() : 'PLATFORM'}</p><h1 id="cores-title">{node.platform.name}</h1>
       <p class="lede">{[node.platform.manufacturer, node.platform.year || ''].filter(Boolean).join(' · ')}{node.platform.manufacturer || node.platform.year ? ' · ' : ''}{plural(node.cores.length, 'core')} on this card</p></div></header>
     <div class="plat-art-wrap">
       <img class="plat-banner" class:is-pocket-art={!!banner} src={banner || platformFallbackArt({ id: node.platform.id, name: node.platform.name, category: node.platform.category, manufacturer: node.platform.manufacturer })} alt="" />
-      <button type="button" class="plat-art-edit" on:click={() => (showPlatArtPicker = true)}>Change image</button>
+      <span class="plat-art-edit">
+        <Button variant="secondary" size="xs" on:click={() => (showPlatArtPicker = true)}>Change image</Button>
+      </span>
     </div>
     {#if platExts.length}
-      <div class="tabs" role="tablist" aria-label="Platform sections">
-        <button id="plat-tab-cores" role="tab" class:current={platTab === 'cores'} aria-selected={platTab === 'cores'} on:click={() => (platTab = 'cores')}>Cores</button>
-        {#each platExts as ext (ext.id)}
-          <button id={`plat-tab-${ext.id}`} role="tab" class:current={platTab === ext.id} aria-selected={platTab === ext.id} on:click={() => (platTab = ext.id)}>{ext.label}</button>
-        {/each}
-      </div>
+      <Tabs
+        idPrefix="plat"
+        ariaLabel="Platform sections"
+        items={[{ id: 'cores', label: 'Cores' }, ...platExts.map((e) => ({ id: e.id, label: e.label }))]}
+        bind:value={platTab}
+      />
     {/if}
     {#if platTab !== 'cores' && platExts.some((e) => e.id === platTab)}
-      {#each platExts as ext (ext.id)}
-        {#if platTab === ext.id}<svelte:component this={ext.component} {card} />{/if}
-      {/each}
+      <div id={`plat-panel-${platTab}`} role="tabpanel" aria-labelledby={`plat-tab-${platTab}`} tabindex="-1">
+        {#each platExts as ext (ext.id)}
+          {#if platTab === ext.id}<svelte:component this={ext.component} {card} />{/if}
+        {/each}
+      </div>
     {:else}
+    <div id="plat-panel-cores" role="tabpanel" aria-labelledby={platExts.length ? 'plat-tab-cores' : undefined} tabindex="-1">
     <ul class="core-list pv-list" aria-label={`Cores for ${node.platform.name}`}>
       {#each node.cores as c (c.id)}
         <li class:has-en={c.disabled} class:pv-disabled={c.disabled}>
@@ -702,13 +702,14 @@
             <span class="core-icon" aria-hidden="true">{c.shortname.slice(0, 2).toUpperCase()}</span>
             <span class="pv-main"><strong>{c.shortname}</strong><small>{c.id}</small></span>
             <span class="pv-ver">{c.version}</span>
-            {#if c.disabled}<span class="chip warn">Disabled on the Pocket</span>{/if}
-            {#if c.missing}<span class="chip warn">Needs {plural(c.missing, 'file')}</span>{/if}
+            {#if c.disabled}<Badge tone="warn">Disabled on the Pocket</Badge>{/if}
+            {#if c.missing}<Badge tone="warn">Needs {plural(c.missing, 'file')}</Badge>{/if}
           </button>
-          {#if c.disabled}{#if c.missing}<button class="quiet pv-en" aria-label={`Open ${c.shortname} to add what it needs, then enable it`} on:click={() => pickCore(node.platform.id, c.id)}>Fix, then enable…</button>{:else}<button class="primary pv-en" disabled={stateBusy} aria-label={`Enable ${c.shortname} on the Pocket`} on:click={() => showCores([c.id])}>Enable</button>{/if}{/if}
+          {#if c.disabled}{#if c.missing}<Button variant="ghost" size="sm" className="pv-en" ariaLabel={`Open ${c.shortname} to add what it needs, then enable it`} on:click={() => pickCore(node.platform.id, c.id)}>Fix, then enable…</Button>{:else}<Button variant="primary" size="sm" className="pv-en" disabled={stateBusy} ariaLabel={`Enable ${c.shortname} on the Pocket`} on:click={() => showCores([c.id])}>Enable</Button>{/if}{/if}
         </li>
       {/each}
     </ul>
+    </div>
     {/if}
   {:else}
     <header><div><p class="eyebrow">YOUR CARD</p><h1 id="cores-title">Cores</h1><p class="lede">Every core on this card, grouped like the openFPGA Library: category, manufacturer, platform. Pick a platform to see its cores, or a core to see its files, saves, screenshots and settings.</p></div></header>
@@ -731,11 +732,11 @@
           </select>
         </label>
       {/if}
-      <button class="quiet" on:click={() => openManualAdd()}>Add a core…</button>
+      <Button variant="secondary" size="sm" on:click={() => openManualAdd()}>Add a core…</Button>
     </div>
     {#if $disabledList.length && !q}
       <div class="dis-bar" role="status"><span><strong>{plural($disabledList.length, 'core')} {$disabledList.length === 1 ? 'is' : 'are'} disabled on the Pocket.</strong> {$disabledList.length === 1 ? 'It is' : 'They are'} hidden from its menu but still listed here, tagged “disabled”.</span>
-        <span class="dis-bar-btns"><button class="quiet" on:click={() => { coresTab.set('browse'); tick().then(() => document.getElementById('ov-disabled')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>Show them</button><button class="primary" disabled={stateBusy} on:click={() => showCores($disabledList.map((d) => d.id))}>Enable all</button></span></div>
+        <span class="dis-bar-btns"><Button variant="ghost" size="sm" on:click={() => { coresTab.set('browse'); tick().then(() => document.getElementById('ov-disabled')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>Show them</Button><Button variant="primary" size="sm" disabled={stateBusy} on:click={() => showCores($disabledList.map((d) => d.id))}>Enable all</Button></span></div>
     {/if}
     {#if q}
       {#if hits.length}
@@ -743,18 +744,25 @@
           <li class:pv-disabled={h.core.disabled}><button class="pv-open" aria-label={`${h.core.shortname}, ${h.platform.name}. Open`} on:click={() => { query = ''; pickCore(h.platform.id, h.core.id); }}>
             <span class="core-icon" aria-hidden="true"><Icon name={categoryIcon(h.category)} size={20} /></span>
             <span class="pv-main"><strong>{h.core.shortname}</strong><small>{h.category} › {h.maker} › {h.platform.name} · {h.core.id}</small></span>
-            <span class="pv-ver">{h.core.version}</span>{#if h.core.disabled}<span class="chip warn">Disabled on the Pocket</span>{/if}{#if h.core.missing}<span class="chip warn">Needs {plural(h.core.missing, 'file')}</span>{/if}
+            <span class="pv-ver">{h.core.version}</span>{#if h.core.disabled}<Badge tone="warn">Disabled on the Pocket</Badge>{/if}{#if h.core.missing}<Badge tone="warn">Needs {plural(h.core.missing, 'file')}</Badge>{/if}
           </button></li>{/each}</ul>
-      {:else}<div class="empty"><h2>Nothing matches “{query}”</h2><p>Try a core name, a platform or a manufacturer.</p>{#if hasActiveFilters}<button class="quiet" on:click={clearFilters}>Clear filters</button>{/if}</div>{/if}
+      {:else}<EmptyState title={`Nothing matches “${query}”`} description="Try a core name, a platform or a manufacturer."><svelte:fragment slot="actions">{#if hasActiveFilters}<Button variant="secondary" size="sm" on:click={clearFilters}>Clear filters</Button>{/if}</svelte:fragment></EmptyState>{/if}
     {:else}
-    <div class="tabs ov-tabs" role="tablist" aria-label="Cores sections" tabindex="-1">
-      <button id="cores-ov-tab-browse" role="tab" class:current={$coresTab === 'browse'} aria-selected={$coresTab === 'browse'} aria-controls="cores-ov-panel" tabindex={$coresTab === 'browse' ? 0 : -1} on:click={() => coresTab.set('browse')}>Platforms</button>
-      <button id="cores-ov-tab-updates" role="tab" class:current={$coresTab === 'updates'} aria-selected={$coresTab === 'updates'} aria-controls="cores-ov-panel" tabindex={$coresTab === 'updates' ? 0 : -1} on:click={() => coresTab.set('updates')}>Updates{#if $coreUpdateCount}<span class="chip capable ov-n-chip">{$coreUpdateCount}</span>{/if}</button>
-    </div>
-    <div id="cores-ov-panel" role="tabpanel" aria-labelledby={`cores-ov-tab-${$coresTab}`} tabindex="-1">
+    <Tabs
+      className="ov-tabs"
+      idPrefix="cores-ov"
+      ariaLabel="Cores sections"
+      items={[
+        { id: 'browse', label: 'Platforms' },
+        { id: 'updates', label: 'Updates', count: $coreUpdateCount || null },
+      ]}
+      value={$coresTab}
+      onChange={(next) => coresTab.set(next === 'updates' ? 'updates' : 'browse')}
+    />
+    <div id={`cores-ov-panel-${$coresTab}`} role="tabpanel" aria-labelledby={`cores-ov-tab-${$coresTab}`} tabindex="-1">
     {#if $coresTab === 'updates'}<CoreUpdates {card} />
     {:else}
-    {#if !$coresTreeStore.length}<div class="empty"><h2>No cores on this card</h2><p>Install some from the Marketplace.</p></div>
+    {#if !$coresTreeStore.length}<EmptyState icon="package" title="No cores on this card" description="Install some from the Marketplace." />
     {:else}
       {#if $coresGroups.length}
         <div class="ov-tags" role="group" aria-label="Category">
@@ -767,11 +775,11 @@
       {#if hasActiveFilters}
         <div class="ov-filter-note" role="status" aria-live="polite">
           <span>Showing {plural(filteredTotals.platforms, 'platform')}, {plural(filteredTotals.cores, 'core')}</span>
-          <button class="quiet ov-clear" on:click={clearFilters}>Clear filters</button>
+          <Button variant="ghost" size="xs" on:click={clearFilters}>Clear filters</Button>
         </div>
       {/if}
       {#if !filteredGroups.length}
-        <div class="empty"><h2>No platforms match</h2><p>Nothing matches the current filters.</p><button class="quiet" on:click={clearFilters}>Clear filters</button></div>
+        <EmptyState title="No platforms match" description="Nothing matches the current filters."><svelte:fragment slot="actions"><Button variant="secondary" size="sm" on:click={clearFilters}>Clear filters</Button></svelte:fragment></EmptyState>
       {:else}
         {#each filteredGroups as g (g.name)}
           <section class="ov-cat" aria-labelledby={`ov-cat-${g.name.replace(/\W+/g, '-')}`}>
@@ -785,10 +793,10 @@
                     <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
                       <img src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: g.name, manufacturer: n.platform.manufacturer })} alt="" />
                       {#if st.disabled > 0}
-                        <span class="ov-badge" class:ov-badge-all={st.allDisabled}>
-                          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M3.8 12.2L12.2 3.8" /></svg>
+                        <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
+                          <Icon name="prohibit" size={12} />
                           {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
-                        </span>
+                        </Badge>
                       {/if}
                     </span>
                     <span class="ov-body">
@@ -810,7 +818,7 @@
           {#each $disabledList as d (d.id)}
             <li class="dis-row pv-disabled"><span class="core-icon" aria-hidden="true">{(d.shortname || d.id).slice(0, 2).toUpperCase()}</span>
               <span class="pv-main"><strong>{d.shortname || d.id}</strong><small>{d.id}{d.version ? ` · ${d.version}` : ''} · {d.disabled_at ? `disabled ${when(d.disabled_at)}` : 'disabled by hand'}{d.reasons.length ? ` · ${d.reasons.join(' ')}` : ''}</small></span>
-              <button class="quiet" aria-label={`Open ${d.shortname || d.id}`} on:click={() => { const h = findCore($coresTreeStore, d.id); if (h) pickCore(h.node.platform.id, d.id); }}>Open</button><button class="quiet" disabled={stateBusy} aria-label={`Enable ${d.shortname || d.id}`} on:click={() => showCores([d.id])}>Enable</button></li>
+              <Button variant="ghost" size="sm" ariaLabel={`Open ${d.shortname || d.id}`} on:click={() => { const h = findCore($coresTreeStore, d.id); if (h) pickCore(h.node.platform.id, d.id); }}>Open</Button><Button variant="ghost" size="sm" disabled={stateBusy} ariaLabel={`Enable ${d.shortname || d.id}`} on:click={() => showCores([d.id])}>Enable</Button></li>
           {/each}
         </ul>
       </section>
@@ -910,40 +918,28 @@
   />
 {/if}
 {#if showHeaderUpdateSheet && catalogMatch && detail && unified}
-  <div class="cp-upd-backdrop" role="presentation" on:click={() => (showHeaderUpdateSheet = false)}></div>
-  <div
-    class="cp-upd-sheet"
-    role="dialog"
-    aria-modal="true"
-    aria-label={`Update ${detail.shortname || detail.id}`}
-    use:modal
+  <Modal
+    eyebrow="CORE UPDATE"
+    title={`Update to ${newestCoreVersion}`}
+    ariaLabel={`Update ${detail.shortname || detail.id}`}
+    size="md"
+    on:close={() => (showHeaderUpdateSheet = false)}
   >
-    <div class="cp-upd-head">
-      <div>
-        <p class="eyebrow">CORE UPDATE</p>
-        <h3>Update to {newestCoreVersion}</h3>
-      </div>
-      <button type="button" class="quiet" aria-label="Close" on:click={() => (showHeaderUpdateSheet = false)}>
-        ✕
-      </button>
-    </div>
-    <div class="cp-upd-body">
-      {#key `${catalogMatch.id}|${newestCoreVersion}`}
-        <CoreInstall
-          coreId={catalogMatch.id}
-          {card}
-          version=""
-          label={`Review update to ${newestCoreVersion}`}
-          on:installed={() => {
-            showHeaderUpdateSheet = false;
-            showToast(`Updated ${detail?.shortname || detail?.id} to ${newestCoreVersion}.`);
-            reloadCard();
-            void load(unified?.device ?? activeDevice, detail?.id ?? $coresSelection.core);
-          }}
-        />
-      {/key}
-    </div>
-  </div>
+    {#key `${catalogMatch.id}|${newestCoreVersion}`}
+      <CoreInstall
+        coreId={catalogMatch.id}
+        {card}
+        version=""
+        label={`Review update to ${newestCoreVersion}`}
+        on:installed={() => {
+          showHeaderUpdateSheet = false;
+          showToast(`Updated ${detail?.shortname || detail?.id} to ${newestCoreVersion}.`);
+          reloadCard();
+          void load(unified?.device ?? activeDevice, detail?.id ?? $coresSelection.core);
+        }}
+      />
+    {/key}
+  </Modal>
 {/if}
 <style>
   .cores-note{font-size:13px;color:var(--text-muted)}
@@ -963,54 +959,39 @@
   .cp-logo img{width:20px;height:20px;image-rendering:pixelated;filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend)}
   .cp-creator-name{font-size:13.5px;font-weight:500;color:var(--text-secondary)}
   .cp-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
-  .cp-tag{font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary)}
-  .cp-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);backdrop-filter:blur(4px);z-index:65}
-  .cp-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 32px));max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:66;overflow:hidden}
-  .cp-upd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
-  .cp-upd-head h3{margin:2px 0 0;font-size:17px}
-  .cp-upd-body{padding:16px 20px;overflow:auto}
+  :global(.cp-tag){background:var(--bg-elevated)!important;color:var(--text-secondary)!important;font-weight:500!important}
   .dis-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:13px;line-height:1.5}.dis-bar-btns{display:flex;gap:8px}
-  .dis-banner{display:flex;gap:14px;align-items:center}.dis-banner .dis-on{flex:none}
-  .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}.pv-en{flex:none;white-space:nowrap}
-  .dis-banner,.dis-warn{margin:0 0 12px;padding:10px 14px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:12.5px;line-height:1.55}.dis-warn button{margin-left:8px}
+  .dis-banner{display:flex;gap:14px;align-items:center}
+  .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}
+  .dis-banner,.dis-warn{margin:0 0 12px;padding:10px 14px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:12.5px;line-height:1.55}.dis-warn :global(button){margin-left:6px}
   .dis .dis-lede{font-size:12.5px;color:var(--text-muted);margin:0 0 10px}.dis-row{display:flex;align-items:center;gap:13px;padding:11px 16px}.dis-row .core-icon{opacity:.6}
-  .dis::global(code){font-size:11.5px}
+  .dis :global(code){font-size:11.5px}
   /* A core's page is one screen tall: the header and tabs stay put, the content and the details column each scroll on their own. */
   .cores.has-core{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;max-width:none;padding:20px 28px 0}
   .cores-main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
   .cores-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 36px 0}
   .cores-game-scroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 0 0}
-  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 4px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
-  .cores-main .tabs{flex:none;border-top:0;border-bottom:1px solid var(--border);margin:0 0 16px;padding:0}
-  .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border);margin:0 0 16px}
-  .tabs [role=tab]{flex:none;position:relative;padding:11px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}
-  .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
-  .tabs [role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-  .tab-n{display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary);margin-left:6px}
-  .tab-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn-text);margin-left:7px;vertical-align:middle}
+  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 4px -8px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
+  .cores-main :global(.ui-tabs),:global(.ov-tabs){flex:none;margin:0 0 16px}
   .plat-art-wrap{position:relative;width:min(521px,100%);margin:0 0 18px}
   .plat-banner{display:block;width:100%;border-radius:10px;background:#000}
   .plat-banner.is-pocket-art{background:var(--pocket-art-bg);filter:var(--pocket-art-filter)}
-  .plat-art-edit{position:absolute;right:10px;bottom:10px;padding:5px 11px;font-size:12px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:8px;opacity:0;transition:opacity .15s ease}
+  .plat-art-edit{position:absolute;right:10px;bottom:10px;opacity:0;transition:opacity .15s ease}
   .plat-art-wrap:hover .plat-art-edit,.plat-art-wrap:focus-within .plat-art-edit{opacity:1}
-  .plat-art-edit:hover{border-color:var(--accent);color:var(--accent)}
   .pv-list{list-style:none;margin:0;padding:0}.pv-list li{display:block;padding:0;border-bottom:1px solid var(--border)}.pv-list li:last-child{border:0}
   .pv-open{width:100%;display:flex;align-items:center;gap:13px;padding:13px 16px;background:transparent;color:inherit;text-align:left}.pv-open:hover{background:var(--bg-card)}.pv-open:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .pv-main{flex:1;min-width:0;display:grid;gap:3px}.pv-main strong{font-size:14px}.pv-main small{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis}.pv-ver{font-size:12.5px;color:var(--text-secondary)}
-  .chip.warn{background:var(--warn-bg);color:var(--warn-text);border:1px solid var(--warn-border);font-weight:600}
   .pv-list li.pv-disabled{background:color-mix(in srgb,var(--warn-bg) 40%,transparent);box-shadow:inset 3px 0 0 var(--warn-border)}
   .pv-list li.pv-disabled .core-icon{opacity:.55;filter:grayscale(.6)}
   .pv-list li.pv-disabled .pv-main strong{color:var(--text-secondary)}
-  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-bar .quiet{flex:none;white-space:nowrap}.ov-search{display:block;flex:1 1 260px;min-width:0}.ov-search input{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:10px 14px}
+  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-search{display:block;flex:1 1 260px;min-width:0}.ov-search input{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:10px 14px}
   .ov-select{display:block;flex:0 1 auto;max-width:100%}.ov-select select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:10px 12px;max-width:100%}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .ov-tabs{margin-bottom:14px}.ov-n-chip{margin-left:7px;padding:1px 7px;font-size:11px}
   .ov-tags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .chip.toggle{cursor:pointer;border:1px solid transparent;padding:7px 12px;font-size:12px}
   .chip.toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--accent-soft-text);background:var(--info-bg)}
   .ov-count{opacity:.65;font-weight:500;margin-left:4px}
   .ov-filter-note{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin:-4px 0 14px}
-  .ov-clear{padding:4px 10px;font-size:12px}
   .ov-ic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--bg-card);color:var(--accent);margin-right:10px;vertical-align:middle}
   .ov-cat{margin:0 0 26px}.ov-cat h2{font-size:15px;margin:0 0 10px}.ov-cat h2 small{font-size:12px;font-weight:400;color:var(--text-muted);margin-left:6px}.ov-maker{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary);margin:14px 0 8px}
   .ov-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(236px,100%),1fr));gap:14px}
@@ -1024,7 +1005,7 @@
   .ov-title-row strong{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ov-year{font-size:12px;color:var(--text-muted);flex:none}
   .ov-n{font-size:12px;color:var(--text-secondary);margin-top:2px}
-  .ov-badge{position:absolute;top:8px;right:8px;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.2;background:color-mix(in srgb,var(--warn-bg) 94%,#000);color:var(--warn-text);border:1px solid var(--warn-border);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  :global(.ov-badge){position:absolute;top:8px;right:8px;background:color-mix(in srgb,var(--warn-bg) 94%,#000)!important;color:var(--warn-text)!important;border:1px solid var(--warn-border);box-shadow:0 2px 6px rgba(0,0,0,.35)}
   .ov-card.has-disabled{border-color:color-mix(in srgb,var(--warn-border) 75%,var(--border))}
   .ov-card.all-disabled{border-style:dashed;border-color:var(--warn-border);background:color-mix(in srgb,var(--bg-card) 88%,var(--warn-bg))}
   .ov-card.all-disabled .ov-art.is-pocket-art img{opacity:.42;filter:var(--pocket-art-filter) grayscale(.8)}

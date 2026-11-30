@@ -4,7 +4,7 @@
   //   so platform names stay readable in the narrow sidebar. Full category/manufacturer browsing stays on the Cores overview page.
   // - Game Bub: 1 flat level listing installed cores directly (no redundant "Game Bub > Game Bub" wrapper).
   // Keyboard: Up/Down move, Right opens or enters, Left closes or goes to parent, Home/End jump.
-  import Icon from './Icon.svelte';
+  import { Icon } from '@ui';
   import { categoryIcon } from './iconFor';
   import { coresAttention, coresError, coresLoading, coresSelection, coresTotal, coresTreeStore, refreshCores } from './coresStore';
   /** The open card folder (empty when none). */
@@ -76,7 +76,7 @@
       <span>Cores{#if $coresTotal}<span class="nt-count" aria-label={`${$coresTotal} cores`}>{$coresTotal}</span>{/if}{#if $coresAttention}<span class="nt-dot" role="img" aria-label={`${$coresAttention} need attention`} title="Some cores need a file"></span>{/if}</span>
     </button>
     <button class="nt-chev nt-head-chev" aria-expanded={open} aria-controls="cores-tree" aria-label={open ? 'Collapse cores' : 'Expand cores'} on:click={toggleSection}>
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:open><path d="m9 6 6 6-6 6"/></svg>
+      <Icon name="caret-right" size={13} className={open ? 'open' : ''} />
     </button>
   </div>
   {#if open}
@@ -118,7 +118,7 @@
                 </button>
                 {#if multi}
                   <button class="nt-chev" tabindex="-1" aria-label={`${platOpen[n.platform.id] ? 'Collapse' : 'Expand'} ${n.platform.name}`} on:click={() => togglePlat(n.platform.id)}>
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:open={platOpen[n.platform.id]}><path d="m9 6 6 6-6 6"/></svg>
+                    <Icon name="caret-right" size={12} className={platOpen[n.platform.id] ? 'open' : ''} />
                   </button>
                 {/if}
               </div>
@@ -152,13 +152,13 @@
   .nt-sub{margin:0 0 2px 12px}
   .nt-row{display:flex;align-items:center;gap:2px}
   .nt-chev{flex:none;width:26px;height:28px;padding:0;display:grid;place-items:center;background:transparent;color:var(--text-muted);border:1px solid transparent;border-radius:7px}
-  .nt-chev:hover{background:var(--bg-elevated);border-color:var(--border-strong);color:var(--accent)}.nt-chev:active{background:var(--bg-btn)}.nt-chev svg{transition:transform .12s}.nt-chev svg.open{transform:rotate(90deg)}
+  .nt-chev:hover{background:var(--bg-elevated);border-color:var(--border-strong);color:var(--accent)}.nt-chev:active{background:var(--bg-btn)}.nt-chev :global(svg){transition:transform .12s}.nt-chev :global(svg.open){transform:rotate(90deg)}
   .nt-item{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;font-size:13px;line-height:1.25;border-radius:7px;color:var(--text-secondary);background:transparent;text-align:left}
   .nt-item:hover{background:var(--accent-soft-bg);color:var(--accent);box-shadow:inset 3px 0 0 var(--text-faint)}
   .nt-item:focus-visible,.nt-chev:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .nt-item.sel{background:var(--accent-soft-bg);color:var(--accent);box-shadow:inset 3px 0 0 var(--accent-solid)}
   .nt-core{width:100%}.nt-core.off .nt-name{opacity:.6}.nt-off{flex:none;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--warn-bg);color:var(--warn-text);font-size:10px;line-height:15px;letter-spacing:.04em;text-transform:uppercase}
-  .nt-item::global(.ico){flex:none;margin-right:2px;opacity:.85}.nt-item .nt-name{flex:1}
+  .nt-item :global(.ico){flex:none;margin-right:2px;opacity:.85}.nt-item .nt-name{flex:1}
   .nt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .nt-count{flex:none;font-size:11px;color:var(--text-muted);margin-left:4px}
   .nt-dot{flex:none;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn-text);margin-left:4px}

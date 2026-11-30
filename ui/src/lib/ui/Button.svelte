@@ -1,29 +1,40 @@
 <script lang="ts">
-  // Global button component for consistent sizing, variants, and focus states across views.
-  export let variant: 'primary' | 'secondary' | 'ghost' | 'danger' = 'secondary';
-  export let size: 'sm' | 'md' = 'sm';
+  // Global button primitive for consistent heights, spacing, variants, and focus states across all views.
+  export let variant: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-solid' = 'secondary';
+  export let size: 'xs' | 'sm' | 'md' = 'sm';
   export let iconOnly = false;
   export let pill = false;
   export let active = false;
   export let disabled = false;
+  export let autofocus = false;
   export let type: 'button' | 'submit' | 'reset' = 'button';
   export let title = '';
   export let ariaLabel = '';
   export let ariaPressed: boolean | undefined = undefined;
   export let ariaExpanded: boolean | undefined = undefined;
   export let ariaHaspopup: 'menu' | 'listbox' | 'dialog' | undefined = undefined;
+  export let ariaControls: string | undefined = undefined;
+  export let role: string | undefined = undefined;
+  export let ariaChecked: boolean | undefined = undefined;
   export let className = '';
+  export let el: HTMLButtonElement | undefined = undefined;
 </script>
 
 <button
+  bind:this={el}
   {type}
   {disabled}
+  {role}
   title={title || undefined}
   aria-label={ariaLabel || undefined}
   aria-pressed={ariaPressed}
   aria-expanded={ariaExpanded}
   aria-haspopup={ariaHaspopup}
-  class={`ui-btn v-${variant} s-${size} ${iconOnly ? 'is-icon' : ''} ${pill ? 'is-pill' : ''} ${active ? 'is-active' : ''} ${className}`.trim()}
+  aria-controls={ariaControls}
+  aria-checked={ariaChecked}
+  data-autofocus={autofocus ? '' : undefined}
+  {...$$restProps}
+  class={`ui-btn v-${variant} s-${size} ${variant === 'primary' ? 'primary' : ''} ${variant === 'danger-solid' ? 'danger' : ''} ${iconOnly ? 'is-icon' : ''} ${pill ? 'is-pill' : ''} ${active ? 'is-active' : ''} ${className}`.trim()}
   on:click
 >
   <slot />
@@ -35,6 +46,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
+    margin: 0;
     font: inherit;
     line-height: 1;
     white-space: nowrap;
@@ -43,6 +55,12 @@
     cursor: pointer;
     flex: none;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, filter 0.14s ease;
+  }
+
+  button.ui-btn.s-xs {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12px;
   }
 
   button.ui-btn.s-sm {
@@ -55,6 +73,11 @@
     height: 36px;
     padding: 0 14px;
     font-size: 13px;
+  }
+
+  button.ui-btn.s-xs.is-icon {
+    width: 28px;
+    padding: 0;
   }
 
   button.ui-btn.s-sm.is-icon {
@@ -115,6 +138,16 @@
   }
   button.ui-btn.v-danger:hover:not(:disabled) {
     background: var(--danger-bg);
+  }
+
+  button.ui-btn.v-danger-solid {
+    background: var(--danger-text);
+    color: var(--danger-bg);
+    border-color: transparent;
+    font-weight: 700;
+  }
+  button.ui-btn.v-danger-solid:hover:not(:disabled) {
+    filter: brightness(1.06);
   }
 
   button.ui-btn.is-active {

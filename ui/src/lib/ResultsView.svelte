@@ -2,6 +2,7 @@
   // Developer tools: the Results page. What the Pocket's own screenshots say about the build you just installed: every Check report found in
   // Memories/Screenshots is decoded here, grouped by profile, and compared with the previous report of the same profile. Nothing is written to the card.
   import { onMount } from 'svelte';
+  import { Badge, Button, EmptyState, Tabs } from '@ui';
   import { errorMessage } from './backend';
   import { readImageDataUrl, resultsScan, setLastInstall } from './tau-api';
   import { cardLabel, localStamp } from './devStore';
@@ -40,19 +41,25 @@
 </script>
 <section class="page results" aria-labelledby="results-title">
   <header><div><p class="eyebrow">DEVELOPER</p><h1 id="results-title">Results</h1><p class="lede">What the Pocket’s screenshots say about your test build: every Check report is decoded here and compared with the previous one. Nothing is written to the card.</p></div></header>
-  {#if !card}<div class="empty"><h2>Open a card first</h2><p>Results are read from the card’s <code>Memories/Screenshots</code> folder.</p></div>
+  {#if !card}<EmptyState title="Open a card first" description="Results are read from the card’s Memories/Screenshots folder." />
   {:else}
-    <div class="tabs" role="tablist" aria-label="Results sections" tabindex="-1">
-      <button role="tab" id="res-tab-results" aria-selected={tab === 'results'} class:current={tab === 'results'} tabindex={tab === 'results' ? 0 : -1} on:click={() => (tab = 'results')}>Results</button>
-      <button role="tab" id="res-tab-notes" aria-selected={tab === 'notes'} class:current={tab === 'notes'} tabindex={tab === 'notes' ? 0 : -1} on:click={() => (tab = 'notes')}>Run notes</button>
-    </div>
+    <Tabs
+      ariaLabel="Results sections"
+      idPrefix="res"
+      items={[
+        { id: 'results', label: 'Results' },
+        { id: 'notes', label: 'Run notes' },
+      ]}
+      value={tab}
+      on:change={(e) => (tab = e.detail === 'notes' ? 'notes' : 'results')}
+    />
     {#if tab === 'notes'}<RunNotes {card} />{:else}
     <div class="r-bar">
       <p class="r-since" role="status">{view?.since ? `Showing what the Pocket saved since the last install on ${cardLabel(card)}, ${nice(view.since)}.` : `Showing every screenshot on ${cardLabel(card)}: no install has been recorded.`}</p>
       <div class="r-btns">
-        <button class="quiet" disabled={busy} on:click={scan}>Rescan</button>
-        <button class="quiet" on:click={() => baseline(localStamp(), 'Starting fresh from now: only screenshots taken from now on count as new.')}>Start fresh from now</button>
-        {#if view?.since}<button class="quiet" on:click={() => baseline(null, 'Showing everything.')}>Show everything</button>{/if}
+        <Button variant="ghost" disabled={busy} on:click={scan}>Rescan</Button>
+        <Button variant="ghost" on:click={() => baseline(localStamp(), 'Starting fresh from now: only screenshots taken from now on count as new.')}>Start fresh from now</Button>
+        {#if view?.since}<Button variant="ghost" on:click={() => baseline(null, 'Showing everything.')}>Show everything</Button>{/if}
         <label class="r-all"><input type="checkbox" bind:checked={showAll} /> Include older runs</label>
       </div>
     </div>
@@ -61,7 +68,10 @@
     {#if busy && !view}<p class="r-note" role="status">Reading the screenshots…</p>{/if}
     {#if view}
       {#if !shownRuns.length}
-        <div class="empty"><h2>No Check reports {view.since && !showAll ? 'since the last install' : 'found'}</h2><p>Run Check on the Pocket and take a screenshot of the report page; it shows up here when the card is mounted.{hiddenRuns > 0 ? ` ${plural(hiddenRuns, 'older run')} hidden: tick “Include older runs”.` : ''}</p></div>
+        <EmptyState
+          title={`No Check reports ${view.since && !showAll ? 'since the last install' : 'found'}`}
+          description={`Run Check on the Pocket and take a screenshot of the report page; it shows up here when the card is mounted.${hiddenRuns > 0 ? ` ${plural(hiddenRuns, 'older run')} hidden: tick “Include older runs”.` : ''}`}
+        />
       {/if}
       {#each shownRuns as r (r.profile)}
         {@const cur = byName(r.latest)}
@@ -70,7 +80,7 @@
           <header class="r-head">
             <div><h2>{r.profile} <small>{nice(cur?.captured_at ?? null)}</small></h2>
               <p class="r-sub">{cur?.report?.entries.build ? `Firmware ${cur.report.entries.build.firmware} · bitstream ${cur.report.entries.build.bitstream}` : 'No build information in this report.'}</p></div>
-            <span class="chip" class:capable={cur?.report?.verdict.includes('passed')} class:bad={cur?.report?.verdict.includes('failed')}>{cur?.report?.verdict ?? ''}</span>
+            <Badge tone={cur?.report?.verdict.includes('failed') ? 'danger' : cur?.report?.verdict.includes('passed') ? 'accent' : 'neutral'}>{cur?.report?.verdict ?? ''}</Badge>
           </header>
           {#if failing(r).length}<p class="r-fail">Failing: {failing(r).join(', ')}</p>{/if}
           <h3>{prev ? `Compared with the previous ${r.profile} run, ${nice(prev.captured_at)}` : 'First run of this profile'}</h3>
@@ -78,10 +88,10 @@
           {:else if !r.diff.length}<p class="r-ok">No measurable change.</p>
           {:else}
             <ul class="r-diff" aria-label={`Changes in the ${r.profile} run`}>{#each r.diff as d}
-              <li class={d.change}><span class="chip {d.change === 'worse' ? 'bad' : d.change === 'better' ? 'capable' : ''}">{CH[d.change]}</span><strong>{d.label}</strong><span class="r-ba">{d.before} → {d.after}</span></li>
+              <li class={d.change}><Badge tone={d.change === 'worse' ? 'danger' : d.change === 'better' ? 'accent' : 'neutral'}>{CH[d.change]}</Badge><strong>{d.label}</strong><span class="r-ba">{d.before} → {d.after}</span></li>
             {/each}</ul>
           {/if}
-          <div class="r-foot"><button class="quiet" aria-expanded={openPic === r.latest} on:click={() => toggle(r.latest)}>{openPic === r.latest ? 'Hide the screenshot' : 'Show the screenshot'}</button><small>{r.latest}</small></div>
+          <div class="r-foot"><Button variant="ghost" ariaExpanded={openPic === r.latest} on:click={() => toggle(r.latest)}>{openPic === r.latest ? 'Hide the screenshot' : 'Show the screenshot'}</Button><small>{r.latest}</small></div>
           {#if openPic === r.latest && pics[r.latest]}<img class="r-pic" src={pics[r.latest]} alt={`Screenshot ${r.latest}`} />{/if}
         </article>
       {/each}
@@ -95,7 +105,6 @@
   {/if}
 </section>
 <style>
-  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px}.tabs [role=tab]{padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}.tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}.tabs [role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .r-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 12px}.r-since{margin:0;font-size:13px;color:var(--text-secondary)}
   .r-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.r-all{font-size:12.5px;color:var(--text-secondary);display:inline-flex;gap:6px;align-items:center}
   .r-note{font-size:12.5px;color:var(--text-muted)}.r-err{color:var(--danger-text);font-size:12.5px}.r-ok{font-size:13px;color:var(--accent-soft-text);margin:6px 0}
@@ -103,6 +112,6 @@
   .r-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.r-head h2{margin:0;font-size:16px}.r-head h2 small{font-size:12px;font-weight:400;color:var(--text-muted);margin-left:8px}.r-sub{margin:4px 0 0;font-size:12px;color:var(--text-muted)}
   .r-fail{margin:8px 0 0;font-size:12.5px;color:var(--danger-text)}.r-run h3{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}
   .r-diff{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:9px}.r-diff li{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}.r-diff li:last-child{border:0}.r-ba{color:var(--text-secondary);font-size:12.5px;font-variant-numeric:tabular-nums}
-  .chip.bad{background:var(--danger-bg);color:var(--danger-text)}.r-foot{display:flex;gap:12px;align-items:center;margin-top:12px}.r-foot small{color:var(--text-muted);font-size:11.5px}.r-pic{display:block;max-width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--border)}
+  .r-foot{display:flex;gap:12px;align-items:center;margin-top:12px}.r-foot small{color:var(--text-muted);font-size:11.5px}.r-pic{display:block;max-width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--border)}
   .r-h{font-size:14px;margin:20px 0 8px}.r-list{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px}.r-list li{display:grid;gap:3px;padding:9px 12px;border-bottom:1px solid var(--border);font-size:13px}.r-list li:last-child{border:0}.r-list small{color:var(--warn-text);font-size:12px}
 </style>

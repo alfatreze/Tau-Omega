@@ -4,7 +4,7 @@
    * music library, artwork, safe core removal) with live Marketplace details (updates & version
    * history switcher, repository stars/downloads/license/topics, sponsor links, and screenshots).
    */
-  import { modal } from './a11y';
+  import { Badge, Button, Modal } from '@ui';
   import { errorMessage } from './backend';
   import CoreInstall from './CoreInstall.svelte';
   import { plural, size } from './coresFormat';
@@ -289,9 +289,9 @@
           <dd>
             <span>{detail.version || 'Not stated'}{detail.date_release ? ` · ${detail.date_release}` : ''}</span>
             {#if hasUpdate}
-              <span class="chip capable">{newestVer} available</span>
+              <Badge tone="accent">{newestVer} available</Badge>
             {:else if newestVer && installedVer === newestVer}
-              <span class="chip">Up to date</span>
+              <Badge>Up to date</Badge>
             {/if}
           </dd>
         </div>
@@ -337,9 +337,9 @@
                 {#if linkError}<span class="cd-err">{linkError}</span>{/if}
               {:else}
                 <code>{detail.url}</code>
-                <button type="button" class="quiet cd-copy" on:click={() => copy(detail.url)}>
+                <Button variant="ghost" size="xs" className="cd-copy" on:click={() => copy(detail.url)}>
                   {copied ? 'Copied' : 'Copy'}
-                </button>
+                </Button>
               {/if}
             </dd>
           </div>
@@ -381,7 +381,7 @@
       {#if repoDetails?.info?.topics.length}
         <div class="cd-topics" aria-label="Topics">
           {#each repoDetails.info.topics as topic}
-            <span class="chip">{topic}</span>
+            <Badge>{topic}</Badge>
           {/each}
         </div>
       {/if}
@@ -395,9 +395,9 @@
             <p class="cd-muted">Update, switch versions, or reinstall from the Marketplace catalog.</p>
           </div>
           {#if hasUpdate}
-            <span class="chip capable">{newestVer} available</span>
+            <Badge tone="accent">{newestVer} available</Badge>
           {:else if newestVer && installedVer === newestVer}
-            <span class="chip">Up to date</span>
+            <Badge>Up to date</Badge>
           {/if}
         </div>
         <div class="cd-ver-row">
@@ -408,13 +408,13 @@
               </option>
             {/each}
           </select>
-          <button
-            type="button"
-            class={selectedDiff > 0 ? 'primary' : 'quiet'}
+          <Button
+            variant={selectedDiff > 0 ? 'primary' : 'secondary'}
+            size="sm"
             on:click={() => (showVersionSheet = true)}
           >
             {versionActionLabel}
-          </button>
+          </Button>
         </div>
         {#if versions.length > 1}
           <ul class="cd-history" aria-label="Release history">
@@ -422,7 +422,7 @@
               <li>
                 <strong>{rel.version}</strong>
                 <span>{rel.date || 'No date'}</span>
-                {#if rel.version === installedVer}<span class="chip capable">Installed</span>{:else if rel.isNewest}<span class="chip">Latest</span>{/if}
+                {#if rel.version === installedVer}<Badge tone="accent">Installed</Badge>{:else if rel.isNewest}<Badge>Latest</Badge>{/if}
               </li>
             {/each}
           </ul>
@@ -457,7 +457,7 @@
           <div><dt>Tracks</dt><dd>{lib.tracks ?? '—'}</dd></div>
         </dl>
         <div class="cd-lib-actions">
-          <button type="button" class="primary" on:click={() => openLibrary(lib)}>Open library</button>
+          <Button variant="primary" size="sm" on:click={() => openLibrary(lib)}>Open library</Button>
         </div>
         {#if lib.media_platform}
           {#key lib.id}
@@ -476,7 +476,7 @@
           <div><dt>Plays</dt><dd>{lib.audio_formats.join(' + ').toUpperCase()}</dd></div>
         </dl>
         <div class="cd-lib-actions">
-          <button type="button" class="quiet" on:click={() => openLibrary(lib)}>Use as the Library target</button>
+          <Button variant="ghost" size="sm" on:click={() => openLibrary(lib)}>Use as the Library target</Button>
         </div>
       </section>
     {/if}
@@ -500,7 +500,7 @@
       {#if primaryPlatform?.id}
         <div class="cd-art-foot">
           <span>Platform artwork</span>
-          <button type="button" class="quiet" on:click={onOpenArtwork}>Change image…</button>
+          <Button variant="ghost" size="xs" on:click={onOpenArtwork}>Change image…</Button>
         </div>
       {/if}
     </section>
@@ -539,15 +539,15 @@
       </dl>
       {#if detail.dock_supported !== null || detail.link_port !== null || detail.sleep_supported !== null}
         <div class="cd-caps" aria-label="Supported features">
-          <span class="chip" class:capable={detail.dock_supported === true}>
+          <Badge tone={detail.dock_supported === true ? 'accent' : 'neutral'}>
             Dock: {detail.dock_supported === true ? 'Yes' : detail.dock_supported === false ? 'No' : '—'}
-          </span>
-          <span class="chip" class:capable={detail.link_port === true}>
+          </Badge>
+          <Badge tone={detail.link_port === true ? 'accent' : 'neutral'}>
             Link port: {detail.link_port === true ? 'Yes' : detail.link_port === false ? 'No' : '—'}
-          </span>
-          <span class="chip" class:capable={detail.sleep_supported === true}>
+          </Badge>
+          <Badge tone={detail.sleep_supported === true ? 'accent' : 'neutral'}>
             Sleep: {detail.sleep_supported === true ? 'Yes' : detail.sleep_supported === false ? 'No' : '—'}
-          </span>
+          </Badge>
         </div>
       {/if}
       {#if hardwareTargets.length}
@@ -559,9 +559,9 @@
                 <strong>{target.label}</strong>
                 <small><code>{target.filename}</code></small>
               </span>
-              <span class="chip" class:capable={target.present} class:warn={!target.present}>
+              <Badge tone={target.present ? 'accent' : 'warn'}>
                 {target.present ? 'Ready' : 'Missing'}
-              </span>
+              </Badge>
             </li>
           {/each}
         </ul>
@@ -580,12 +580,12 @@
               Removes {plural(gbRemovePlan.files_to_remove.length, 'core file')} from <code>/cores/{detail.id}</code>. Saves and ROMs elsewhere are left untouched.
             </p>
             <div class="cd-rm-btns">
-              <button type="button" class="primary danger" disabled={removeBusy} on:click={confirmRemove}>
+              <Button variant="danger-solid" size="sm" disabled={removeBusy} on:click={confirmRemove}>
                 {removeBusy ? 'Removing…' : 'Remove core'}
-              </button>
-              <button type="button" class="quiet" disabled={removeBusy} on:click={() => (gbRemovePlan = null)}>
+              </Button>
+              <Button variant="ghost" size="sm" disabled={removeBusy} on:click={() => (gbRemovePlan = null)}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         {:else if removePlan}
@@ -608,12 +608,12 @@
               </label>
             {/if}
             <div class="cd-rm-btns">
-              <button type="button" class="primary danger" disabled={removeBusy} on:click={confirmRemove}>
+              <Button variant="danger-solid" size="sm" disabled={removeBusy} on:click={confirmRemove}>
                 {removeBusy ? 'Removing…' : 'Remove core'}
-              </button>
-              <button
-                type="button"
-                class="quiet"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={removeBusy}
                 on:click={() => {
                   removePlan = null;
@@ -621,14 +621,14 @@
                 }}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         {:else}
           <div>
-            <button type="button" class="danger-quiet" disabled={removeBusy} on:click={() => startRemove(false)}>
+            <Button variant="danger" size="sm" disabled={removeBusy} on:click={() => startRemove(false)}>
               {removeBusy ? 'Planning…' : 'Remove core…'}
-            </button>
+            </Button>
           </div>
         {/if}
       </section>
@@ -646,39 +646,27 @@
 {/if}
 
 {#if showVersionSheet && catalogMatch}
-  <div class="cd-upd-backdrop" role="presentation" on:click={() => (showVersionSheet = false)}></div>
-  <div
-    class="cd-upd-sheet"
-    role="dialog"
-    aria-modal="true"
-    aria-label={`Change version for ${detail.shortname || detail.id}`}
-    use:modal
+  <Modal
+    eyebrow="CORE VERSION"
+    title={versionActionLabel}
+    ariaLabel={`Change version for ${detail.shortname || detail.id}`}
+    size="md"
+    on:close={() => (showVersionSheet = false)}
   >
-    <div class="cd-upd-head">
-      <div>
-        <p class="eyebrow">CORE VERSION</p>
-        <h3>{versionActionLabel}</h3>
-      </div>
-      <button type="button" class="quiet" aria-label="Close" on:click={() => (showVersionSheet = false)}>
-        ✕
-      </button>
-    </div>
-    <div class="cd-upd-body">
-      {#key `${catalogMatch.id}|${chosenVersion}`}
-        <CoreInstall
-          coreId={catalogMatch.id}
-          {card}
-          version={chosenVersion === newestVer ? '' : chosenVersion}
-          label={`Review ${versionActionLabel}`}
-          on:installed={() => {
-            showVersionSheet = false;
-            showToast(`Updated ${detail.shortname || detail.id} to ${chosenVersion || newestVer}.`);
-            onCoreUpdated();
-          }}
-        />
-      {/key}
-    </div>
-  </div>
+    {#key `${catalogMatch.id}|${chosenVersion}`}
+      <CoreInstall
+        coreId={catalogMatch.id}
+        {card}
+        version={chosenVersion === newestVer ? '' : chosenVersion}
+        label={`Review ${versionActionLabel}`}
+        on:installed={() => {
+          showVersionSheet = false;
+          showToast(`Updated ${detail.shortname || detail.id} to ${chosenVersion || newestVer}.`);
+          onCoreUpdated();
+        }}
+      />
+    {/key}
+  </Modal>
 {/if}
 
 <style>
@@ -791,7 +779,7 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .cd-copy {
+  :global(.cd-copy) {
     padding: 2px 8px;
     font-size: 11px;
   }
@@ -952,66 +940,10 @@
     font-size: 11px;
     color: var(--text-muted);
   }
-  .chip.warn {
-    background: var(--warn-bg);
-    color: var(--warn-text);
-  }
-  .danger-quiet {
-    background: none;
-    border: 1px solid var(--danger-border);
-    color: var(--danger-text);
-    border-radius: 8px;
-    padding: 7px 12px;
-    font: inherit;
-    font-size: 12.5px;
-    cursor: pointer;
-  }
-  .danger-quiet:hover {
-    background: var(--danger-bg);
-  }
   .cd-err {
     margin: 0;
     font-size: 12px;
     color: var(--danger-text);
-  }
-  .cd-upd-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--bg-backdrop);
-    backdrop-filter: blur(4px);
-    z-index: 65;
-  }
-  .cd-upd-sheet {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(640px, calc(100vw - 32px));
-    max-height: min(86vh, 720px);
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-subtle);
-    border: 1px solid var(--border-strong);
-    border-radius: 14px;
-    box-shadow: 0 24px 60px var(--shadow);
-    z-index: 66;
-    overflow: hidden;
-  }
-  .cd-upd-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .cd-upd-head h3 {
-    margin: 2px 0 0;
-    font-size: 17px;
-  }
-  .cd-upd-body {
-    padding: 16px 20px;
-    overflow: auto;
   }
   code {
     font-size: 11.5px;

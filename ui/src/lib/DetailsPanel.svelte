@@ -4,6 +4,7 @@
   // staged item, each with its own Remove / Undo / Discard. Sizes are estimates until the real plan is
   // made at Start sync.
   import { tick } from 'svelte';
+  import { Button, Icon } from '@ui';
   import { modal } from './a11y';
   import { size } from './format';
   import type { StagedItem } from './types';
@@ -67,7 +68,7 @@
   <div class="dp" role="dialog" aria-modal="true" aria-labelledby="dp-title" use:modal bind:this={panel}>
     <header>
       <h2 id="dp-title">What will change</h2>
-      <button class="quiet dp-x" aria-label="Close" on:click={onClose}>✕</button>
+      <Button variant="ghost" size="xs" iconOnly={true} ariaLabel="Close" on:click={onClose}><Icon name="x" size={14} /></Button>
     </header>
 
     <div class="dp-body">
@@ -112,9 +113,9 @@
     </div>
 
     <footer>
-      <button class="quiet dp-close-btn" on:click={onClose}>Close</button>
-      <button class="quiet" disabled={locked || nothing} on:click={onClear}>Clear all</button>
-      <button class="primary" disabled={!canStart} title={canStart ? '' : startReason} on:click={onStart}>Start sync</button>
+      <Button variant="ghost" size="sm" className="dp-close-btn" on:click={onClose}>Close</Button>
+      <Button variant="ghost" size="sm" disabled={locked || nothing} on:click={onClear}>Clear all</Button>
+      <Button variant="primary" size="sm" disabled={!canStart} title={canStart ? '' : startReason} on:click={onStart}>Start sync</Button>
     </footer>
     <p class="muted dp-foot">{#if !nothing}These sizes are estimates. Start sync checks every file exactly before anything is written.{/if}{#if !canStart && startReason}{' '}{startReason}{/if}</p>
   </div>
@@ -128,7 +129,6 @@
   header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0}
   h2{margin:0;font-size:17px;color:var(--text)}
   h3{margin:0 0 6px;font-size:13px;color:var(--text)}
-  .dp-x{font-size:14px;padding:2px 8px}
   .dp-body{flex:1;min-height:0;overflow:auto;padding-right:4px}
   section{border-top:1px solid var(--border);padding:10px 0}
   section p{margin:0 0 4px}

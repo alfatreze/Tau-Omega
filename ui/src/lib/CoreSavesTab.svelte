@@ -1,8 +1,7 @@
 <script lang="ts">
   // Saves and save states of one core, read from the card. Read-only: Pocket Sync (or a copy of the card) is the right tool to back them up;
   // its backup zips sit in Saves/ and are counted here, never listed as saves.
-  import Icon from './Icon.svelte';
-  import UiButton from './UiButton.svelte';
+  import { Badge, Button, EmptyState, Icon } from '@ui';
   import type { UnmatchedSaveItem } from './coreAdapter';
   import { day, plural, size } from './coresFormat';
   import type { CoreFiles, FileEntry, FolderListing } from './types';
@@ -19,7 +18,7 @@
 </script>
 <div class="cs">
   {#if nothing}
-    <div class="empty"><h2>No saves yet</h2><p>{emptyHint || 'Play this core and save in the game (or make a save state from the Pocket\'s menu) and they will show up here.'}</p></div>
+    <EmptyState title="No saves yet" description={emptyHint || "Play this core and save in the game (or make a save state from the Pocket's menu) and they will show up here."} />
   {/if}
   {#each saves.filter((f) => f.entries.length) as f (f.folder.rel_path)}
     <section class="cs-sec" aria-labelledby={`cs-${f.folder.role}`}>
@@ -27,7 +26,7 @@
       <p class="cs-sub"><code>{f.folder.rel_path}</code> · {plural(f.total_files, 'save')}, {size(f.total_bytes)}</p>
       <ul class="cs-list" aria-label={f.folder.label}>
         {#each sorted(f, false) as e (e.rel_path)}
-          <li><span class="cs-fi" aria-hidden="true"><Icon name="memory" size={16} /></span><span class="cs-name" title={e.rel_path}>{e.game ?? e.name}</span>{#if e.slot}<span class="chip">{e.slot}</span>{/if}<span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{day(e.modified)}</span></li>
+          <li><span class="cs-fi" aria-hidden="true"><Icon name="memory" size={16} /></span><span class="cs-name" title={e.rel_path}>{e.game ?? e.name}</span>{#if e.slot}<Badge>{e.slot}</Badge>{/if}<span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{day(e.modified)}</span></li>
         {/each}
       </ul>
     </section>
@@ -38,7 +37,7 @@
       <p class="cs-sub"><code>{states.folder.rel_path}</code> · {plural(states.total_files, 'save state')}, {size(states.total_bytes)}</p>
       <ul class="cs-list" aria-label="Save states">
         {#each sorted(states, true) as e (e.rel_path)}
-          <li><span class="cs-fi" aria-hidden="true"><Icon name="clock-counter-clockwise" size={16} /></span><span class="cs-name" title={e.name}>{e.game ?? e.name}</span><span class="chip">Save state</span><span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{e.taken ? e.taken.slice(0, 16) : day(e.modified)}</span></li>
+          <li><span class="cs-fi" aria-hidden="true"><Icon name="clock-counter-clockwise" size={16} /></span><span class="cs-name" title={e.name}>{e.game ?? e.name}</span><Badge>Save state</Badge><span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{e.taken ? e.taken.slice(0, 16) : day(e.modified)}</span></li>
         {/each}
       </ul>
     </section>
@@ -48,9 +47,9 @@
   {/if}
   {#if unmatchedSaves.length}
     <div class="cs-unmatched">
-      <UiButton variant="ghost" size="sm" on:click={() => (showUnmatched = !showUnmatched)}>
+      <Button variant="ghost" size="sm" on:click={() => (showUnmatched = !showUnmatched)}>
         {showUnmatched ? 'Hide' : 'Show'} {plural(unmatchedSaves.length, 'unmatched save file')}
-      </UiButton>
+      </Button>
       {#if showUnmatched}
         <ul class="cs-list" aria-label="Unmatched save files">
           {#each unmatchedSaves as s (s.rel_path)}

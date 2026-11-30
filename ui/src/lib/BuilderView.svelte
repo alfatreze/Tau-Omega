@@ -3,6 +3,7 @@
   // to a card: the zip (and a record with every hash) goes to your build folder, where the Builds page lists it.
   import { onMount } from 'svelte';
   import { open as pick } from '@tauri-apps/plugin-dialog';
+  import { Badge, Button } from '@ui';
   import { errorMessage } from './backend';
   import { builderBuild, builderNextName, builderPlan, builderTemplateView, buildsConfig } from './tau-api';
   import TemplateEditor from './TemplateEditor.svelte';
@@ -55,7 +56,7 @@
   <header><div><p class="eyebrow">DEVELOPER</p><h1 id="builder-title">Builder</h1><p class="lede">Turn a raw Quartus bitstream into an installable package: the bits are reversed once, the template’s files come along, the identity is set, and the core check must pass. Nothing is written to a card.</p></div></header>
 
   <h2 class="bd-h">1 · Bitstream</h2>
-  <div class="bd-row"><label class="bd-in"><span>The raw .rbf Quartus wrote to output_files</span><input bind:value={rbf} placeholder="/path/to/output_files/core.rbf" on:input={() => (plan = null)} /></label><button class="quiet" on:click={() => choose('rbf')}>Choose…</button></div>
+  <div class="bd-row"><label class="bd-in"><span>The raw .rbf Quartus wrote to output_files</span><input bind:value={rbf} placeholder="/path/to/output_files/core.rbf" on:input={() => (plan = null)} /></label><Button variant="ghost" on:click={() => choose('rbf')}>Choose…</Button></div>
 
   <h2 class="bd-h">2 · Template core</h2>
   <p class="bd-help">The core whose files (core.json, data.json, interact.json and the rest) the new build starts from. Its own bitstream is not copied.</p>
@@ -65,16 +66,16 @@
   {#if kind === 'card'}
     <label class="bd-in"><span>Core on the open card</span><select bind:value={coreId} disabled={!card || !cores.length}><option value="">{card ? 'Choose a core…' : 'Open a card first'}</option>{#each cores as c}<option value={c.id}>{c.label}</option>{/each}</select></label>
   {:else}
-    <div class="bd-row"><label class="bd-in"><span>{kind === 'zip' ? 'Package zip' : 'Package or core folder'}</span><input bind:value={templatePath} placeholder={kind === 'zip' ? '/path/to/core.zip' : '/path/to/folder'} /></label><button class="quiet" on:click={() => choose(kind === 'zip' ? 'zip' : 'folder')}>Choose…</button></div>
+    <div class="bd-row"><label class="bd-in"><span>{kind === 'zip' ? 'Package zip' : 'Package or core folder'}</span><input bind:value={templatePath} placeholder={kind === 'zip' ? '/path/to/core.zip' : '/path/to/folder'} /></label><Button variant="ghost" on:click={() => choose(kind === 'zip' ? 'zip' : 'folder')}>Choose…</Button></div>
   {/if}
   {#if view}<p class="bd-info" role="status">Template: <strong>{view.shortname || view.core_id}</strong> · {view.core_id} · version {view.version || 'not stated'}{view.platform_ids.length ? ` · ${view.platform_ids.join(', ')}` : ''}</p>
-    <button class="quiet" aria-expanded={editOpen} aria-controls="template-editor" on:click={() => (editOpen = !editOpen)}>{editOpen ? 'Hide the template editor' : 'View and edit this template…'}</button>
+    <Button variant="ghost" ariaExpanded={editOpen} ariaControls="template-editor" on:click={() => (editOpen = !editOpen)}>{editOpen ? 'Hide the template editor' : 'View and edit this template…'}</Button>
     {#if editOpen}<div id="template-editor"><TemplateEditor {view} {shortname} {version} bind:edits bind:icon changed={() => (plan = null)} /></div>{/if}{/if}
 
   <h2 class="bd-h">3 · This build</h2>
   <div class="bd-grid">
-    <label class="bd-in"><span>Shortname <small>(also the core’s folder name)</small></span><div class="bd-with"><input aria-label="Shortname" bind:value={shortname} on:input={() => (plan = null)} /><button class="quiet" on:click={() => next('shortname')} aria-label="Use the next name">Next name</button></div></label>
-    <label class="bd-in"><span>Version</span><div class="bd-with"><input aria-label="Version" bind:value={version} on:input={() => (plan = null)} /><button class="quiet" on:click={() => next('version')} aria-label="Use the next version">Next</button></div></label>
+    <label class="bd-in"><span>Shortname <small>(also the core’s folder name)</small></span><div class="bd-with"><input aria-label="Shortname" bind:value={shortname} on:input={() => (plan = null)} /><Button variant="ghost" on:click={() => next('shortname')} ariaLabel="Use the next name">Next name</Button></div></label>
+    <label class="bd-in"><span>Version</span><div class="bd-with"><input aria-label="Version" bind:value={version} on:input={() => (plan = null)} /><Button variant="ghost" on:click={() => next('version')} ariaLabel="Use the next version">Next</Button></div></label>
     <label class="bd-in"><span>Release date</span><input bind:value={date} placeholder="YYYY-MM-DD" on:input={() => (plan = null)} /></label>
     <label class="bd-in"><span>Description <small class:over={description.length > 63}>{description.length}/63</small></span><input bind:value={description} on:input={() => (plan = null)} /></label>
   </div>
@@ -85,24 +86,24 @@
     <span class="bd-sub">Extra files <small>(a firmware ROM, data): <code>{'{id}'}</code> stands for the new core id</small></span>
     {#each extra as e, i}
       <div class="bd-erow" role="group" aria-label={`Extra file ${i + 1}`}>
-        <input bind:value={e.src} placeholder="/path/to/file" aria-label={`Source of extra file ${i + 1}`} on:input={() => (plan = null)} /><button class="quiet" on:click={() => choose({ extra: i })} aria-label={`Choose extra file ${i + 1}`}>Choose…</button>
+        <input bind:value={e.src} placeholder="/path/to/file" aria-label={`Source of extra file ${i + 1}`} on:input={() => (plan = null)} /><Button variant="ghost" on:click={() => choose({ extra: i })} ariaLabel={`Choose extra file ${i + 1}`}>Choose…</Button>
         <input bind:value={e.dest} placeholder={`Cores/{id}/firmware.bin or Assets/<platform>/{id}/boot.rom`} aria-label={`Destination of extra file ${i + 1}`} on:input={() => (plan = null)} />
-        <button class="quiet" on:click={() => { extra = extra.filter((_, j) => j !== i); plan = null; }} aria-label={`Remove extra file ${i + 1}`}>Remove</button>
+        <Button variant="ghost" on:click={() => { extra = extra.filter((_, j) => j !== i); plan = null; }} ariaLabel={`Remove extra file ${i + 1}`}>Remove</Button>
       </div>
     {/each}
-    <button class="quiet" on:click={() => (extra = [...extra, { src: '', dest: 'Cores/{id}/' }])}>Add a file</button>
+    <Button variant="ghost" on:click={() => (extra = [...extra, { src: '', dest: 'Cores/{id}/' }])}>Add a file</Button>
   </div>
-  <div class="bd-row"><label class="bd-in"><span>Build into <small>{buildsDir && outDir === buildsDir ? '(your build folder)' : ''}</small></span><input bind:value={outDir} placeholder="the folder the Builds page reads" /></label><button class="quiet" on:click={() => choose('out')}>Choose…</button></div>
+  <div class="bd-row"><label class="bd-in"><span>Build into <small>{buildsDir && outDir === buildsDir ? '(your build folder)' : ''}</small></span><input bind:value={outDir} placeholder="the folder the Builds page reads" /></label><Button variant="ghost" on:click={() => choose('out')}>Choose…</Button></div>
 
-  <div class="bd-actions"><button class="primary" disabled={!ready || busy} on:click={check}>{busy && !plan ? 'Checking…' : 'Check the build'}</button>
-    {#if plan && !plan.blocked}<button class="primary" disabled={busy || !!result} on:click={build}>{busy ? 'Building…' : 'Build the package'}</button>{/if}</div>
+  <div class="bd-actions"><Button variant="primary" disabled={!ready || busy} on:click={check}>{busy && !plan ? 'Checking…' : 'Check the build'}</Button>
+    {#if plan && !plan.blocked}<Button variant="primary" disabled={busy || !!result} on:click={build}>{busy ? 'Building…' : 'Build the package'}</Button>{/if}</div>
   {#if error}<p class="bd-err" role="alert">{error}</p>{/if}
 
   {#if plan}
     <article class="bd-plan" aria-label="Build plan">
       <h2>{id}</h2>
       <p class="bd-info">{plural(plan.files.length, 'file')} · bitstream {size(plan.bitstream_bytes)} · raw <code title={plan.raw_sha256}>{plan.raw_sha256.slice(0, 12)}…</code> → converted <code title={plan.converted_sha256}>{plan.converted_sha256.slice(0, 12)}…</code></p>
-      <ul class="bd-files" aria-label="Files in the package">{#each plan.files as f}<li><span class="bd-fn">{f.rel}</span><span class="chip" class:capable={f.origin === 'bitstream'}>{ORIGIN[f.origin]}</span><small>{size(f.bytes)}</small></li>{/each}</ul>
+      <ul class="bd-files" aria-label="Files in the package">{#each plan.files as f}<li><span class="bd-fn">{f.rel}</span><Badge tone={f.origin === 'bitstream' ? 'accent' : 'neutral'}>{ORIGIN[f.origin]}</Badge><small>{size(f.bytes)}</small></li>{/each}</ul>
       <h3>Core check</h3>
       {#if plan.lint.findings.length}<LintFindings lint={plan.lint} />{:else}<p class="bd-ok">Passes every check.</p>{/if}
       {#if plan.blocked}<p class="bd-err" role="alert">{plan.blocked} Fix it in the template or the fields above, then check again.</p>{/if}
@@ -112,7 +113,7 @@
     <article class="bd-done" role="status" aria-label="Build finished">
       <h2>Built {result.plan.core_id}</h2>
       <p>Package <code>{result.zip}</code> ({size(result.zip_bytes)})<br />SHA-256 <code title={result.zip_sha256}>{result.zip_sha256.slice(0, 16)}…</code><br />Build record <code>{result.record}</code> (every hash and input)</p>
-      <button class="primary" on:click={openBuilds}>Show it in Builds</button>
+      <Button variant="primary" on:click={openBuilds}>Show it in Builds</Button>
     </article>
   {/if}
 </section>

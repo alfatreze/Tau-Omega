@@ -2,7 +2,7 @@
   // Screenshots. The Pocket keeps every screenshot in one flat folder but writes the core (and the loaded game) inside each file, so the
   // view is exact and is the only one: other cores' screenshots are not shown here. A file without that block (older firmware) is only shown as "probably" when it was taken near a save state.
   import { onMount } from 'svelte';
-  import { modal } from './a11y';
+  import { EmptyState, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { coreScreenshots, screenshotThumbnail } from './tau-api';
   import { plural } from './coresFormat';
@@ -44,11 +44,15 @@
   {:else if view}
     {#if shown.length}<p class="ct-note" role="note">Each screenshot records which core took it. {plural(view.recorded, 'screenshot')} from this core{#if view.likely}, plus {plural(view.likely, 'older one')} marked “probably” (no core recorded, taken within {view.window_secs / 60} minutes of a save state){/if}.</p>{/if}
     {#if !shown.length}
-      <div class="ct-empty">
-        <svg viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="14" y="8" width="92" height="80" rx="14" fill="#1d2a2b" stroke="#3d5254" stroke-width="2"/><rect x="26" y="20" width="68" height="40" rx="6" fill="#101617" stroke="#2c393a"/><path d="M40 46l10-10 8 8 6-5 12 11H40z" fill="#2c4a40"/><circle cx="76" cy="31" r="4" fill="#c1f0ad"/><circle cx="46" cy="75" r="4" fill="#2c393a"/><circle cx="60" cy="75" r="4" fill="#2c393a"/><rect x="72" y="72" width="16" height="6" rx="3" fill="#c1f0ad"/></svg>
-        <h2>No screenshots from this core yet</h2>
-        <p>Say cheese! Take a screenshot on your Pocket while this core is running and it will show up here.</p>
-      </div>
+      <EmptyState
+        title="No screenshots from this core yet"
+        description="Say cheese! Take a screenshot on your Pocket while this core is running and it will show up here."
+        className="ct-empty"
+      >
+        <svelte:fragment slot="media">
+          <svg viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="14" y="8" width="92" height="80" rx="14" fill="#1d2a2b" stroke="#3d5254" stroke-width="2"/><rect x="26" y="20" width="68" height="40" rx="6" fill="#101617" stroke="#2c393a"/><path d="M40 46l10-10 8 8 6-5 12 11H40z" fill="#2c4a40"/><circle cx="76" cy="31" r="4" fill="#c1f0ad"/><circle cx="46" cy="75" r="4" fill="#2c393a"/><circle cx="60" cy="75" r="4" fill="#2c393a"/><rect x="72" y="72" width="16" height="6" rx="3" fill="#c1f0ad"/></svg>
+        </svelte:fragment>
+      </EmptyState>
     {:else}
       <ul class="ct-grid" aria-label="Screenshots">
         {#each shown as s (s.file)}
@@ -66,11 +70,18 @@
   {/if}
 </div>
 {#if large}
-  <div class="ct-back" role="presentation" on:click={() => (large = null)}></div>
-  <div class="ct-big" role="dialog" tabindex="-1" aria-modal="true" aria-label={`Screenshot taken ${large.taken}`} use:modal on:keydown={(e) => e.key === 'Escape' && (large = null)}>
-    <header><div><strong>{large.taken}</strong>{#if large.meta}<p class="ct-note">{large.meta.core} {large.meta.version} · {large.meta.platform_name}{large.meta.loaded_file ? ` · ${large.meta.loaded_file}` : ''}</p>{:else if large.likely}<p class="ct-note">{large.likely}</p>{:else}<p class="ct-note">Cannot be tied to a core.</p>{/if}</div><button class="quiet" data-autofocus on:click={() => (large = null)}>Close</button></header>
+  <Modal
+    title={large.taken}
+    ariaLabel={`Screenshot taken ${large.taken}`}
+    size="xl"
+    closeLabel="Close"
+    autofocusClose={true}
+    className="ct-big"
+    on:close={() => (large = null)}
+  >
+    {#if large.meta}<p class="ct-note">{large.meta.core} {large.meta.version} · {large.meta.platform_name}{large.meta.loaded_file ? ` · ${large.meta.loaded_file}` : ''}</p>{:else if large.likely}<p class="ct-note">{large.likely}</p>{:else}<p class="ct-note">Cannot be tied to a core.</p>{/if}
     {#if largeUrl}<img src={largeUrl} alt={`Screenshot taken ${large.taken}`} />{/if}
-  </div>
+  </Modal>
 {/if}
 <style>
   .ct{display:grid;gap:12px}
@@ -82,8 +93,6 @@
   .ct-cap{display:block;padding:6px 9px;font-size:11.5px;color:var(--text-secondary)}
   .ct-why{position:absolute;top:7px;left:7px;font-size:10.5px;font-weight:700;color:var(--accent-on-solid);background:var(--accent-solid);border-radius:99px;padding:2px 8px}
   .ct-why.soft{background:var(--warn-text)}
-  .ct-empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:36px 16px;border:1px dashed var(--border);border-radius:14px;background:var(--bg-subtle)}.ct-empty h2{margin:6px 0 0;font-size:16px}.ct-empty p{margin:0;max-width:340px;font-size:12.5px;color:var(--text-muted);line-height:1.55}
-  .ct-back{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .ct-big{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(820px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-sizing:border-box}
-  .ct-big header{display:flex;justify-content:space-between;gap:12px;margin-bottom:10px}.ct-big img{display:block;width:100%;height:auto;border-radius:8px;image-rendering:auto}
+  :global(.ct-empty){background:var(--bg-subtle)}
+  :global(.ct-big) img{display:block;width:100%;height:auto;border-radius:8px;image-rendering:auto}
 </style>

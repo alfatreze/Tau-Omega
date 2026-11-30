@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Button } from '@ui';
   import { getPrefs, setPrefs, updateCheck, updateDownload } from './tau-api';
   import { errorMessage } from './backend';
   import type { PrefsView, UpdateCheck } from './types';
@@ -36,14 +37,14 @@
 {#if prefs && !prefs.update_notice_shown}
   <div class="update-bar" role="region" aria-label="Update check">
     <span>Tau Omega can check GitHub for new Tau releases when it starts. It only asks for the public release list: nothing about you, your card or your music is sent. Nothing is downloaded or installed unless you press Update.</span>
-    <span class="update-actions"><button class="primary" on:click={() => acknowledge(true)}>OK, check for updates</button><button class="quiet" on:click={() => acknowledge(false)}>Don't check</button></span>
+    <span class="update-actions"><Button variant="primary" size="sm" on:click={() => acknowledge(true)}>OK, check for updates</Button><Button variant="ghost" size="sm" on:click={() => acknowledge(false)}>Don't check</Button></span>
   </div>
 {:else if found && (found.newer === true || found.others.length) && !dismissed}
   <div class="update-bar" role="status">
     <span>{#if found.newer === true}{found.message}{#if !found.zips.length} The release has no verifiable download yet.{/if}{/if}{#each found.others as other}<span class="update-other">{other}</span>{/each}</span>
     <span class="update-actions">
-      {#if found.newer === true && found.zips.length}<button class="primary" disabled={busy} on:click={install}>{busy ? 'Downloading…' : 'Update'}</button>{/if}
-      <button class="quiet" on:click={() => (dismissed = true)}>Not now</button>
+      {#if found.newer === true && found.zips.length}<Button variant="primary" size="sm" disabled={busy} on:click={install}>{busy ? 'Downloading…' : 'Update'}</Button>{/if}
+      <Button variant="ghost" size="sm" on:click={() => (dismissed = true)}>Not now</Button>
     </span>
     {#if notice}<span class="update-error" role="alert">{notice}</span>{/if}
   </div>

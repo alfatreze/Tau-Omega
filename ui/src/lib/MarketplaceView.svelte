@@ -6,6 +6,7 @@
   import CoreInstall from './CoreInstall.svelte';
   import Lightbox from './Lightbox.svelte';
   import MultiInstall from './MultiInstall.svelte';
+  import { Badge, Button, EmptyState, Icon, Tabs } from '@ui';
   import { modal } from './a11y';
   import { errorMessage } from './backend';
   import { platformFallbackArt } from './platformArt';
@@ -234,7 +235,7 @@
         {/if}
       </p>
     </div>
-    <span class="mk-head-actions"><button class="quiet" on:click={() => openManualAdd()}>Add a core manually…</button><button class="quiet" disabled={loading} on:click={() => load(true)}>{loading ? 'Checking…' : 'Refresh'}</button></span>
+    <span class="mk-head-actions"><Button variant="ghost" size="sm" on:click={() => openManualAdd()}>Add a core manually…</Button><Button variant="ghost" size="sm" disabled={loading} on:click={() => load(true)}>{loading ? 'Checking…' : 'Refresh'}</Button></span>
   </header>
 
   <div class="mk-tags" role="group" aria-label="Device" data-testid="mk-device-switch">
@@ -273,9 +274,11 @@
   {/if}
   <p class="mk-note" role="status" aria-live="polite">{#if error && result}<span class="err">{error}</span>{:else if error}{:else if loading && !result}Loading the list…{:else}{announce}{#if note}{' · '}{note}{/if}{#each result?.notes ?? [] as n}{' · '}{n}{/each}{/if}</p>
 
-  {#if picked.size}<div class="mk-bar" role="region" aria-label="Selected cores"><span>{picked.size} {picked.size === 1 ? 'core' : 'cores'} selected</span><span><button class="quiet" on:click={() => (picked = new Set())}>Clear</button> <button class="primary" on:click={() => (multi = true)}>Install {picked.size} together…</button></span></div>{/if}
+  {#if picked.size}<div class="mk-bar" role="region" aria-label="Selected cores"><span>{picked.size} {picked.size === 1 ? 'core' : 'cores'} selected</span><span><Button variant="ghost" size="sm" on:click={() => (picked = new Set())}>Clear</Button> <Button variant="primary" size="sm" on:click={() => (multi = true)}>Install {picked.size} together…</Button></span></div>{/if}
   {#if error && !result}
-    <div class="empty"><h2>The list could not be loaded</h2><p>{error}</p><button class="primary" on:click={() => load(true)}>Try again</button></div>
+    <EmptyState title="The list could not be loaded" description={error}>
+      <svelte:fragment slot="actions"><Button variant="primary" size="sm" on:click={() => load(true)}>Try again</Button></svelte:fragment>
+    </EmptyState>
   {:else if loading && !result}
     <!-- Skeleton cards: the same grid and card proportions as the real list, so nothing jumps when it arrives. Hidden from
          screen readers; the "Loading the list…" status above is what they hear. -->
@@ -290,8 +293,9 @@
       {/each}
     </ul>
   {:else if result && !shown.length}
-    <div class="empty"><h2>No cores match</h2><p>{filters.query ? `Nothing matches “${filters.query}”` : 'Nothing matches these filters'}{filters.category ? ` in ${filters.category}` : ''}{filters.installedOnly ? ' on this card' : ''}.</p>
-      <button class="quiet" on:click={() => (filters = { ...filters, query: '', category: '', installedOnly: false, source: '' })}>Clear filters</button></div>
+    <EmptyState title="No cores match" description={`${filters.query ? `Nothing matches “${filters.query}”` : 'Nothing matches these filters'}${filters.category ? ` in ${filters.category}` : ''}${filters.installedOnly ? ' on this card' : ''}.`}>
+      <svelte:fragment slot="actions"><Button variant="ghost" size="sm" on:click={() => (filters = { ...filters, query: '', category: '', installedOnly: false, source: '' })}>Clear filters</Button></svelte:fragment>
+    </EmptyState>
   {:else if result}
     <ul class="mk-grid" aria-busy={loading} aria-label="Cores">
       {#each shown as item (item.id)}
@@ -312,8 +316,8 @@
           <div class="mk-foot">
             {#if card && item.download_url && !item.options?.length}<label class="mk-pick"><input type="checkbox" checked={picked.has(item.id)} on:change={() => toggle(item.id)} aria-label={`Select ${item.name} to install together`} /> Select</label>{/if}
             {#if item.category}<button class="chip toggle mk-tag" aria-pressed={filters.category === item.category} aria-label={`Show only ${item.category}`} on:click={() => toggleCategory(item.category)}>{item.category}</button>{/if}
-            {#if item.options?.length}{#each [...new Set(item.options.map((o) => o.channel))] as ch}<span class="chip">{ch}</span>{/each}{:else if item.channel}<span class="chip">{item.channel}</span>{/if}
-            {#if chip(item)}<span class="chip" class:capable={statusOf(item)?.status === 'UpdateAvailable'}>{chip(item)}</span>{/if}
+            {#if item.options?.length}{#each [...new Set(item.options.map((o) => o.channel))] as ch}<Badge>{ch}</Badge>{/each}{:else if item.channel}<Badge>{item.channel}</Badge>{/if}
+            {#if chip(item)}<Badge tone={statusOf(item)?.status === 'UpdateAvailable' ? 'accent' : 'neutral'}>{chip(item)}</Badge>{/if}
             <span class="mk-ver">{item.version || '—'}<small>{item.release_date}</small></span>
           </div>
         </li>
@@ -326,7 +330,7 @@
 {#if selected}
   <div class="mk-backdrop" role="presentation" on:click={close}></div>
   <div class="mk-sheet" role="dialog" aria-modal="true" aria-labelledby="mk-title" use:modal>
-    <div class="mk-x-wrap"><button class="mk-x" data-autofocus on:click={close} aria-label="Close details"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" /></svg></button></div>
+    <div class="mk-x-wrap"><button class="mk-x" data-autofocus on:click={close} aria-label="Close details"><Icon name="x" size={14} /></button></div>
     <img class="mk-banner" class:is-pocket-art={!!art[`Banner:${selected.id}`] && $activeSystem !== 'game_bub'} src={art[`Banner:${selected.id}`] || platformFallbackArt(selected)} alt={`${selected.name} platform artwork`} />
     {#if gallery.length}
       <ul class="mk-strip" aria-label={`Pictures of ${selected.name} from GitHub`}>
@@ -345,16 +349,16 @@
         {#if metaLine}<p class="mk-by">{metaLine}</p>{/if}
       </div>
       {#if isDev}
-        <button class="primary mk-go" on:click={() => { close(); openManualAdd(); }}>Install a local build…</button>
+        <Button variant="primary" size="sm" className="mk-go" on:click={() => { close(); openManualAdd(); }}>Install a local build…</Button>
       {:else if haveCurrent}
         <div class="mk-have" data-testid="mk-have">
-          <span class="chip capable">Installed · {haveVersion}</span>
+          <Badge tone="accent">Installed · {haveVersion}</Badge>
           <button class="mk-have-link" on:click={goToCore}>View on card</button>
         </div>
       {:else if isGameBubCore}
-        <button class="primary mk-go" disabled={!card || gbBusy || !!gbPlan} on:click={() => startGameBubInstall(false)} data-testid="gb-install-btn">{gbBusy ? 'Working…' : haveUpdate ? updateLabel : installLabel}</button>
+        <Button variant="primary" size="sm" className="mk-go" disabled={!card || gbBusy || !!gbPlan} on:click={() => startGameBubInstall(false)} data-testid="gb-install-btn">{gbBusy ? 'Working…' : haveUpdate ? updateLabel : installLabel}</Button>
       {:else}
-        <button class="primary mk-go" disabled={!canInstall || installBusy || !!review} on:click={() => installer?.start()}>{installBusy ? 'Working…' : haveUpdate ? updateLabel : installLabel}</button>
+        <Button variant="primary" size="sm" className="mk-go" disabled={!canInstall || installBusy || !!review} on:click={() => installer?.start()}>{installBusy ? 'Working…' : haveUpdate ? updateLabel : installLabel}</Button>
       {/if}
     </header>
 
@@ -379,9 +383,9 @@
                 </p>
               </div>
               {#if pc}
-                <span class="chip" class:capable={pc.action === 'new' || pc.action === 'update'}>
+                <Badge tone={pc.action === 'new' || pc.action === 'update' ? 'accent' : 'neutral'}>
                   {pc.previous_version ? `Update from ${pc.previous_version}` : pc.action === 'new' ? 'New' : pc.action}
-                </span>
+                </Badge>
               {/if}
             </div>
             {#if gbDownload && gbDownload.bundled_core_ids.length > 1}
@@ -395,8 +399,8 @@
               </ul>
             </details>
             <div class="gb-plan-btns">
-              <button class="primary" disabled={gbBusy} on:click={() => confirmGameBubInstall(false)} data-testid="gb-confirm-btn">{gbBusy ? 'Installing…' : 'Install'}</button>
-              <button class="quiet" disabled={gbBusy} on:click={() => { gbPlan = null; gbDownload = null; }}>Cancel</button>
+              <Button variant="primary" size="sm" disabled={gbBusy} on:click={() => confirmGameBubInstall(false)} data-testid="gb-confirm-btn">{gbBusy ? 'Installing…' : 'Install'}</Button>
+              <Button variant="ghost" size="sm" disabled={gbBusy} on:click={() => { gbPlan = null; gbDownload = null; }}>Cancel</Button>
             </div>
           </div>
         {/if}
@@ -410,7 +414,7 @@
                   {#if gbReport.backup_dir} · previous files backed up{/if}
                 </p>
               </div>
-              <span class="chip capable">Verified</span>
+              <Badge tone="accent">Verified</Badge>
             </div>
           </div>
         {/if}
@@ -428,12 +432,19 @@
       {/if}
     </div>
 
-    <div class="mk-tabs" role="tablist" aria-label="About this core" tabindex="-1" on:keydown={tabKey}>
-      <button id="mk-tab-about" role="tab" aria-selected={tab === 'about'} aria-controls="mk-panel" tabindex={tab === 'about' ? 0 : -1} on:click={() => (tab = 'about')}>About</button>
-      <button id="mk-tab-details" role="tab" aria-selected={tab === 'details'} aria-controls="mk-panel" tabindex={tab === 'details' ? 0 : -1} on:click={() => (tab = 'details')}>Details</button>
-    </div>
+    <Tabs
+      className="mk-tabs"
+      idPrefix="mk"
+      ariaLabel="About this core"
+      items={[
+        { id: 'about', label: 'About' },
+        { id: 'details', label: 'Details' },
+      ]}
+      value={tab}
+      onChange={(next) => (tab = next === 'details' ? 'details' : 'about')}
+    />
 
-    <div id="mk-panel" role="tabpanel" aria-labelledby={`mk-tab-${tab}`}>
+    <div id={`mk-panel-${tab}`} role="tabpanel" aria-labelledby={`mk-tab-${tab}`}>
     {#if tab === 'about'}
       {#if repoState === 'loading'}
         {#if selected.description}<p class="mk-desc">{selected.description}</p>{/if}
@@ -484,15 +495,15 @@
         <div><dt>Core id</dt><dd><code>{selected.id}</code></dd></div>
         {#if selected.category}<div><dt>Category</dt><dd>{selected.category}</dd></div>{/if}
         {#if selected.manufacturer}<div><dt>Original maker</dt><dd>{selected.manufacturer}{selected.year ? ` · ${selected.year}` : ''}</dd></div>{/if}
-        <div><dt>{listedBy(selected).length > 1 ? 'Distributed by' : 'Listed by'}</dt><dd class="mk-listed">{#if selected.listings?.length}{#each selected.listings as l}<span class="chip">{sourceLabel(l.source)}{l.version ? ` · ${l.version}` : ''}</span>{/each}{:else}<span class="chip">{sourceLabel(selected.source)}</span>{/if}</dd></div>
+        <div><dt>{listedBy(selected).length > 1 ? 'Distributed by' : 'Listed by'}</dt><dd class="mk-listed">{#if selected.listings?.length}{#each selected.listings as l}<Badge>{sourceLabel(l.source)}{l.version ? ` · ${l.version}` : ''}</Badge>{/each}{:else}<Badge>{sourceLabel(selected.source)}</Badge>{/if}</dd></div>
         {#if repoState === 'loading'}<div><dt>GitHub</dt><dd><span class="mk-loading-row"><span class="mk-spin" aria-hidden="true"></span><span>Loading topics and activity…</span></span></dd></div>{/if}
-        {#if repo?.info?.topics.length}<div><dt>Topics</dt><dd class="mk-listed">{#each repo.info.topics as t}<span class="chip">{t}</span>{/each}</dd></div>{/if}
+        {#if repo?.info?.topics.length}<div><dt>Topics</dt><dd class="mk-listed">{#each repo.info.topics as t}<Badge>{t}</Badge>{/each}</dd></div>{/if}
         {#if repo?.info?.pushed}<div><dt>Repository updated</dt><dd>{repo.info.pushed}</dd></div>{/if}
       </dl>
 
       {#if selected.history.length > 1 && !opts.length}
         <details class="mk-history"><summary>Earlier versions ({selected.history.length - 1})</summary>
-          <ul>{#each selected.history.slice(1) as h}<li><span>{h.version} · {h.release_date}</span>{#if card && selected.download_url}<button class="quiet" aria-pressed={chosen === h.version} on:click={() => (chosen = chosen === h.version ? '' : h.version)}>{chosen === h.version ? 'Use the newest instead' : 'Choose this version'}</button>{/if}</li>{/each}</ul>
+          <ul>{#each selected.history.slice(1) as h}<li><span>{h.version} · {h.release_date}</span>{#if card && selected.download_url}<Button variant="ghost" size="xs" ariaPressed={chosen === h.version} on:click={() => (chosen = chosen === h.version ? '' : h.version)}>{chosen === h.version ? 'Use the newest instead' : 'Choose this version'}</Button>{/if}</li>{/each}</ul>
           <p class="mk-small">An older version replaces a newer one on the card only if you confirm the downgrade in the plan. Your files are kept, as with any update.</p>
         </details>
       {/if}
@@ -567,7 +578,7 @@
   .mk-x{width:34px;height:34px;margin:10px 10px 0 0;border-radius:999px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-surface) 90%,transparent);color:var(--text-strong);display:grid;place-items:center;padding:0;cursor:pointer;backdrop-filter:blur(4px)}
   .mk-x:hover,.mk-x:focus-visible{border-color:var(--accent);color:var(--text)}
   .mk-sheet-head{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:14px}.mk-head-main{flex:1 1 auto;min-width:0}.mk-sheet-head h2{margin:0;line-height:1.2}
-  .mk-go{flex:none;margin-top:-2px;white-space:nowrap}
+  :global(.mk-go){flex:none;margin-top:-2px;white-space:nowrap}
   .mk-have{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-top:2px}
   .mk-have-link{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--accent-soft-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}.mk-have-link:hover{color:var(--accent-soft-text)}
   .mk-dev{display:flex;align-items:center;gap:8px;margin:8px 0 0;min-width:0}
@@ -579,9 +590,7 @@
   .mk-thumb:hover,.mk-thumb:focus-visible{border-color:var(--accent)}
   .mk-thumb img{display:block;width:100%;height:100%;object-fit:cover}
   .mk-install{margin:2px 0 16px}
-  .mk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 14px}
-  .mk-tabs button{background:transparent;color:var(--text-secondary);border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:-1px}
-  .mk-tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+  :global(.mk-tabs){margin:0 0 14px}
   .mk-desc{font-size:14px;line-height:1.6;color:var(--text);margin:0 0 14px;overflow-wrap:anywhere}
   .mk-notes{font-size:12.5px;line-height:1.6;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 12px}
   .mk-link{color:var(--accent-soft-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}.mk-link:hover{color:var(--accent-soft-text)}

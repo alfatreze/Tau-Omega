@@ -1,5 +1,9 @@
 {
   "compilerOptions": {
+    "paths": {
+      "@ui": ["./src/lib/ui/index.ts"],
+      "@ui/*": ["./src/lib/ui/*"]
+    },
     "allowJs": true,
     "checkJs": true,
     "esModuleInterop": true,

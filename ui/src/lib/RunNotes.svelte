@@ -2,6 +2,7 @@
   // Developer tools: run notes. One note per install of a test build, kept on this computer: what went on (hashes), when, the backup, a line of your own,
   // and a snapshot of what the Pocket reported afterwards. A note exports as a plain Markdown report.
   import { open as pick } from '@tauri-apps/plugin-dialog';
+  import { Badge, Button, EmptyState } from '@ui';
   import { errorMessage } from './backend';
   import { runNoteAttach, runNoteDelete, runNoteExport, runNoteReport, runNotesList, runNoteText } from './tau-api';
   import { localStamp, cardLabel } from './devStore';
@@ -41,14 +42,14 @@
 <section aria-label="Run notes">
   <p class="rn-lede">One note for each install of a test build, kept on this computer only. Add a line of your own, attach what the Pocket reported, and export the whole thing as a plain report.</p>
   {#if error}<p class="rn-err" role="alert">{error}</p>{/if}
-  {#if !card}<div class="empty"><h2>Open a card first</h2></div>
-  {:else if !notes.length}<div class="empty"><h2>No run notes for {cardLabel(card)}</h2><p>A note is created each time you finish installing a build with developer tools on.</p></div>
+  {#if !card}<EmptyState title="Open a card first" />
+  {:else if !notes.length}<EmptyState title={`No run notes for ${cardLabel(card)}`} description="A note is created each time you finish installing a build with developer tools on." />
   {:else}
     {#each notes as n (n.id)}
       <article class="rn" aria-label={`Run note for ${n.shortname || n.package}`}>
         <header class="rn-head"><div><h2>{n.shortname || n.package} <small>{n.version}</small></h2><p class="rn-sub">Installed {nice(n.stamp)} · {plural(n.files_written, 'file')} written</p></div>
-          {#if confirmDel === n.id}<span class="rn-confirm" role="alert">Delete this note? <button class="quiet danger" on:click={() => remove(n)}>Delete</button><button class="quiet" on:click={() => (confirmDel = '')}>Keep</button></span>
-          {:else}<button class="quiet" aria-label={`Delete the note for ${n.shortname || n.package}`} on:click={() => (confirmDel = n.id)}>Delete…</button>{/if}</header>
+          {#if confirmDel === n.id}<span class="rn-confirm" role="alert">Delete this note? <Button variant="danger" on:click={() => remove(n)}>Delete</Button><Button variant="ghost" on:click={() => (confirmDel = '')}>Keep</Button></span>
+          {:else}<Button variant="ghost" ariaLabel={`Delete the note for ${n.shortname || n.package}`} on:click={() => (confirmDel = n.id)}>Delete…</Button>{/if}</header>
         <dl class="rn-facts">
           <div><dt>Package</dt><dd>{n.package}</dd></div>
           <div><dt>Package SHA-256</dt><dd><code title={n.package_sha256}>{n.package_sha256.slice(0, 16)}…</code></dd></div>
@@ -61,16 +62,16 @@
         {#if !n.results.length}<p class="rn-none">Nothing attached yet.</p>
         {:else}
           <ul class="rn-res" aria-label="Attached results">{#each n.results as r}
-            <li><strong>{r.profile}</strong><span class="chip" class:capable={r.verdict.includes('passed')} class:bad={r.verdict.includes('failed')}>{r.verdict}</span>
+            <li><strong>{r.profile}</strong><Badge tone={r.verdict.includes('failed') ? 'danger' : r.verdict.includes('passed') ? 'accent' : 'neutral'}>{r.verdict}</Badge>
               <small>{nice(r.captured_at)}{r.failing.length ? ` · failing: ${r.failing.join(', ')}` : ''} · {r.changes.length ? plural(r.changes.length, 'change') + ' since the previous run' : 'no measurable change'}</small></li>
           {/each}</ul>
           {#if n.results_at}<p class="rn-none">Attached {nice(n.results_at)}.</p>{/if}
         {/if}
         <div class="rn-actions">
-          <button class="primary" on:click={() => attach(n)}>{n.results.length ? 'Attach the results again' : 'Attach the results so far'}</button>
-          <button class="quiet" on:click={() => copy(n)}>Copy report</button>
-          <button class="quiet" on:click={() => save(n)}>Save report…</button>
-          <button class="quiet" aria-expanded={!!open[n.id]} on:click={() => toggleReport(n)}>{open[n.id] ? 'Hide the report' : 'Show the report'}</button>
+          <Button variant="primary" on:click={() => attach(n)}>{n.results.length ? 'Attach the results again' : 'Attach the results so far'}</Button>
+          <Button variant="ghost" on:click={() => copy(n)}>Copy report</Button>
+          <Button variant="ghost" on:click={() => save(n)}>Save report…</Button>
+          <Button variant="ghost" ariaExpanded={!!open[n.id]} on:click={() => toggleReport(n)}>{open[n.id] ? 'Hide the report' : 'Show the report'}</Button>
           {#if msg[n.id]}<span class="rn-msg" role="status">{msg[n.id]}</span>{/if}
         </div>
         {#if open[n.id] && reports[n.id]}<pre class="rn-report" aria-label="Report">{reports[n.id]}</pre>{/if}
@@ -82,13 +83,13 @@
   .rn-lede{font-size:13px;color:var(--text-secondary);margin:0 0 14px}.rn-err{color:var(--danger-text);font-size:12.5px}
   .rn{border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);padding:16px 18px;margin:0 0 16px}
   .rn-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.rn-head h2{margin:0;font-size:16px}.rn-head h2 small{font-size:12px;font-weight:400;color:var(--text-muted);margin-left:8px}.rn-sub{margin:4px 0 0;font-size:12px;color:var(--text-muted)}
-  .rn-confirm{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger-text)}.rn-confirm .danger{color:var(--danger-text)}
+  .rn-confirm{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger-text)}
   .rn-facts{display:grid;gap:6px;margin:12px 0}.rn-facts>div{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:baseline}.rn-facts dt{font-size:12px;color:var(--text-muted)}.rn-facts dd{margin:0;font-size:12.5px;overflow-wrap:anywhere}.rn-facts small{color:var(--text-muted)}
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
   .rn-text{display:grid;gap:5px;font-size:12px;color:var(--text-secondary)}.rn-text textarea{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:9px 12px;resize:vertical;width:100%;box-sizing:border-box}
   .rn h3{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.rn-none{font-size:12.5px;color:var(--text-muted);margin:4px 0}
   .rn-over{margin:0 0 10px;padding:8px 11px;border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:9px;font-size:12px;color:var(--danger-text)}
   .rn-res{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:9px}.rn-res li{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}.rn-res li:last-child{border:0}.rn-res small{color:var(--text-muted);font-size:12px}
-  .chip.bad{background:var(--danger-bg);color:var(--danger-text)}.rn-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.rn-msg{font-size:12.5px;color:var(--text-secondary)}
+  .rn-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.rn-msg{font-size:12.5px;color:var(--text-secondary)}
   .rn-report{margin:12px 0 0;padding:12px 14px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
 </style>

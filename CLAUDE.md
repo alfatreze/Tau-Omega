@@ -39,3 +39,8 @@ Numbered in `docs/DECISIONS.md` (portable engine boundary D-001, plan-then-confi
 
 ## Live dev (2026-10-15)
 Instead of opening a new alpha for every change, run the live app: `cd src-tauri && cargo tauri dev` (starts Vite on :5173 and the Rust shell; UI edits hot-reload, Rust edits rebuild and restart the window). Only cut `tools/dev-build.sh` alphas when a build is meant to be kept or tested elsewhere.
+
+## UI component & icon library (`@ui`)
+
+- Reuse primitives from `@ui` (`ui/src/lib/ui/`: `Button`, `Badge`, `EmptyState`, `Icon`, `Modal`, `OverflowMenu`, `Tabs`, `ToggleSwitch`, `ViewToggle`) and icons from `ui/src/lib/icons/phosphor.ts` (see [`docs/UI_COMPONENTS.md`](docs/UI_COMPONENTS.md)); avoid ad-hoc buttons, modals, tablists, badges, Unicode control glyphs (`✕`, `‹`, `›`, `←`), or raw `<svg>` tags in views.
+- After UI changes, run `node ui/scripts/ui-audit.cjs` alongside `cd ui && npm run check && npm run build`.

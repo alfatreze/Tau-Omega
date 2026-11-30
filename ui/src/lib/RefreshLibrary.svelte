@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { modal } from './a11y';
+  import { Button, Modal } from '@ui';
   import { libraryHealth, planCoverFiles, executeCoverFiles, planLibraryRefresh, executeLibraryRefresh, rollbackLibraryRefresh } from './tau-api';
   import { errorMessage } from './backend';
   import type { CoverFilePlan, IndexState, RefreshPlan, RefreshReport } from './types';
@@ -58,25 +58,23 @@
 
 <div class="rl-row">
   <div><span>Library health</span><strong class:bad>{badge || '—'}</strong></div>
-  <button class="quiet" on:click={start}>Refresh library…</button>
+  <Button variant="ghost" size="xs" on:click={start}>Refresh library…</Button>
 </div>
 {#if health && health.albums_without_cover_file > 0}
   <div class="rl-row">
     <div><span>Cover files</span><strong class="bad">{health.albums_without_cover_file} album{health.albums_without_cover_file === 1 ? '' : 's'} without one</strong></div>
-    {#if !coverPlan}<button class="quiet" disabled={coverBusy} on:click={planCovers}>Add cover files…</button>{/if}
+    {#if !coverPlan}<Button variant="ghost" size="xs" disabled={coverBusy} on:click={planCovers}>Add cover files…</Button>{/if}
   </div>
   {#if coverPlan}
     <p class="rl-lede" role="status">{coverPlan.items.length} album{coverPlan.items.length === 1 ? '' : 's'} get a cover file made from their folder image or the art inside their tracks{coverPlan.no_picture.length ? `; ${coverPlan.no_picture.length} have no picture to use` : ''}. Your music is not changed.
-      <button class="primary" disabled={coverBusy || !coverPlan.items.length} on:click={makeCovers}>Add {coverPlan.items.length}</button>
-      <button class="quiet" disabled={coverBusy} on:click={() => (coverPlan = null)}>Cancel</button></p>
+      <Button variant="primary" size="xs" disabled={coverBusy || !coverPlan.items.length} on:click={makeCovers}>Add {coverPlan.items.length}</Button>
+      <Button variant="ghost" size="xs" disabled={coverBusy} on:click={() => (coverPlan = null)}>Cancel</Button></p>
   {/if}
 {/if}
 {#if coverNotice}<p class="rl-lede" role="status">{coverNotice}</p>{/if}
 
 {#if open}
-  <div class="rl-backdrop" role="presentation" on:click={close}></div>
-  <div class="rl-panel" role="dialog" aria-modal="true" aria-labelledby="rl-title" use:modal>
-    <div class="rl-head"><h2 id="rl-title">Refresh library{coreName ? ` · ${coreName}` : ''}</h2><button class="quiet" aria-label="Close" on:click={close}>✕</button></div>
+  <Modal title={`Refresh library${coreName ? ` · ${coreName}` : ''}`} titleId="rl-title" size="lg" on:close={close}>
     <p class="rl-lede">Checks the music in this core’s folder against its library, and shows what would be fixed. Your music files are never changed, only renamed to their plain-letter form when the Pocket could not open them. Nothing happens until you confirm.</p>
     {#if busy && !plan && !report}<p role="status">Checking…</p>{/if}
     {#if notice}<p class="rl-error" role="alert">{notice}</p>{/if}
@@ -104,7 +102,7 @@
       {#if !plan.refused && !plan.nothing_to_do}
         <div class="rl-safety">
           <p>{plan.renames.length ? `${plan.renames.length} name${plan.renames.length === 1 ? '' : 's'} will be changed to plain letters. ` : ''}{plan.playlist_fixes.length ? `${plan.playlist_fixes.length} playlist${plan.playlist_fixes.length === 1 ? '' : 's'} will be updated to follow. ` : ''}{plan.stubs_to_remove ? `${plan.stubs_to_remove} leftover ._ files are removed. ` : ''}The old library file and any playlist that changes are copied to a backup folder on this computer first, and the new library is checked against the files on the card. If anything goes wrong it all goes back by itself.</p>
-          <button class="danger" disabled={busy} on:click={run}>{busy ? 'Refreshing…' : 'Confirm and refresh'}</button>
+          <Button variant="danger-solid" size="md" disabled={busy} on:click={run}>{busy ? 'Refreshing…' : 'Confirm and refresh'}</Button>
         </div>
       {/if}
     {/if}
@@ -115,20 +113,18 @@
         <div class="rl-counts"><span>before: <b>{report.before.present ? `${report.before.tracks ?? '?'} tracks` : 'none'}</b></span><span>after: <b>{report.after.tracks} tracks</b>, all files present</span><span>{report.renamed} renamed · {report.playlists_rewritten} playlists · {report.stubs_removed} stray files removed</span></div>
         <p class="rl-safety">Backup: <code>{report.backup_dir}</code></p>
         {#if !undone}
-          {#if !confirmUndo}<button class="quiet" disabled={busy} on:click={() => (confirmUndo = true)}>Undo this refresh…</button>
-          {:else}<span role="alert">Put the names and the old library back? <button class="danger" disabled={busy} on:click={undo}>Yes, undo</button> <button class="quiet" on:click={() => (confirmUndo = false)}>Keep it</button></span>{/if}
+          {#if !confirmUndo}<Button variant="ghost" size="sm" disabled={busy} on:click={() => (confirmUndo = true)}>Undo this refresh…</Button>
+          {:else}<span role="alert">Put the names and the old library back? <Button variant="danger" size="sm" disabled={busy} on:click={undo}>Yes, undo</Button> <Button variant="ghost" size="sm" on:click={() => (confirmUndo = false)}>Keep it</Button></span>{/if}
         {:else}<p class="rl-ok" role="status">Undone: the names and the old library are back.</p>{/if}
       {/if}
     {/if}
-  </div>
+  </Modal>
 {/if}
 
 <style>
   .rl-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
   .rl-row span { display: block; font-size: 11px; color: var(--text-muted); } .rl-row strong.bad { color: var(--warn-text); }
-  .rl-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--bg-backdrop); }
-  .rl-panel { position: fixed; z-index: 31; inset: 5vh 0 auto 0; margin: 0 auto; width: min(760px, 94vw); max-height: 90vh; overflow: auto; display: grid; gap: 12px; padding: 22px 24px; border: 1px solid var(--border-strong); border-radius: 15px; background: var(--bg-card); color: var(--text); }
-  .rl-head { display: flex; justify-content: space-between; align-items: center; } h2 { margin: 0; font-size: 18px; } h3 { margin: 6px 0 0; font-size: 14px; }
+  h3 { margin: 6px 0 0; font-size: 14px; }
   .rl-lede { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
   .rl-counts { display: flex; flex-wrap:wrap; gap: 6px 18px; font-size: 13px; } .rl-counts b { color: var(--text); }
   .rl-ok { color: var(--accent); margin: 0; } .rl-warn { color: var(--warn-text); margin: 0; font-size: 13px; } .rl-error { color: var(--danger-text); margin: 0; }
@@ -136,6 +132,5 @@
   .rl-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
   .rl-list li:last-child { border-bottom: 0; } .rel { color: var(--text); overflow-wrap: anywhere; } .why { grid-column: 2; color: var(--text-secondary); }
   .tag { font-size: 11px; font-weight: 700; color: var(--warn-text); } .tag.skip { color: var(--danger-text); }
-  .rl-safety { display: grid; gap: 8px; font-size: 13px; color: var(--text-secondary); } .rl-safety p { margin: 0; }
-  button.danger { justify-self: start; padding: 11px 14px; border-radius: 8px; background: var(--danger-bg-strong); color: var(--danger-text); font-weight: 700; } button.danger:disabled { opacity: .5; }
+  .rl-safety { display: grid; gap: 8px; justify-items: start; font-size: 13px; color: var(--text-secondary); } .rl-safety p { margin: 0; }
 </style>

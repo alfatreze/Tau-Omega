@@ -3,7 +3,7 @@
   // the preferences every sync reads.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import ToggleSwitch from './ToggleSwitch.svelte';
+  import { Button, ToggleSwitch } from '@ui';
   import { checkLame, errorMessage, getPrefs, installLame, lameStatus, setPrefs } from './tau-api';
   import SkipOptionsSheet from './SkipOptionsSheet.svelte';
   import { showToast } from './toastStore';
@@ -63,8 +63,8 @@
       {/if}
       <div class="ss-row"><div><b>LAME (makes the MP3 files)</b><small>{#if lame?.path}{lame.version ?? 'Found'} · {lame.path}{:else}Not installed. It is a separate free program; this app runs it but never bundles it.{/if}</small></div>
         <div class="ss-btns">
-          {#if !lame?.path}{#each lame?.options ?? [] as o}{#if o.runnable}<button class="picker" disabled={busy} on:click={() => install(o.method)}>{o.label}</button>{:else}<span class="ss-hint">{o.label}: <code>{o.command}</code></span>{/if}{/each}{/if}
-          <button class="quiet" on:click={chooseLame}>{lame?.path ? 'Choose another…' : 'I have it — choose…'}</button>
+          {#if !lame?.path}{#each lame?.options ?? [] as o}{#if o.runnable}<Button variant="secondary" size="sm" disabled={busy} on:click={() => install(o.method)}>{o.label}</Button>{:else}<span class="ss-hint">{o.label}: <code>{o.command}</code></span>{/if}{/each}{/if}
+          <Button variant="ghost" size="sm" on:click={chooseLame}>{lame?.path ? 'Choose another…' : 'I have it — choose…'}</Button>
         </div></div>
     {/if}
 
@@ -77,7 +77,7 @@
     <fieldset>
       <legend>Advanced</legend>
       <div class="ss-row"><div><b>Skip silence</b><small>Leave out long silence at the start and end of tracks, and adjust tracks already on the card. Also in the Library page under Advanced.</small></div>
-        <div><button class="quiet" on:click={() => (advanced = true)}>Skip silence…</button></div></div>
+        <div><Button variant="ghost" size="sm" on:click={() => (advanced = true)}>Skip silence…</Button></div></div>
     </fieldset>
     {#if advanced}<SkipOptionsSheet {card} {mediaRoot} close={() => (advanced = false)} />{/if}
     <p class="ss-notice" role="status">{notice}</p>

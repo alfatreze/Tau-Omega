@@ -5,7 +5,7 @@
   // Nothing is written until the reviewed plan is confirmed, and the card keeps a backup outside it.
   import { onMount } from 'svelte';
   import { getPrefs, meterPresetsInstall, meterPresetsPlan, meterPresetsRead, errorMessage } from './tau-api';
-  import { modal } from './a11y';
+  import { Button, Icon, Modal, Tabs } from '@ui';
   import { defaultOf, isColour, loadRegistry, rangeOf, visible, type MeterDef, type ParamDef, type Registry } from './meters/registry';
   import type { MeterPresetsView, PresetInstallPlan, SetPreset } from './types';
   import { labOptions, labSend, labTarget, type LabOption } from './meters/labBus';
@@ -253,7 +253,7 @@
   <header class="mp-head">
     <h2 id="mp-title">{mediaRoot ? `Presets on ${cardLabel || 'the card'}` : 'Presets'}</h2>
     {#if registry && mediaRoot}<div class="mp-actions">
-      <button class="primary" disabled={!dirty || planning || busy} on:click={startSave} data-testid="mp-save">{planning ? 'Checking…' : dirty ? `Save to ${cardLabel || 'the card'}…` : 'Nothing to save'}</button>
+      <Button variant="primary" size="sm" disabled={!dirty || planning || busy} on:click={startSave} data-testid="mp-save">{planning ? 'Checking…' : dirty ? `Save to ${cardLabel || 'the card'}…` : 'Nothing to save'}</Button>
     </div>{/if}
   </header>
 
@@ -264,10 +264,17 @@
   {:else}
     {#if problem}<p class="mp-bad" role="alert">{problem}</p>{/if}
     {#if notice}<p class="mp-notice" role="status" data-testid="mp-notice">{notice}</p>{/if}
-    <div class="mp-modes" role="tablist" aria-label="Meter Lab pages">
-      <button role="tab" aria-selected={mode === 'edit'} class:on={mode === 'edit'} on:click={() => (mode = 'edit')} data-testid="mp-mode-edit">Shape a meter</button>
-      <button role="tab" aria-selected={mode === 'list'} class:on={mode === 'list'} on:click={() => (mode = 'list')} data-testid="mp-mode-list">Meters on the Pocket</button>
-    </div>
+    <Tabs
+      variant="pill"
+      idPrefix="mp-mode"
+      ariaLabel="Meter Lab pages"
+      items={[
+        { id: 'edit', label: 'Shape a meter', testId: 'mp-mode-edit' },
+        { id: 'list', label: 'Meters on the Pocket', testId: 'mp-mode-list' },
+      ]}
+      value={mode}
+      onChange={(next) => (mode = next === 'list' ? 'list' : 'edit')}
+    />
     {#if mode === 'list'}
       <MetersOnPocket {card} />
     {/if}
@@ -287,11 +294,18 @@
         </div>
 
         <div class="mp-right">
-        <div class="mp-tabs" role="tablist" aria-label="Meter controls">
-          {#each TABS as t}
-            <button role="tab" id="mp-tab-{t.id}" aria-selected={tab === t.id} aria-controls="mp-panel-{t.id}" class:on={tab === t.id} on:click={() => (tab = t.id)} data-testid="mp-tab-{t.id}">{t.label}{#if t.id === 'presets' && mediaRoot}<small>{list.length}</small>{/if}</button>
-          {/each}
-        </div>
+        <Tabs
+          idPrefix="mp"
+          ariaLabel="Meter controls"
+          items={TABS.map((t) => ({
+            id: t.id,
+            label: t.label,
+            count: t.id === 'presets' && mediaRoot ? list.length : null,
+            testId: `mp-tab-${t.id}`,
+          }))}
+          value={tab}
+          onChange={(next) => (tab = next as typeof tab)}
+        />
 
         <div class="mp-panel" role="tabpanel" id="mp-panel-settings" aria-labelledby="mp-tab-settings" hidden={tab !== 'settings'}>
           {#if !mediaRoot}
@@ -299,10 +313,10 @@
           {:else}
             {#if view?.problem}<p class="mp-bad" role="alert" data-testid="mp-folder-problem">The presets on the card for this meter cannot be read: {view.problem} The Pocket ignores them. Saving replaces them, after a backup.</p>{/if}
             <div class="mp-which" data-testid="mp-which">
-              <button class="quiet" on:click={() => step(-1)} aria-label="Previous preset" disabled={prevDisabled}>‹</button>
+              <Button variant="ghost" size="xs" iconOnly={true} on:click={() => step(-1)} ariaLabel="Previous preset" disabled={prevDisabled}><Icon name="caret-left" size={14} /></Button>
               <span class="mp-which-name"><b>{preset ? preset.name || '(no name)' : 'DEFAULT'}</b> <small>{preset ? `no. ${preset.id}` : 'built in'}</small></span>
-              <button class="quiet" on:click={() => step(1)} aria-label="Next preset" disabled={nextDisabled}>›</button>
-              <button class="quiet mp-choose" on:click={() => (tab = 'presets')}>Choose another preset…</button>
+              <Button variant="ghost" size="xs" iconOnly={true} on:click={() => step(1)} ariaLabel="Next preset" disabled={nextDisabled}><Icon name="caret-right" size={14} /></Button>
+              <Button variant="ghost" size="xs" className="mp-choose" on:click={() => (tab = 'presets')}>Choose another preset…</Button>
             </div>
             {#if preset}
               <div class="mp-edit" data-testid="mp-edit">
@@ -455,10 +469,8 @@
 </section>
 
 {#if reviewing && plan}
-  <div class="mp-veil" role="presentation" on:click={closeReview}></div>
-  <div class="mp-modal" role="dialog" aria-labelledby="mp-rev" use:modal data-testid="mp-review">
-    <h2 id="mp-rev">Save presets to {cardLabel || 'the card'}?</h2>
-    <dl>
+  <Modal title={`Save presets to ${cardLabel || 'the card'}?`} titleId="mp-rev" size="md" busy={installing} data-testid="mp-review" on:close={closeReview}>
+    <dl class="mp-rev-dl">
       {#each plan.meters as id}
         <div><dt>{meterName(id)}</dt><dd>{changedCount(id, 'New')} new, {changedCount(id, 'Changed')} changed, {changedCount(id, 'Unchanged')} unchanged{removedCount(id) ? `, ${removedCount(id)} removed` : ''}</dd></div>
       {/each}
@@ -469,11 +481,11 @@
     {#if plan.interrupted}<p class="mp-warn">An earlier write was interrupted. What it left is put back first.</p>{/if}
     {#each plan.warnings as w}<p class="mp-warn" role="note">{w}</p>{/each}
     {#if installError}<p class="mp-bad" role="alert">{installError}</p>{/if}
-    <div class="mp-modal-actions">
-      <button class="quiet" disabled={installing} on:click={closeReview}>Cancel</button>
-      <button class="primary" data-autofocus disabled={installing || (plan.backup.length > 0 && !backupDir)} on:click={confirmSave} data-testid="mp-confirm">{installing ? 'Saving…' : 'Save'}</button>
-    </div>
-  </div>
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" disabled={installing} on:click={closeReview}>Cancel</Button>
+      <Button variant="primary" size="sm" autofocus={true} disabled={installing || (plan.backup.length > 0 && !backupDir)} on:click={confirmSave} data-testid="mp-confirm">{installing ? 'Saving…' : 'Save'}</Button>
+    </svelte:fragment>
+  </Modal>
 {/if}
 
 <style>
@@ -481,7 +493,7 @@
   .mp-head{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:0}
   .mp h2{margin:0;font-size:20px}.mp .mp-head h2{font-size:13px;font-weight:650;letter-spacing:0;color:var(--text-secondary)}.mp h3{margin:0;font-size:15px}.mp h3 small{font-weight:400;color:var(--text-muted);margin-left:6px}
   .mp button{padding:8px 12px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  .mp button.quiet{background:transparent}.mp button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
+  .mp button.quiet{background:transparent}
   .mp button.danger{border-color:var(--danger-border);color:var(--danger-text)}.mp button:disabled{opacity:.5;cursor:not-allowed}
   .mp-actions{display:flex;gap:6px;flex-wrap:wrap}
   .mp-list-bar .mp-actions button{padding:6px 10px;font-size:12.5px}
@@ -493,16 +505,8 @@
   .mp-meters{display:flex;flex-wrap:wrap;gap:6px;margin:0}
   .mp-meters button{display:flex;align-items:baseline;gap:7px;text-align:left;padding:7px 12px}
   .mp-meters button.on{border-color:var(--accent);background:var(--bg-hover)}.mp-meters small{color:var(--text-muted);font-size:11px;white-space:nowrap}
-  .mp-modes{display:flex;gap:6px}
-  .mp-modes button{padding:7px 14px!important;border-radius:99px!important}
-  .mp-modes button.on{background:var(--bg-hover)!important;border-color:var(--accent)!important}
-  .mp-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:2px}
-  .mp-tabs button{background:transparent!important;border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;padding:9px 14px!important;color:var(--text-muted)!important}
-  .mp-tabs button small{margin-left:6px;color:var(--text-faint);font-size:11px}
-  .mp-tabs button.on{color:var(--text)!important;border-bottom-color:var(--accent)!important}
   .mp-panel{display:grid;gap:12px;align-content:start;min-width:0}.mp-panel[hidden]{display:none}
-  .mp-which{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mp-which-name{font-size:14px}.mp-which-name small{color:var(--text-muted);margin-left:4px}.mp-choose{margin-left:auto}
-  .mp-which button{padding:5px 11px!important}
+  .mp-which{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mp-which-name{font-size:14px}.mp-which-name small{color:var(--text-muted);margin-left:4px}:global(.mp-choose){margin-left:auto}
   .mp-selected{display:grid;gap:8px;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--bg-card)}.mp-selected-title{margin:0;font-size:13px}.mp-selected-title small{color:var(--text-muted)}
   .mp-main{display:grid;grid-template-columns:416px minmax(0,1fr);gap:18px;align-items:start;min-width:0}
   .mp-left{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0;position:sticky;top:12px}
@@ -546,14 +550,8 @@
   .mp-skeleton{display:grid;gap:8px}.mp-skeleton span{height:38px;border-radius:8px;background:linear-gradient(90deg,var(--bg-card),var(--bg-hover),var(--bg-card));background-size:200% 100%;animation:mp-shimmer 1.4s linear infinite}
   @keyframes mp-shimmer{to{background-position:-200% 0}}
   @media (prefers-reduced-motion:reduce){.mp-skeleton span{animation:none}}
-  .mp-veil{position:fixed;inset:0;z-index:60;background:var(--shadow)}
-  .mp-modal{position:fixed;z-index:70;top:50%;left:50%;transform:translate(-50%,-50%);width:min(560px,92vw);background:var(--bg-card);border:1px solid var(--border-strong);border-radius:16px;padding:22px;display:grid;gap:12px}
-  .mp-modal h2{margin:0;font-size:18px}.mp-modal dl{margin:0;display:grid;gap:8px}.mp-modal dl div{display:grid;grid-template-columns:130px 1fr;gap:10px}
-  .mp-modal dt{color:var(--text-secondary);font-size:12px}.mp-modal dd{margin:0;font-size:13px;overflow-wrap:anywhere}
-  .mp-modal-actions{display:flex;justify-content:flex-end;gap:8px}
-  .mp-modal button{padding:8px 14px;font-size:13px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer}
-  .mp-modal button.quiet{background:transparent}.mp-modal button.primary{background:var(--accent-solid);color:var(--accent-on-solid);font-weight:700;border-color:var(--accent)}
-  .mp-modal button:disabled{opacity:.5;cursor:not-allowed}
+  .mp-rev-dl{margin:0;display:grid;gap:8px}.mp-rev-dl div{display:grid;grid-template-columns:130px 1fr;gap:10px}
+  .mp-rev-dl dt{color:var(--text-secondary);font-size:12px}.mp-rev-dl dd{margin:0;font-size:13px;overflow-wrap:anywhere}
   /* Side by side only when there is room for the preview and the controls; otherwise the preview sits above them. */
   @container (max-width: 780px){.mp-main{grid-template-columns:1fr}.mp-left{position:static}}
   @container (max-width: 520px){.mp-param{grid-template-columns:1fr}}

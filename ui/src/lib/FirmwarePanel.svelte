@@ -2,6 +2,7 @@
   // Per-system firmware detection, download, and reviewed install helper (`Analogue Pocket` + `Game Bub`).
   // Follows the global `activeSystem` store so switching systems here stays synced with Marketplace.
   import { save } from '@tauri-apps/plugin-dialog';
+  import { Badge, Button } from '@ui';
   import { errorMessage } from './backend';
   import { showToast } from './toastStore';
   import {
@@ -181,9 +182,9 @@
           >{sys.short_name}{#if sys.beta} <small>Beta</small>{/if}</button>
         {/each}
       </div>
-      <button class="quiet" disabled={loading} on:click={() => refresh($activeSystem, card, true)}>
+      <Button variant="ghost" size="xs" disabled={loading} on:click={() => refresh($activeSystem, card, true)}>
         {loading ? 'Checking…' : 'Check'}
-      </button>
+      </Button>
     </div>
   </div>
 
@@ -198,8 +199,8 @@
         {:else if status?.card_files.length}
           <p class="fw-val">
             <strong>{latestOnCard ? `Version ${latestOnCard}` : status.card_files[0].file_name}</strong>
-            {#if pocketUpToDate}<span class="chip capable">Up to date</span>
-            {:else if pocketHasUpdate}<span class="chip warn">Update available</span>{/if}
+            {#if pocketUpToDate}<Badge tone="accent">Up to date</Badge>
+            {:else if pocketHasUpdate}<Badge tone="warn">Update available</Badge>{/if}
           </p>
           <p class="fw-sub"><code>{status.card_files.map((f) => f.file_name).join(', ')}</code></p>
         {:else}
@@ -213,7 +214,7 @@
         {#if firstUf2}
           <p class="fw-val">
             <strong>{firstUf2.label} connected</strong>
-            <span class="chip capable">Ready to flash</span>
+            <Badge tone="accent">Ready to flash</Badge>
           </p>
           {#if firstUf2.info}<p class="fw-sub">{firstUf2.info}</p>{/if}
         {:else}
@@ -242,27 +243,27 @@
         <div class="fw-actions">
           {#if $activeSystem === 'analogue_pocket'}
             {#if card}
-              <button class="primary" disabled={downloading || installing} on:click={() => startInstall(card)}>
+              <Button variant="primary" size="sm" disabled={downloading || installing} on:click={() => startInstall(card)}>
                 {downloading ? 'Downloading…' : pocketUpToDate ? 'Reinstall on card…' : 'Download & install to card…'}
-              </button>
+              </Button>
             {/if}
-            <button class="quiet" disabled={downloading || installing} on:click={downloadAndSave}>
+            <Button variant="ghost" size="sm" disabled={downloading || installing} on:click={downloadAndSave}>
               {downloading ? 'Downloading…' : 'Save .bin…'}
-            </button>
+            </Button>
           {:else}
             {#if firstUf2}
-              <button class="primary" disabled={downloading || installing} on:click={() => startInstall(firstUf2.path)}>
+              <Button variant="primary" size="sm" disabled={downloading || installing} on:click={() => startInstall(firstUf2.path)}>
                 {downloading ? 'Downloading…' : `Flash to ${firstUf2.label}…`}
-              </button>
+              </Button>
             {/if}
-            <button class="quiet" disabled={downloading || installing} on:click={downloadAndSave}>
+            <Button variant="ghost" size="sm" disabled={downloading || installing} on:click={downloadAndSave}>
               {downloading ? 'Downloading…' : 'Download .uf2…'}
-            </button>
+            </Button>
           {/if}
           {#if release.release_notes}
-            <button class="quiet" on:click={() => (showNotes = !showNotes)}>
+            <Button variant="ghost" size="sm" on:click={() => (showNotes = !showNotes)}>
               {showNotes ? 'Hide notes' : 'Release notes'}
-            </button>
+            </Button>
           {/if}
         </div>
       {:else}
@@ -289,10 +290,10 @@
         <p class="fw-warn">{w}</p>
       {/each}
       <div class="fw-actions">
-        <button class="primary" disabled={installing} on:click={confirmInstall}>
+        <Button variant="primary" size="sm" disabled={installing} on:click={confirmInstall}>
           {installing ? 'Writing…' : $activeSystem === 'analogue_pocket' ? 'Install on card' : 'Flash firmware now'}
-        </button>
-        <button class="quiet" disabled={installing} on:click={() => (plan = null)}>Cancel</button>
+        </Button>
+        <Button variant="ghost" size="sm" disabled={installing} on:click={() => (plan = null)}>Cancel</Button>
       </div>
     </div>
   {/if}

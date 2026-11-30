@@ -1,5 +1,7 @@
 <script lang="ts">
   // Global icon-only List / Grid view mode toggle aligned to 32px toolbar height.
+  import Icon from './Icon.svelte';
+
   export let value: 'list' | 'grid' = 'list';
   export let onChange: (mode: 'list' | 'grid') => void = () => {};
   export let label = 'View mode';
@@ -15,12 +17,7 @@
     aria-pressed={value === 'list'}
     on:click={() => onChange('list')}
   >
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-      <circle cx="2.75" cy="4" r="0.8" fill="currentColor" stroke="none" />
-      <circle cx="2.75" cy="8" r="0.8" fill="currentColor" stroke="none" />
-      <circle cx="2.75" cy="12" r="0.8" fill="currentColor" stroke="none" />
-      <path d="M5.5 4h8M5.5 8h8M5.5 12h8" />
-    </svg>
+    <Icon name="list-bullets" size={15} />
   </button>
   <button
     type="button"
@@ -31,12 +28,7 @@
     aria-pressed={value === 'grid'}
     on:click={() => onChange('grid')}
   >
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-      <rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2" />
-      <rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2" />
-      <rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2" />
-      <rect x="9" y="9" width="4.8" height="4.8" rx="1.2" />
-    </svg>
+    <Icon name="squares-four" size={15} />
   </button>
 </div>
 

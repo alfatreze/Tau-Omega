@@ -8,7 +8,7 @@
    *   and Patcher (blank preview tab for known ROM platforms).
    */
   import { onDestroy, onMount, tick } from 'svelte';
-  import Icon from './Icon.svelte';
+  import { Badge, Button, EmptyState, Icon, Tabs } from '@ui';
   import Lightbox from './Lightbox.svelte';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
@@ -244,28 +244,6 @@
     if (showPatcher) base.push({ id: 'patcher', label: 'Patcher', preview: true });
     return base;
   })();
-
-  function tabKey(e: KeyboardEvent) {
-    const i = tabs.findIndex((t) => t.id === activeTab);
-    const next =
-      e.key === 'ArrowRight'
-        ? (i + 1) % tabs.length
-        : e.key === 'ArrowLeft'
-          ? (i + tabs.length - 1) % tabs.length
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? tabs.length - 1
-              : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    activeTab = tabs[next].id;
-    tick().then(() => {
-      const el = document.getElementById(`gv-tab-${activeTab}`);
-      el?.focus();
-      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    });
-  }
 
   function updateCoverflow3D() {
     if (!cfTrack) return;
@@ -534,9 +512,9 @@
       {/if}
 
       <div class="gv-topbar">
-        <button type="button" class="quiet gv-back" on:click={onBack}>
-          ← Back to Files
-        </button>
+        <Button variant="ghost" size="xs" className="gv-back" on:click={onBack}>
+          <Icon name="arrow-left" size={14} /> Back to Files
+        </Button>
         <span class="gv-pos">{visualIndex + 1} of {games.length}</span>
       </div>
 
@@ -554,7 +532,7 @@
           on:click={() => stepCover(-1)}
           on:keydown={coverflowKey}
         >
-          ‹
+          <Icon name="caret-left" size={18} />
         </button>
 
         <div
@@ -623,7 +601,7 @@
           on:click={() => stepCover(1)}
           on:keydown={coverflowKey}
         >
-          ›
+          <Icon name="caret-right" size={18} />
         </button>
 
         <p class="sr" role="status" aria-live="polite">{cfStatus}</p>
@@ -633,18 +611,18 @@
       <header class="gv-header">
         <div class="gv-title-block">
           <div class="gv-eyebrow-row">
-            <span class="gv-plat-chip">{activeGame.platformName}</span>
+            <Badge tone="accent" className="gv-plat-chip">{activeGame.platformName}</Badge>
             {#if details?.meta.release_year}
               <span class="gv-year">{details.meta.release_year}</span>
             {/if}
             {#if details?.meta.genre}
-              <span class="chip">{details.meta.genre}</span>
+              <Badge>{details.meta.genre}</Badge>
             {/if}
             {#each activeGame.regions as r}
-              <span class="chip">{r}</span>
+              <Badge>{r}</Badge>
             {/each}
             {#if activeGame.variants.length > 1}
-              <span class="chip capable">{activeGame.variants.length} variations</span>
+              <Badge tone="accent">{activeGame.variants.length} variations</Badge>
             {/if}
           </div>
           <h1 class="gv-title">{activeGame.title}</h1>
@@ -655,26 +633,14 @@
       </header>
 
       <!-- Accessible horizontal underline tabs -->
-      <div class="gv-tabs" role="tablist" aria-label="Game sections" tabindex="-1" on:keydown={tabKey}>
-        {#each tabs as t (t.id)}
-          <button
-            id={`gv-tab-${t.id}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === t.id}
-            tabindex={activeTab === t.id ? 0 : -1}
-            on:click={() => (activeTab = t.id)}
-          >
-            <span>{t.label}</span>
-            {#if t.count !== undefined}
-              <span class="gv-tab-count">{t.count}</span>
-            {/if}
-            {#if t.preview}
-              <span class="gv-preview-pill">Preview</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
+      <Tabs
+        className="gv-tabs"
+        idPrefix="gv"
+        ariaLabel="Game sections"
+        items={tabs.map((t) => ({ id: t.id, label: t.label, count: t.count, badge: t.preview ? 'Preview' : undefined }))}
+        value={activeTab}
+        onChange={(next) => (activeTab = next as TabId)}
+      />
     </div>
 
     <!-- Active Tab Panel -->
@@ -691,38 +657,38 @@
             <section class="gv-card">
               <div class="gv-card-head">
                 <h2>Overview</h2>
-                <button
-                  type="button"
-                  class="quiet"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   on:click={() => onOpenArtwork(activeVariant.platformId, activeVariant.platformName, activeVariant.name)}
                 >
                   {details?.has_override ? 'Change custom artwork…' : 'Change artwork…'}
-                </button>
+                </Button>
               </div>
               <p class="gv-desc">{overviewDescription}</p>
               {#if notes.length}
                 <div class="gv-note-snippet">
                   <div class="gv-note-snippet-head">
                     <strong>Latest local note</strong>
-                    <button type="button" class="quiet" on:click={() => (activeTab = 'notes')}>
+                    <Button variant="ghost" size="xs" on:click={() => (activeTab = 'notes')}>
                       View all ({notes.length})
-                    </button>
+                    </Button>
                   </div>
                   <p>{notes[0].text}</p>
                 </div>
               {:else}
                 <div class="gv-note-prompt">
                   <span>Keep track of progress, patch info, or reminders for this game.</span>
-                  <button
-                    type="button"
-                    class="quiet"
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     on:click={() => {
                       activeTab = 'notes';
                       noteComposerOpen = true;
                     }}
                   >
                     Add a note
-                  </button>
+                  </Button>
                 </div>
               {/if}
             </section>
@@ -731,9 +697,9 @@
               <div class="gv-card-head">
                 <h2>Screenshots &amp; Artwork</h2>
                 {#if mediaTotal > 0}
-                  <button type="button" class="quiet" on:click={() => (activeTab = 'media')}>
+                  <Button variant="ghost" size="xs" on:click={() => (activeTab = 'media')}>
                     Open Media ({mediaTotal})
-                  </button>
+                  </Button>
                 {/if}
               </div>
               {#if detailsLoading}
@@ -805,9 +771,9 @@
               </p>
             </div>
             {#if canAddVariation}
-              <button type="button" class="quiet" on:click={() => onAddVariation(activeVariant)}>
+              <Button variant="secondary" size="sm" on:click={() => onAddVariation(activeVariant)}>
                 Add variation…
-              </button>
+              </Button>
             {/if}
           </div>
 
@@ -862,21 +828,21 @@
                   <div class="gv-var-name-row">
                     <strong>{v.name}</strong>
                     {#if isCurrent}
-                      <span class="chip capable">Active</span>
+                      <Badge tone="accent">Active</Badge>
                     {/if}
                     {#if v.verified}
-                      <span class="chip capable" title="Verified good dump">Verified [!]</span>
+                      <Badge tone="accent" title="Verified good dump">Verified [!]</Badge>
                     {/if}
                   </div>
                   <div class="gv-var-tags">
-                    {#each v.regions as r}<span class="chip">{r}</span>{/each}
-                    {#if v.version}<span class="chip">{v.version}</span>{/if}
-                    {#each v.patchTags as p}<span class="chip gv-chip-patch">{p}</span>{/each}
-                    {#each v.languages as l}<span class="chip">{l}</span>{/each}
-                    {#if v.disc}<span class="chip">{v.disc}</span>{/if}
-                    {#each v.otherTags as o}<span class="chip">{o}</span>{/each}
+                    {#each v.regions as r}<Badge>{r}</Badge>{/each}
+                    {#if v.version}<Badge>{v.version}</Badge>{/if}
+                    {#each v.patchTags as p}<Badge tone="warn">{p}</Badge>{/each}
+                    {#each v.languages as l}<Badge>{l}</Badge>{/each}
+                    {#if v.disc}<Badge>{v.disc}</Badge>{/if}
+                    {#each v.otherTags as o}<Badge>{o}</Badge>{/each}
                     {#if !v.regions.length && !v.version && !v.patchTags.length && !v.languages.length && !v.disc && !v.otherTags.length}
-                      <span class="chip">Standard ROM</span>
+                      <Badge>Standard ROM</Badge>
                     {/if}
                   </div>
                   <small class="gv-var-path"><code>/{v.relPath}</code></small>
@@ -887,19 +853,19 @@
                 </div>
                 <div class="gv-var-actions">
                   {#if !isCurrent && activeGame.variants.length > 1}
-                    <button type="button" class="quiet" on:click={() => (selectedVariantRel = v.relPath)}>
+                    <Button variant="ghost" size="xs" on:click={() => (selectedVariantRel = v.relPath)}>
                       Inspect
-                    </button>
+                    </Button>
                   {/if}
                   {#if canRemove}
-                    <button
-                      type="button"
-                      class="danger-quiet"
-                      aria-label={`Remove ${v.name}`}
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      ariaLabel={`Remove ${v.name}`}
                       on:click={() => onRemoveFiles([v.relPath])}
                     >
                       Remove…
-                    </button>
+                    </Button>
                   {/if}
                 </div>
               </li>
@@ -945,13 +911,13 @@
                   <h2>Game artwork</h2>
                   <p class="gv-muted">Boxart, title screen, and reference screenshots cached on this computer.</p>
                 </div>
-                <button
-                  type="button"
-                  class="quiet"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   on:click={() => onOpenArtwork(activeVariant.platformId, activeVariant.platformName, activeVariant.name)}
                 >
                   Change artwork…
-                </button>
+                </Button>
               </div>
               {#if detailsLoading}
                 <p class="gv-muted">Loading artwork…</p>
@@ -1030,9 +996,9 @@
               <p class="gv-muted">Saved locally on this computer — never written to your SD card.</p>
             </div>
             {#if notes.length && !noteComposerOpen}
-              <button type="button" class="primary" on:click={() => (noteComposerOpen = true)}>
+              <Button variant="primary" size="sm" on:click={() => (noteComposerOpen = true)}>
                 Add a note
-              </button>
+              </Button>
             {/if}
           </div>
 
@@ -1046,27 +1012,31 @@
                 bind:value={noteDraft}
               ></textarea>
               <div class="gv-note-form-actions">
-                <button type="button" class="quiet" on:click={() => { noteComposerOpen = false; noteDraft = ''; }}>
+                <Button variant="ghost" size="sm" on:click={() => { noteComposerOpen = false; noteDraft = ''; }}>
                   Cancel
-                </button>
-                <button type="submit" class="primary" disabled={!noteDraft.trim()}>
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={!noteDraft.trim()}>
                   Save note
-                </button>
+                </Button>
               </div>
             </form>
           {/if}
 
           {#if !notes.length && !noteComposerOpen}
-            <div class="gv-empty">
-              <div class="gv-empty-ic" aria-hidden="true">
-                <Icon name="folder" size={22} />
-              </div>
-              <strong>No notes yet</strong>
-              <p>Keep local notes for this game across all its variations without modifying your SD card.</p>
-              <button type="button" class="primary" on:click={() => (noteComposerOpen = true)}>
-                Add a note
-              </button>
-            </div>
+            <EmptyState
+              compact={true}
+              dashed={false}
+              icon="folder"
+              title="No notes yet"
+              description="Keep local notes for this game across all its variations without modifying your SD card."
+              className="gv-empty"
+            >
+              <svelte:fragment slot="actions">
+                <Button variant="primary" size="sm" on:click={() => (noteComposerOpen = true)}>
+                  Add a note
+                </Button>
+              </svelte:fragment>
+            </EmptyState>
           {:else if notes.length}
             <ul class="gv-notes-list">
               {#each notes as n (n.id)}
@@ -1075,10 +1045,10 @@
                     <div class="gv-note-edit">
                       <textarea rows="3" bind:value={editDraft}></textarea>
                       <div class="gv-note-form-actions">
-                        <button type="button" class="quiet" on:click={() => (editingNoteId = null)}>Cancel</button>
-                        <button type="button" class="primary" disabled={!editDraft.trim()} on:click={() => saveEditNote(n.id)}>
+                        <Button variant="ghost" size="sm" on:click={() => (editingNoteId = null)}>Cancel</Button>
+                        <Button variant="primary" size="sm" disabled={!editDraft.trim()} on:click={() => saveEditNote(n.id)}>
                           Save
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   {:else}
@@ -1086,8 +1056,8 @@
                     <div class="gv-note-foot">
                       <small>{whenDate(n.updatedAt)}</small>
                       <div class="gv-note-actions">
-                        <button type="button" class="quiet" on:click={() => startEditNote(n.id, n.text)}>Edit</button>
-                        <button type="button" class="danger-quiet" on:click={() => deleteGameNote(notesKey, n.id)}>Delete</button>
+                        <Button variant="ghost" size="xs" on:click={() => startEditNote(n.id, n.text)}>Edit</Button>
+                        <Button variant="danger" size="xs" on:click={() => deleteGameNote(notesKey, n.id)}>Delete</Button>
                       </div>
                     </div>
                   {/if}
@@ -1140,9 +1110,9 @@
               <ul class="gv-saves-list">
                 {#each visibleSaves as s (s.name + s.label)}
                   <li>
-                    <span class="chip" class:capable={s.kind === 'save'}>
+                    <Badge tone={s.kind === 'save' ? 'accent' : 'neutral'}>
                       {s.kind === 'state' ? 'State' : 'Save'}
-                    </span>
+                    </Badge>
                     <div class="gv-save-main">
                       <strong>{s.name}</strong>
                       <small>{s.label}</small>
@@ -1156,27 +1126,30 @@
               <p class="gv-muted">No items match this filter.</p>
             {/if}
           {:else}
-            <div class="gv-empty">
-              <div class="gv-empty-ic" aria-hidden="true">
-                <Icon name="memory" size={22} />
-              </div>
-              <strong>No save data for this game yet</strong>
-              <p>Battery saves and save states created for {activeGame.title} will show up here automatically.</p>
-            </div>
+            <EmptyState
+              compact={true}
+              dashed={false}
+              icon="memory"
+              title="No save data for this game yet"
+              description={`Battery saves and save states created for ${activeGame.title} will show up here automatically.`}
+              className="gv-empty"
+            />
           {/if}
         </section>
 
       {:else if activeTab === 'patcher' && showPatcher}
         <section class="gv-card gv-patcher-preview">
-          <div class="gv-empty">
-            <span class="gv-preview-badge">Preview</span>
-            <h2>ROM Patcher for {activeGame.platformName}</h2>
-            <p>
-              Patcher preview for {activeGame.platformName} ROMs. A future update will let you apply
-              IPS, BPS, UPS, and xdelta patches non-destructively to create patched variations alongside
-              your original ROMs.
-            </p>
-          </div>
+          <EmptyState
+            compact={true}
+            dashed={false}
+            title={`ROM Patcher for ${activeGame.platformName}`}
+            description={`Patcher preview for ${activeGame.platformName} ROMs. A future update will let you apply IPS, BPS, UPS, and xdelta patches non-destructively to create patched variations alongside your original ROMs.`}
+            className="gv-empty"
+          >
+            <svelte:fragment slot="media">
+              <Badge tone="info" className="gv-preview-badge">Preview</Badge>
+            </svelte:fragment>
+          </EmptyState>
         </section>
       {/if}
     </div>
@@ -1238,15 +1211,9 @@
     );
   }
 
-  .gv-topbar,
-  .gv-cf-wrap,
-  .gv-header,
-  .gv-tabs {
+  .gv-topbar {
     position: relative;
     z-index: 1;
-  }
-
-  .gv-topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1254,7 +1221,14 @@
     margin-bottom: 4px;
   }
 
-  .gv-back {
+  .gv-cf-wrap,
+  .gv-header,
+  :global(.gv-tabs) {
+    position: relative;
+    z-index: 1;
+  }
+
+  :global(.gv-back) {
     padding: 5px 10px;
     font-size: 12.5px;
   }
@@ -1489,16 +1463,12 @@
     margin-bottom: 6px;
   }
 
-  .gv-plat-chip {
+  :global(.gv-plat-chip) {
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--accent-soft-text);
-    background: var(--accent-soft-bg);
     border: 1px solid var(--accent-soft-border);
-    border-radius: 999px;
-    padding: 2px 9px;
   }
 
   .gv-year {
@@ -1520,87 +1490,19 @@
     color: var(--text-muted);
   }
 
-  .gv :global(.danger-quiet) {
-    background: transparent;
-    border: 1px solid var(--danger-border);
-    color: var(--danger-text);
-  }
-
-  .gv :global(.danger-quiet:hover) {
-    background: var(--danger-bg);
-  }
-
   /* Accessible underline tabs */
-  .gv-tabs {
-    display: flex;
-    gap: 4px;
+  :global(.gv-tabs) {
+    flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     border-top: 1px solid var(--border-subtle);
+    border-bottom: 0;
     margin: 0 -20px;
     padding: 0 20px;
   }
 
-  .gv-tabs::-webkit-scrollbar {
+  :global(.gv-tabs)::-webkit-scrollbar {
     display: none;
-  }
-
-  .gv-tabs [role="tab"] {
-    position: relative;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 12px 14px;
-    font-size: 13.5px;
-    font-weight: 600;
-    background: transparent;
-    color: var(--text-secondary);
-    border: 0;
-    border-radius: 8px 8px 0 0;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .gv-tabs [role="tab"]:hover {
-    color: var(--text-strong);
-    background: color-mix(in srgb, var(--bg-surface) 55%, transparent);
-  }
-
-  .gv-tabs [role="tab"][aria-selected="true"] {
-    color: var(--accent);
-  }
-
-  .gv-tabs [role="tab"][aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    inset: auto 8px 0;
-    border-block-end: 2.5px solid var(--accent-solid);
-  }
-
-  .gv-tabs [role="tab"]:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  .gv-tab-count {
-    font-size: 11px;
-    font-weight: 700;
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--bg-input);
-    color: var(--text-secondary);
-  }
-
-  .gv-preview-pill {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--info-bg);
-    color: var(--accent-soft-text);
   }
 
   /* Panels */
@@ -1851,12 +1753,6 @@
     gap: 6px;
   }
 
-  .gv-chip-patch {
-    background: var(--warn-bg);
-    color: var(--warn-text);
-    border: 1px solid var(--warn-border);
-  }
-
   .gv-var-path {
     font-size: 11.5px;
     color: var(--text-muted);
@@ -2008,50 +1904,15 @@
   }
 
   /* Empty & Patcher preview */
-  .gv-empty {
-    text-align: center;
-    padding: 36px 18px;
+  :global(.gv-empty) {
     max-width: 440px;
     margin: 0 auto;
-    display: grid;
-    justify-items: center;
-    gap: 10px;
+    padding: 36px 18px;
   }
 
-  .gv-empty h2,
-  .gv-empty strong {
-    margin: 0;
-    font-size: 16px;
-    color: var(--text-strong);
-  }
-
-  .gv-empty p {
-    margin: 0;
-    font-size: 13.5px;
-    line-height: 1.55;
-    color: var(--text-muted);
-  }
-
-  .gv-empty-ic {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
-    color: var(--accent);
-  }
-
-  .gv-preview-badge {
-    font-size: 11px;
-    font-weight: 700;
+  :global(.gv-preview-badge) {
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--info-bg);
-    color: var(--accent-soft-text);
     border: 1px solid var(--accent-soft-border);
   }
 

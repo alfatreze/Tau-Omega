@@ -1,5 +1,6 @@
 <script lang="ts">
   // Dedicated "Using Tau Omega" help guide (moved out of the floating ? modal into the Help section).
+  import { Button } from '@ui';
   export let feedbackOn = false;
   export let openFeedback: () => void = () => {};
 </script>
@@ -12,7 +13,7 @@
       <p class="lede">How Tau Omega reads your cards safely, manages cores and games, and syncs music.</p>
     </div>
     {#if feedbackOn}
-      <button class="quiet" type="button" on:click={openFeedback}>Send feedback…</button>
+      <Button variant="ghost" on:click={openFeedback}>Send feedback…</Button>
     {/if}
   </header>
 

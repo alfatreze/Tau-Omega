@@ -2,6 +2,7 @@
   // Send feedback: a message that the project's feedback service files as a public GitHub issue (see docs/FEEDBACK_SERVICE.md).
   // This page is the whole sender side: pick what it is and where, write it, attach a few pictures or files, and send it. Until the service is connected the page works for writing and reviewing but Send is off.
   import { onDestroy, onMount } from 'svelte';
+  import { Button } from '@ui';
   import { feedbackDraft as draft, feedbackFiles as files } from './feedbackStore';
   import { ACCEPT, AREAS, KINDS, LIMITS, TYPE_NAMES, checkFile, emptyDraft, isImage, megabytes, osName, problems } from './feedback';
   import { errorMessage } from './backend';
@@ -58,7 +59,7 @@
     <div class="fb-card fb-done" role="status">
       <h2>Thank you</h2>
       <p>Your feedback is now issue <strong>#{sent.number}</strong>. <a class="fb-link" href={sent.url} on:click={openIssue}>Open it on GitHub</a></p>
-      <button class="primary" on:click={again}>Send more feedback</button>
+      <Button variant="primary" on:click={again}>Send more feedback</Button>
     </div>
   {:else}
     {#if info && !info.enabled}<p class="fb-callout" role="note"><strong>Sending is not connected yet.</strong> You can write and check your feedback here, but nothing is sent.</p>{/if}
@@ -90,7 +91,7 @@
       <div class="fb-row">
         <span class="fb-label" id="fb-files-label">Pictures or files <span class="fb-opt">(optional)</span></span>
         <div class="fb-attach">
-          <button type="button" class="fb-add" aria-describedby="fb-files-limits" disabled={$files.length >= LIMITS.files} on:click={() => picker.click()}>Add pictures or files…</button>
+          <Button aria-describedby="fb-files-limits" disabled={$files.length >= LIMITS.files} on:click={() => picker.click()}>Add pictures or files…</Button>
           <input bind:this={picker} class="fb-picker" type="file" multiple accept={ACCEPT} tabindex="-1" aria-labelledby="fb-files-label" on:change={(e) => { add(e.currentTarget.files); e.currentTarget.value = ''; }} />
           <small id="fb-files-limits">Up to {LIMITS.files} files, {megabytes(LIMITS.fileBytes)} each, {megabytes(LIMITS.totalBytes)} in all: {TYPE_NAMES}. You can also paste a picture into the description.</small>
         </div>
@@ -101,7 +102,7 @@
               <li>
                 {#if isImage(f.name)}<img src={urlOf(f)} alt="" />{:else}<span class="fb-doc" aria-hidden="true">{f.name.split('.').pop()?.toUpperCase()}</span>{/if}
                 <span class="fb-fname">{f.name}<small>{megabytes(f.size)}</small></span>
-                <button type="button" class="quiet" aria-label={`Remove ${f.name}`} on:click={() => remove(f)}>Remove</button>
+                <Button variant="ghost" size="xs" ariaLabel={`Remove ${f.name}`} on:click={() => remove(f)}>Remove</Button>
               </li>
             {/each}
           </ul>
@@ -117,7 +118,7 @@
       <p class="fb-callout" role="note"><strong>This will be public.</strong> Your message and anything you attach can be seen by everyone on GitHub. Leave out anything private, such as personal details or the names of files on your card.</p>
 
       <div class="fb-send">
-        <button class="primary" type="submit" disabled={!canSend}>{sending ? 'Sending…' : 'Send feedback'}</button>
+        <Button variant="primary" type="submit" disabled={!canSend}>{sending ? 'Sending…' : 'Send feedback'}</Button>
         {#if info && !info.enabled}<small>Sending is not connected yet.</small>
         {:else if todo.length && ($draft.title || $draft.text)}<small class="fb-todo">{todo[0]}</small>{/if}
       </div>
@@ -128,7 +129,7 @@
 <style>
   .fb{max-width:820px}
   .fb-card{background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:26px 28px;display:grid;gap:22px}
-  .fb-done{gap:12px}.fb-done h2{margin:0}.fb-done p{margin:0;color:var(--text-secondary);line-height:1.6}.fb-done .primary{justify-self:start;margin-top:6px}
+  .fb-done{gap:12px}.fb-done h2{margin:0}.fb-done p{margin:0;color:var(--text-secondary);line-height:1.6}.fb-done :global(.primary){justify-self:start;margin-top:6px}
   .fb-callout{margin:0 0 16px;padding:12px 14px;border:1px solid var(--border-strong);border-left:3px solid var(--accent);border-radius:10px;background:var(--bg-card);color:var(--text-secondary);font-size:13px;line-height:1.55}
   .fb-card .fb-callout{margin:0}
   fieldset{border:0;margin:0;padding:0;min-width:0}
@@ -141,10 +142,9 @@
   .fb-kind-name{font-size:14px;font-weight:650;color:var(--text)}.fb-kind-hint{font-size:12px;color:var(--text-muted);line-height:1.4}
   .fb-row{display:grid}.fb-row input[type=text],.fb-row select,.fb-row textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:11px 12px}
   .fb-row select{max-width:280px}.fb-row textarea{resize:vertical;min-height:140px;line-height:1.55}
-  .fb-row::is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  .fb-row :is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
   .fb-count{justify-self:end;margin-top:5px;font-size:11px;color:var(--text-muted)}
   .fb-attach{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}.fb-attach small{font-size:12px;color:var(--text-muted);line-height:1.5;flex:1 1 260px}
-  .fb-add{padding:10px 14px;background:var(--bg-hover);color:var(--text);border:1px solid var(--border-strong);font-weight:600}.fb-add:hover:not(:disabled){border-color:var(--accent)}.fb-add:disabled{opacity:.5;cursor:not-allowed}
   .fb-picker{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
   .fb-errors{margin:10px 0 0;padding:0;list-style:none;color:var(--danger-text);font-size:12.5px;display:grid;gap:4px}
   .fb-files{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '@ui';
   import { cardMarkerStatus, setCardMarker } from './tau-api';
   import { errorMessage } from './backend';
   import type { MarkerStatus } from './types';
@@ -19,7 +20,7 @@
 {#if status && status.is_card && status.setting === 'ask'}
   <div class="marker-bar" role="region" aria-label="Spotlight on this card">
     <span>macOS Spotlight scans Pocket cards in the background, which slows writes and can make Eject or Empty Trash report “in use”. Tau Omega can add an empty file named <code>.metadata_never_index</code> at the card’s root to stop that. It changes nothing else, the Pocket ignores it, and you can turn it off any time in Settings. Add it now, and to cards you write to later?</span>
-    <span class="marker-actions"><button class="primary" disabled={busy} on:click={() => answer('on')}>Yes, keep Spotlight off cards</button><button class="quiet" disabled={busy} on:click={() => answer('off')}>No thanks</button></span>
+    <span class="marker-actions"><Button variant="primary" size="sm" disabled={busy} on:click={() => answer('on')}>Yes, keep Spotlight off cards</Button><Button variant="ghost" size="sm" disabled={busy} on:click={() => answer('off')}>No thanks</Button></span>
     {#if notice}<span class="marker-error" role="alert">{notice}</span>{/if}
   </div>
 {/if}

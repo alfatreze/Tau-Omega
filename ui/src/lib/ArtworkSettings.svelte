@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings -> Artwork & Image Packs: grouped creator collections with variant pills and a full-UI Pack Browser.
   import { onMount } from 'svelte';
+  import { Button } from '@ui';
   import { errorMessage } from './backend';
   import ArtworkPackBrowser from './ArtworkPackBrowser.svelte';
   import { invalidateAllArtworkCache } from './artworkCache';
@@ -113,9 +114,9 @@
         <b>Change image</b> on any core to pick artwork per platform.
       </p>
     </div>
-    <button class="quiet" type="button" disabled={loading} on:click={() => load(true)}>
+    <Button variant="ghost" size="sm" disabled={loading} on:click={() => load(true)}>
       {loading ? 'Refreshing…' : 'Refresh list'}
-    </button>
+    </Button>
   </div>
 
   {#if !canApplyToCard}
@@ -143,7 +144,7 @@
     <div class="as-empty err">
       <strong>Could not load community image packs</strong>
       <p>{error}</p>
-      <button class="picker" type="button" on:click={() => load(true)}>Try again</button>
+      <Button variant="secondary" size="sm" on:click={() => load(true)}>Try again</Button>
     </div>
   {:else if !visibleCollections.length}
     <div class="as-empty">

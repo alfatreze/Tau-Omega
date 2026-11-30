@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge, Button } from '@ui';
   import UpdatePlanView from './UpdatePlanView.svelte';
   import { open as pickMany } from '@tauri-apps/plugin-dialog';
   import type { Core, PackageManifest, PackagePlan, PackageReport, RemovePlan, RemoveReport } from './types';
@@ -31,12 +32,12 @@
     <div style="width:100%">
       <h2>Choose a package and a card</h2>
       <label for="package-zip">Release package (.zip)</label>
-      <div class="picker-row"><input id="package-zip" bind:value={zipPath} placeholder="/Users/me/Downloads/alfatreze.TAU_0.4.0.zip"/><button class="picker" on:click={chooseZip}>Choose</button></div>
+      <div class="picker-row"><input id="package-zip" bind:value={zipPath} placeholder="/Users/me/Downloads/alfatreze.TAU_0.4.0.zip"/><Button on:click={chooseZip}>Choose</Button></div>
       <label for="package-card">Staging card folder</label>
-      <div class="picker-row"><input id="package-card" bind:value={cardPath} placeholder="/Volumes/My Pocket"/><button class="picker" on:click={chooseCard}>Choose</button></div>
-      <button class="primary" disabled={!zipPath.trim()} on:click={inspect}>Inspect package</button>
-      <button class="quiet" on:click={addMore}>Add more packages…</button>
-      {#if more.length}<ul class="more-zips" aria-label="More packages to install together">{#each more as z}<li>{name(z)} <button class="quiet" aria-label={`Remove ${name(z)}`} on:click={() => (more = more.filter((x) => x !== z))}>Remove</button></li>{/each}</ul>{/if}
+      <div class="picker-row"><input id="package-card" bind:value={cardPath} placeholder="/Volumes/My Pocket"/><Button on:click={chooseCard}>Choose</Button></div>
+      <Button variant="primary" disabled={!zipPath.trim()} on:click={inspect}>Inspect package</Button>
+      <Button variant="ghost" on:click={addMore}>Add more packages…</Button>
+      {#if more.length}<ul class="more-zips" aria-label="More packages to install together">{#each more as z}<li>{name(z)} <Button variant="ghost" size="xs" ariaLabel={`Remove ${name(z)}`} on:click={() => (more = more.filter((x) => x !== z))}>Remove</Button></li>{/each}</ul>{/if}
       <p class="notice" role="status">{inspectNotice}</p>
     </div>
   </section>
@@ -46,7 +47,7 @@
       <div style="width:100%">
         <h2>{manifest.core_ids.join(', ') || 'No core found'}</h2>
         <p>{manifest.entries.length} files in this package.</p>
-        <button class="quiet" disabled={!cardPath.trim()} on:click={review}>Plain file plan (no backup or cleanup)</button>
+        <Button variant="ghost" disabled={!cardPath.trim()} on:click={review}>Plain file plan (no backup or cleanup)</Button>
         <p class="notice" role="status">{planNotice}</p>
       </div>
     </section>
@@ -64,7 +65,7 @@
       <div style="width:100%">
         <h2>{size(plan.bytes_to_write)} to write</h2>
         <p class="safety">Only files this package declares are touched. Every entry is re-hashed against the zip immediately before writing and the written file is read back and verified after.</p>
-        <button class="danger" on:click={confirm}>Confirm and install</button>
+        <Button variant="danger" on:click={confirm}>Confirm and install</Button>
         <p class="notice" role="status">{confirmNotice}</p>
       </div>
     </section>
@@ -78,7 +79,7 @@
   {/if}
 
   {#if report}
-    <section class="settings-card"><div><h2>Installed</h2><p>{report.written} files written · {report.unchanged} already up to date · {size(report.bytes_written)} written</p></div><span class="chip capable">Verified</span></section>
+    <section class="settings-card"><div><h2>Installed</h2><p>{report.written} files written · {report.unchanged} already up to date · {size(report.bytes_written)} written</p></div><Badge tone="accent">Verified</Badge></section>
   {/if}
 
   <header><div><p class="eyebrow">REMOVE</p><h2>Remove an installed core</h2><p class="lede">Checks every other installed core on this card first. Files shared with another core (the platform's <code>Assets/&lt;platform&gt;/common</code> media root and its <code>Platforms</code> entry) are only removed when no sibling core still needs them.</p></div></header>
@@ -87,7 +88,7 @@
     <div style="width:100%">
       <h2>Choose a card</h2>
       <p>Uses the staging card folder above.</p>
-      <button class="primary" disabled={!cardPath.trim()} on:click={loadCoresToRemove}>List installed cores</button>
+      <Button variant="primary" disabled={!cardPath.trim()} on:click={loadCoresToRemove}>List installed cores</Button>
       <p class="notice" role="status">{removeCoresNotice}</p>
     </div>
   </section>
@@ -102,7 +103,7 @@
           {#each removeCores as core}<option value={core.id}>{core.id} ({core.platform}, v{core.version})</option>{/each}
         </select>
         <label class="keep-media"><input type="checkbox" bind:checked={removeKeepMedia} /> Keep my library, music and theme file (only the core's own files are removed)</label>
-        <button class="primary" disabled={!removeCoreId} on:click={reviewRemove}>Plan removal</button>
+        <Button variant="primary" disabled={!removeCoreId} on:click={reviewRemove}>Plan removal</Button>
         <p class="notice" role="status">{removePlanNotice}</p>
       </div>
     </section>
@@ -123,14 +124,14 @@
         <ul class="difference-list remove-list">
           {#each removePlan.paths as removePath}<li><span>{removePath}</span></li>{/each}
         </ul>
-        <button class="danger" on:click={confirmRemove}>Confirm and remove</button>
+        <Button variant="danger" on:click={confirmRemove}>Confirm and remove</Button>
         <p class="notice" role="status">{removeConfirmNotice}</p>
       </div>
     </section>
   {/if}
 
   {#if removeReport}
-    <section class="settings-card"><div><h2>Removed</h2><p>{removeReport.removed_files} files deleted · {size(removeReport.bytes_removed)} freed</p></div><span class="chip capable">Verified</span></section>
+    <section class="settings-card"><div><h2>Removed</h2><p>{removeReport.removed_files} files deleted · {size(removeReport.bytes_removed)} freed</p></div><Badge tone="accent">Verified</Badge></section>
   {/if}
 </section>
 <style>

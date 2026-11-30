@@ -4,7 +4,7 @@
   // series goes through the same reviewed removal, one core at a time, each backed up.
   import { onMount } from 'svelte';
   import { open as pick } from '@tauri-apps/plugin-dialog';
-  import { modal } from './a11y';
+  import { Badge, Button, EmptyState, Modal } from '@ui';
   import { errorMessage } from './backend';
   import { buildsConfig, buildsList, buildZip, executeRemoveCore, planRemoveCore, setBuildsConfig, trySchemeOn } from './tau-api';
   import { plural, size } from './coresFormat';
@@ -96,8 +96,8 @@
 
   <div class="b-folder">
     <label class="b-in"><span>Build folder</span><input bind:value={dirInput} placeholder="/path/to/your/builds" on:keydown={(e) => e.key === 'Enter' && useFolder()} /></label>
-    <button class="quiet" on:click={chooseFolder}>Choose…</button><button class="primary" disabled={!dirInput.trim() || busy} on:click={useFolder}>Use this folder</button>
-    {#if list}<button class="quiet" disabled={busy} on:click={rescan}>Rescan</button>{/if}
+    <Button variant="ghost" on:click={chooseFolder}>Choose…</Button><Button variant="primary" disabled={!dirInput.trim() || busy} on:click={useFolder}>Use this folder</Button>
+    {#if list}<Button variant="ghost" disabled={busy} on:click={rescan}>Rescan</Button>{/if}
   </div>
   <p class="b-card" role="status">{card ? `Open card: ${cardLabel(card)} · ${isTest ? 'Test card' : 'Real card'}${isTest || !$confirmRealCard ? '' : ': installing will ask you to type its name'}` : 'Open a card to compare and install.'}</p>
   {#if error}<p class="b-err" role="alert">{error}</p>{/if}
@@ -113,18 +113,18 @@
         <label>Reads<select bind:value={s.field} on:change={() => retry(i)}>{#each FIELDS as [v, l]}<option value={v}>{l}</option>{/each}</select></label>
         <label>Template<input bind:value={s.template} on:input={() => retry(i)} aria-label={`Template for ${s.name}`} /></label>
         <label>Try a {fieldLabel(s.field).toLowerCase()}<input bind:value={tryText[i]} on:input={() => retry(i)} placeholder="TAU DEV 12" /></label>
-        <button class="quiet" on:click={() => dropScheme(i)} aria-label={`Remove scheme ${s.name}`}>Remove</button>
+        <Button variant="ghost" on:click={() => dropScheme(i)} ariaLabel={`Remove scheme ${s.name}`}>Remove</Button>
         {#if tries[i]}<p class="b-try" class:bad={!!tries[i]?.error} role="status">{sample(tries[i])}</p>{/if}
       </div>
     {/each}
-    <div class="b-sbar"><button class="quiet" on:click={addScheme}>Add a scheme</button><button class="primary" on:click={saveSchemes}>Save schemes</button>{#if schemeNote}<span role="status" class="b-snote">{schemeNote}</span>{/if}</div>
+    <div class="b-sbar"><Button variant="ghost" on:click={addScheme}>Add a scheme</Button><Button variant="primary" on:click={saveSchemes}>Save schemes</Button>{#if schemeNote}<span role="status" class="b-snote">{schemeNote}</span>{/if}</div>
     <h3>Built in</h3>
     <ul class="b-builtin" aria-label="Built-in schemes">{#each cfg?.builtin ?? [] as s}<li><strong>{s.name}</strong><small>reads {fieldLabel(s.field).toLowerCase()} · <code>{s.template}</code></small></li>{/each}</ul>
   </details>
 
-  {#if pickedRows.length}<div class="b-pickbar" role="status"><span><strong>{plural(pickedRows.length, 'build')} selected.</strong> They are reviewed and installed together.</span><span class="b-pickbtns"><button class="quiet" on:click={() => (picked = {})}>Clear</button><button class="primary" disabled={!card} on:click={installPicked}>{pickedRows.length === 1 ? 'Install 1 build' : `Install ${pickedRows.length} builds`}</button></span></div>{/if}
-  {#if !cfg?.dir && !list}<div class="empty"><h2>Choose your build folder</h2><p>Point Omega at the folder your builds land in: zips and package folders are listed, never changed.</p></div>
-  {:else if list && !list.rows.length}<div class="empty"><h2>No builds in this folder</h2><p>Omega lists core zips and package folders one level down.</p></div>
+  {#if pickedRows.length}<div class="b-pickbar" role="status"><span><strong>{plural(pickedRows.length, 'build')} selected.</strong> They are reviewed and installed together.</span><span class="b-pickbtns"><Button variant="ghost" on:click={() => (picked = {})}>Clear</Button><Button variant="primary" disabled={!card} on:click={installPicked}>{pickedRows.length === 1 ? 'Install 1 build' : `Install ${pickedRows.length} builds`}</Button></span></div>{/if}
+  {#if !cfg?.dir && !list}<EmptyState title="Choose your build folder" description="Point Omega at the folder your builds land in: zips and package folders are listed, never changed." />
+  {:else if list && !list.rows.length}<EmptyState title="No builds in this folder" description="Omega lists core zips and package folders one level down." />
   {:else}
     {#each groups as g (g.key)}
       <section class="b-group" aria-labelledby={`bg-${g.key.replace(/\W+/g, '-')}`}>
@@ -136,14 +136,14 @@
               <div class="b-main"><strong>{r.entry.shortname || r.entry.file}</strong>
                 <small>{r.entry.error ? r.entry.error : `${r.entry.core_id} · version ${r.entry.version || 'not stated'}${r.entry.date_release ? ' · ' + r.entry.date_release : ''} · ${size(r.entry.bytes)} · ${r.entry.file}`}</small></div>
               <div class="b-chips">
-                {#if !r.entry.error}<span class="chip" class:capable={r.relation === 'same'} class:warn={r.relation === 'older' || r.relation === 'different'}>{REL[r.relation]}</span>{/if}
-                {#if r.entry.lint_errors}<span class="chip bad" title="Core check errors">{plural(r.entry.lint_errors, 'error')}</span>{/if}
-                {#if r.entry.lint_warnings}<span class="chip warn" title="Core check warnings">{plural(r.entry.lint_warnings, 'warning')}</span>{/if}
-                {#if r.entry.placement}<span class="chip" title={`Matched by: ${r.entry.placement.scheme}`}>{r.entry.placement.pre ? `${r.entry.placement.order.slice(0, 3).join('.')}-${r.entry.placement.pre}` : r.entry.placement.order[3] ? `#${r.entry.placement.order[3]}` : r.entry.placement.order.slice(0, 3).join('.')}</span>{/if}
+                {#if !r.entry.error}<Badge tone={r.relation === 'same' ? 'accent' : r.relation === 'older' || r.relation === 'different' ? 'warn' : 'neutral'}>{REL[r.relation]}</Badge>{/if}
+                {#if r.entry.lint_errors}<Badge tone="danger" title="Core check errors">{plural(r.entry.lint_errors, 'error')}</Badge>{/if}
+                {#if r.entry.lint_warnings}<Badge tone="warn" title="Core check warnings">{plural(r.entry.lint_warnings, 'warning')}</Badge>{/if}
+                {#if r.entry.placement}<Badge title={`Matched by: ${r.entry.placement.scheme}`}>{r.entry.placement.pre ? `${r.entry.placement.order.slice(0, 3).join('.')}-${r.entry.placement.pre}` : r.entry.placement.order[3] ? `#${r.entry.placement.order[3]}` : r.entry.placement.order.slice(0, 3).join('.')}</Badge>{/if}
               </div>
               <div class="b-act">
-                {#if !r.entry.error}<button class="primary" disabled={!card} aria-label={`Install ${r.entry.file} to the card`} on:click={() => install(r)}>{r.relation === 'same' ? 'Reinstall' : 'Install to the card'}</button>{/if}
-                {#if r.older.length}<button class="quiet" disabled={!card || removeBusy} aria-label={`Remove ${plural(r.older.length, 'older build')} of ${r.entry.shortname}`} on:click={() => review(r)}>Remove {r.older.length} older…</button>{/if}
+                {#if !r.entry.error}<Button variant="primary" disabled={!card} ariaLabel={`Install ${r.entry.file} to the card`} on:click={() => install(r)}>{r.relation === 'same' ? 'Reinstall' : 'Install to the card'}</Button>{/if}
+                {#if r.older.length}<Button variant="ghost" disabled={!card || removeBusy} ariaLabel={`Remove ${plural(r.older.length, 'older build')} of ${r.entry.shortname}`} on:click={() => review(r)}>Remove {r.older.length} older…</Button>{/if}
               </div>
             </li>
           {/each}
@@ -154,22 +154,35 @@
 </section>
 
 {#if installing}
-  <div class="b-backdrop" role="presentation" on:click={() => (installing = null)}></div>
-  <div class="b-sheet" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="bs-title" use:modal on:keydown={(e) => e.key === 'Escape' && (installing = null)}>
-    <header class="b-shead"><div><p class="eyebrow">{installing.zips.length > 1 ? 'INSTALL BUILDS' : 'INSTALL A BUILD'}</p><h2 id="bs-title">{installing.title}</h2></div><button class="quiet" data-autofocus on:click={() => { installing = null; void rescan(); }}>Close</button></header>
+  <Modal
+    eyebrow={installing.zips.length > 1 ? 'INSTALL BUILDS' : 'INSTALL A BUILD'}
+    title={installing.title}
+    titleId="bs-title"
+    size="lg"
+    closeLabel="Close"
+    autofocusClose={true}
+    on:close={() => { installing = null; void rescan(); }}
+  >
     <UpdatePlanView zips={installing.zips} cardPath={card} on:installed={() => { installedNow = true; void rescan(); }} />
     {#if installedNow && installing.row && installing.row.older.length}{#key installing.row.entry.path}<CarryMedia {card} newId={installing.row.entry.core_id} newName={installing.row.entry.shortname} older={installing.row.older} />{/key}{/if}
-  </div>
+  </Modal>
 {/if}
 {#if removing}
-  <div class="b-backdrop" role="presentation" on:click={() => !removeBusy && (removing = null)}></div>
-  <div class="b-sheet narrow" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="br-title" use:modal on:keydown={(e) => e.key === 'Escape' && !removeBusy && (removing = null)}>
-    <header class="b-shead"><div><p class="eyebrow">REMOVE OLDER BUILDS</p><h2 id="br-title">{plural(removing.plans.length, 'older build')} of {removing.row.entry.shortname}</h2></div><button class="quiet" data-autofocus disabled={removeBusy} on:click={() => (removing = null)}>Cancel</button></header>
+  <Modal
+    eyebrow="REMOVE OLDER BUILDS"
+    title={`${plural(removing.plans.length, 'older build')} of ${removing.row.entry.shortname}`}
+    titleId="br-title"
+    size="md"
+    busy={removeBusy}
+    closeLabel="Cancel"
+    autofocusClose={true}
+    on:close={() => (removing = null)}
+  >
     <p class="b-help">These cores on the card belong to the same series and are older than {removing.row.entry.shortname}. Each one’s own files are removed; its music, library and settings are kept. Every file is copied to a backup folder first.</p>
     <ul class="b-rm" aria-label="Builds to remove">{#each removing.plans as p}<li><strong>{p.core_id}</strong><small>{plural(p.files_to_remove, 'file')} · {size(p.bytes_to_remove)}</small></li>{/each}</ul>
     {#if removeError}<p class="b-err" role="alert">{removeError}</p>{/if}
-    <div class="b-actions"><button class="danger" disabled={removeBusy} on:click={removeOlder}>{removeBusy ? 'Removing…' : `Remove ${plural(removing.plans.length, 'build')}`}</button></div>
-  </div>
+    <div slot="footer" class="b-actions"><Button variant="danger-solid" disabled={removeBusy} on:click={removeOlder}>{removeBusy ? 'Removing…' : `Remove ${plural(removing.plans.length, 'build')}`}</Button></div>
+  </Modal>
 {/if}
 <style>
   .b-folder{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 8px}.b-in{display:grid;gap:5px;flex:1;min-width:260px;font-size:12px;color:var(--text-secondary)}
@@ -186,13 +199,9 @@
   .b-row{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto;gap:14px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}.b-row:last-child{border:0}
   .b-main{min-width:0;display:grid;gap:3px}.b-main strong{font-size:14px}.b-main small{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis}
   .b-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.b-act{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-  .chip.warn{background:var(--warn-bg);color:var(--warn-text)}.chip.bad{background:var(--danger-bg);color:var(--danger-text)}
   .b-row.has-pick{grid-template-columns:auto minmax(0,1.6fr) auto auto}.b-pick{width:16px;height:16px;accent-color:var(--accent)}
   .b-pickbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border:1px solid var(--border-strong);background:var(--info-bg);border-radius:10px;font-size:13px}.b-pickbtns{display:flex;gap:8px}
-  .b-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .b-sheet{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(820px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:22px 24px;box-sizing:border-box}.b-sheet.narrow{width:min(620px,calc(100vw - 32px))}
-  .b-shead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.b-shead h2{margin:0}
   .b-rm{list-style:none;margin:10px 0;padding:0;border:1px solid var(--border);border-radius:9px}.b-rm li{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--border);font-size:13px}.b-rm li:last-child{border:0}.b-rm small{color:var(--text-muted)}
-  .b-actions{display:flex;justify-content:flex-end}.b-actions .danger{background:var(--danger-text);color:var(--danger-bg);font-weight:700;border-radius:9px;padding:10px 14px}
+  .b-actions{display:flex;justify-content:flex-end}
   @media(max-width:900px){.b-scheme{grid-template-columns:1fr 1fr}.b-row{grid-template-columns:1fr}.b-chips,.b-act{justify-content:flex-start}}
 </style>

@@ -3,8 +3,7 @@
   // the way into adjusting the tracks already on the card. Saved straight to the preferences every sync reads. docs/SKIP_SILENCE.md.
   import { onMount } from 'svelte';
   import SkipSilenceSheet from './SkipSilenceSheet.svelte';
-  import { modal } from './a11y';
-  import ToggleSwitch from './ToggleSwitch.svelte';
+  import { Button, Modal, ToggleSwitch } from '@ui';
   import { errorMessage } from './backend';
   import { getPrefs, setPrefs } from './tau-api';
   import type { PrefsView, TrimSettings } from './types';
@@ -22,10 +21,16 @@
   const MIN_CHOICES = [1000, 2000, 3000, 5000, 10000];
   const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
 </script>
-<svelte:window on:keydown={(e) => e.key === 'Escape' && !adjusting && close()} />
-<div class="so-backdrop" role="presentation" on:click={close}></div>
-<div class="so" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="so-title" use:modal>
-  <header class="so-head"><div><p class="eyebrow">ADVANCED SYNC OPTION</p><h2 id="so-title">Skip silence</h2></div><button class="quiet" data-autofocus on:click={close}>Done</button></header>
+<Modal
+  eyebrow="ADVANCED SYNC OPTION"
+  title="Skip silence"
+  titleId="so-title"
+  size="lg"
+  busy={adjusting}
+  closeLabel="Done"
+  autofocusClose={true}
+  on:close={close}
+>
   {#if prefs}
     {@const t = prefs.trim}
           <div class="ss-row"><div><b>Skip silence</b><small>Measured when you sync and saved as a small <code>tau-skip.bin</code> file in each album folder; your music files are never changed. The player skips the silence when its own Skip silence switch is on (a player version that supports it, MP3 first).</small></div>
@@ -41,15 +46,12 @@
           <select aria-label="Smallest silence" value={t.min_ms} on:change={(e) => changeTrim({ min_ms: Number(e.currentTarget.value) })}>{#each MIN_CHOICES as k}<option value={k}>{secs(k)}{k === 2000 ? ' (default)' : ''}</option>{/each}</select></div>
       {/if}
     <div class="ss-row"><div><b>Adjust tracks already on the card</b><small>See what is skipped on each track, change it by hand, or mark a track as never skipped. Works on what the card holds now, without syncing.{mediaRoot ? '' : ' Open a card with a music player core first.'}</small></div>
-      <div><button class="quiet" disabled={!mediaRoot} on:click={() => (adjusting = true)}>Adjust tracks…</button></div></div>
+      <div><Button variant="secondary" size="sm" disabled={!mediaRoot} on:click={() => (adjusting = true)}>Adjust tracks…</Button></div></div>
     {#if adjusting}<SkipSilenceSheet {card} {mediaRoot} close={() => (adjusting = false)} />{/if}
     <p class="ss-notice" role="status">{notice}</p>
   {:else}<p class="ss-notice">{notice || 'Loading…'}</p>{/if}
-</div>
+</Modal>
 <style>
-  .so-backdrop{position:fixed;inset:0;background:var(--shadow);z-index:100}
-  .so{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:20px 24px;color:var(--text)}
-  .so-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}.so-head h2{margin:0}
   .ss-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--border)}
   .ss-row > div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.ss-row small{color:var(--text-muted);font-size:12px}
   .ss-row select{background:var(--bg-app);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px}

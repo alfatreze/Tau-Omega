@@ -3,6 +3,7 @@
   // ended, in plain words. It is a secondary page: the Library screen offers
   // "View details" after a sync and "See what happened" after a failure, and
   // Settings > Library links here and holds the retention preferences.
+  import { Button, EmptyState } from '@ui';
   import { explainError } from './backend';
   import type { HistoryEntry } from './types';
 
@@ -78,7 +79,7 @@
 <section class="page hist" aria-labelledby="hist-title">
   <header>
     <div><p class="eyebrow">ACTIVITY</p><h1 id="hist-title">Sync history</h1><p class="lede">Every sync, newest first: what changed, when, and whether it finished.</p></div>
-    <div class="hist-actions"><button class="quiet" on:click={refresh}>Refresh</button><button class="quiet" on:click={openSettings}>History settings</button></div>
+    <div class="hist-actions"><Button variant="ghost" on:click={refresh}>Refresh</Button><Button variant="ghost" on:click={openSettings}>History settings</Button></div>
   </header>
   <p class="hist-note" role="status">{loading ? 'Loading…' : notice}</p>
 
@@ -116,7 +117,7 @@
               <p class="hist-safe">{reassure(current)}</p>
               {#if canSync}
                 <p>To finish the job, open Library and press Start sync again; already-copied files are skipped.</p>
-                <button class="primary" on:click={startSync}>Go to Library</button>
+                <Button variant="primary" on:click={startSync}>Go to Library</Button>
               {/if}
             </div>
           {/if}
@@ -151,7 +152,9 @@
       {/if}
     </div>
   {:else if !loading}
-    <section class="empty"><div class="empty-art">◷</div><h2>No syncs yet</h2><p>When you sync the Pocket, a record of what changed and whether it finished will appear here.</p>{#if canSync}<button class="primary" on:click={startSync}>Go to Library</button>{/if}</section>
+    <EmptyState icon="info" title="No syncs yet" description="When you sync the Pocket, a record of what changed and whether it finished will appear here.">
+      {#if canSync}<Button variant="primary" on:click={startSync}>Go to Library</Button>{/if}
+    </EmptyState>
   {/if}
 </section>
 <style>

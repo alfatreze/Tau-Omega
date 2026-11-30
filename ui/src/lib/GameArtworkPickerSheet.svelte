@@ -3,7 +3,7 @@
   // or choose a custom PNG/JPEG/WebP/GIF from the computer. Saved locally in Tau Omega; SD card is never touched.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { modal } from './a11y';
+  import { Button, Icon, Modal, Tabs } from '@ui';
   import { errorMessage } from './backend';
   import { showToast } from './toastStore';
   import {
@@ -154,22 +154,17 @@
     }
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
-  }
 </script>
 
-<svelte:window on:keydown={onKey} />
-<div class="gart-backdrop" role="presentation" on:click={close}></div>
-<div
-  class="gart-sheet"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="gart-title"
-  use:modal
+<Modal
+  title={displayGameTitle(romName) || romName}
+  titleId="gart-title"
+  size="xl"
+  flush={true}
+  hideHeader={true}
+  {busy}
+  className="gart-sheet"
+  on:close={close}
 >
   <header class="gart-head">
     <div>
@@ -179,29 +174,22 @@
         <code>{romName}</code> · Saved locally in Tau Omega — your SD card is untouched.
       </p>
     </div>
-    <button class="quiet" type="button" aria-label="Close artwork picker" on:click={close}>✕</button>
+    <Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close artwork picker" on:click={close}>
+      <Icon name="x" size={14} />
+    </Button>
   </header>
 
-  <div class="gart-tabs" role="tablist" aria-label="Game artwork source">
-    <button
-      role="tab"
-      type="button"
-      class:current={tab === 'libretro'}
-      aria-selected={tab === 'libretro'}
-      on:click={() => (tab = 'libretro')}
-    >
-      Libretro Thumbnails
-    </button>
-    <button
-      role="tab"
-      type="button"
-      class:current={tab === 'local'}
-      aria-selected={tab === 'local'}
-      on:click={() => (tab = 'local')}
-    >
-      From computer
-    </button>
-  </div>
+  <Tabs
+    ariaLabel="Game artwork source"
+    idPrefix="gart"
+    className="gart-tabs"
+    items={[
+      { id: 'libretro', label: 'Libretro Thumbnails' },
+      { id: 'local', label: 'From computer' },
+    ]}
+    value={tab}
+    on:change={(e) => (tab = e.detail === 'local' ? 'local' : 'libretro')}
+  />
 
   <div class="gart-body">
     {#if tab === 'libretro'}
@@ -224,7 +212,7 @@
               placeholder="Platform (gba, snes…)"
             />
           {/if}
-          <button class="quiet" type="submit" disabled={loading}>Search</button>
+          <Button type="submit" disabled={loading}>Search</Button>
         </form>
 
         <div class="gart-kind-bar">
@@ -291,7 +279,7 @@
     {:else}
       <div class="gart-local">
         <div class="gart-local-bar">
-          <button class="picker" type="button" on:click={pickLocalFile}>Choose image…</button>
+          <Button on:click={pickLocalFile}>Choose image…</Button>
           {#if localPath}<code class="gart-path">{localPath}</code>{/if}
         </div>
 
@@ -336,48 +324,29 @@
   <footer class="gart-foot">
     <div class="gart-foot-left">
       {#if current?.has_override}
-        <button class="quiet" type="button" disabled={busy} on:click={resetToAuto}>
+        <Button variant="ghost" disabled={busy} on:click={resetToAuto}>
           Reset to automatic
-        </button>
+        </Button>
       {/if}
     </div>
     <div class="gart-foot-right">
-      <button class="quiet" type="button" disabled={busy} on:click={close}>Cancel</button>
-      <button
-        class="primary"
-        type="button"
+      <Button variant="ghost" disabled={busy} on:click={close}>Cancel</Button>
+      <Button
+        variant="primary"
         disabled={busy || !hasSelection}
         on:click={applySelection}
       >
         {busy ? 'Saving…' : 'Use selected artwork'}
-      </button>
+      </Button>
     </div>
   </footer>
-</div>
+</Modal>
 
 <style>
-  .gart-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--bg-backdrop);
-    backdrop-filter: blur(4px);
-    z-index: 60;
-  }
-  .gart-sheet {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+  :global(.gart-sheet) {
     width: min(820px, calc(100vw - 32px));
     max-height: min(88vh, 780px);
     background: var(--bg-subtle);
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    box-shadow: 0 24px 60px var(--shadow);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    z-index: 61;
   }
   .gart-head {
     display: flex;
@@ -395,26 +364,9 @@
     font-size: 12.5px;
     color: var(--text-muted);
   }
-  .gart-tabs {
-    display: flex;
-    gap: 6px;
+  :global(.gart-tabs) {
     padding: 0 24px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .gart-tabs [role='tab'] {
-    padding: 9px 14px;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 13px;
-    border-radius: 8px 8px 0 0;
-  }
-  .gart-tabs [role='tab']:hover {
-    color: var(--text);
-    background: var(--bg-card);
-  }
-  .gart-tabs [role='tab'].current {
-    color: var(--accent);
-    box-shadow: inset 0 -2px 0 var(--accent-solid);
+    margin-bottom: 0;
   }
   .gart-body {
     flex: 1;

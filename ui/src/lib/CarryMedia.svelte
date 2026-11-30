@@ -2,6 +2,7 @@
   // Carry media from the previous build. A new test build is a new core id, so the files an older build kept in its own asset folder are not where the
   // new one looks. Each carry is reviewed first; files are copied and checked one by one, and a file that is already there and different is never overwritten.
   import { onMount } from 'svelte';
+  import { Button } from '@ui';
   import { errorMessage, newJobId } from './backend';
   import { carryCandidates, carryExecute, carryPlan, executeCoreCopy, getReportsDir, planCoreCopy } from './tau-api';
   import { plural, size } from './coresFormat';
@@ -53,13 +54,13 @@
           {#if c.kind === 'folder'}
             {#if plans[key(c)]}
               <div class="cm-plan" role="status"><span>{plans[key(c)].new_files} to copy ({size(plans[key(c)].bytes_to_write)}) · {plans[key(c)].identical} already there{plans[key(c)].different ? ` · ${plans[key(c)].different} different, kept as they are` : ''}</span>
-                <button class="primary" disabled={!!busy || !plans[key(c)].new_files} on:click={() => carry(c)}>{busy === key(c) ? 'Copying…' : `Copy ${plural(plans[key(c)].new_files, 'file')}`}</button></div>
-            {:else}<button class="quiet" disabled={!!busy} aria-label={`Review carrying files from ${c.from_name}`} on:click={() => review(c)}>Review the copy…</button>{/if}
+                <Button variant="primary" disabled={!!busy || !plans[key(c)].new_files} on:click={() => carry(c)}>{busy === key(c) ? 'Copying…' : `Copy ${plural(plans[key(c)].new_files, 'file')}`}</Button></div>
+            {:else}<Button variant="ghost" disabled={!!busy} ariaLabel={`Review carrying files from ${c.from_name}`} on:click={() => review(c)}>Review the copy…</Button>{/if}
           {:else if c.kind === 'library'}
             {#if libPlans[key(c)]}
               <div class="cm-plan" role="status"><span>{libPlans[key(c)].new_files} to copy, {libPlans[key(c)].updates} to update ({size(libPlans[key(c)].bytes_to_write)}); the index is rebuilt for the new root</span>
-                <button class="primary" disabled={!!busy} on:click={() => copyLibrary(c)}>{busy === key(c) ? 'Copying…' : 'Copy the library'}</button></div>
-            {:else}<button class="quiet" disabled={!!busy} aria-label={`Review carrying the library from ${c.from_name}`} on:click={() => reviewLibrary(c)}>Review the copy…</button>{/if}
+                <Button variant="primary" disabled={!!busy} on:click={() => copyLibrary(c)}>{busy === key(c) ? 'Copying…' : 'Copy the library'}</Button></div>
+            {:else}<Button variant="ghost" disabled={!!busy} ariaLabel={`Review carrying the library from ${c.from_name}`} on:click={() => reviewLibrary(c)}>Review the copy…</Button>{/if}
           {/if}
           {#if msg[key(c)]}<p class="cm-msg" role="status">{msg[key(c)]}</p>{/if}
         </li>

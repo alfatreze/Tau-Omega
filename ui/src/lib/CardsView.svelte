@@ -1,6 +1,8 @@
 <script lang="ts">
   // The Card page: what is about the card as a whole. Overview (known cards, updates, what needs attention, libraries) and History
   // (every sync). Cores are not listed here: the Cores section has them, grouped like the openFPGA Library.
+  import { Button, EmptyState, Tabs } from '@ui';
+  import CardIcon from './CardIcon.svelte';
   import { coreUpdateCount } from './marketStore';
   import { coresGroups, coresTotal, coresTreeStore } from './coresStore';
   import { checkStorageCapacity, listScreenshots } from './tau-api';
@@ -60,20 +62,19 @@
   $: usedPct = space && space.total_bytes ? Math.min(100, Math.round((usedBytes / space.total_bytes) * 100)) : 0;
   $: tracks = libraryGroups.reduce((n, g) => n + (g.tracks ?? 0), 0);
   $: platformCount = $coresTreeStore.filter((n) => n.platform.id !== '_none').length;
-  function tabKey(e: KeyboardEvent) {
-    const i = TABS.findIndex(([t]) => t === tab);
-    const next = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault(); tab = TABS[next][0]; requestAnimationFrame(() => document.getElementById(`card-tab-${tab}`)?.focus());
-  }
 </script>
 
-<section class="page" id="cards"><header><div><p class="eyebrow">YOUR CARD</p><h1>Card</h1><p class="lede">The card as a whole: what is on it, what needs attention, and what was synced.</p></div><button class="primary" on:click={() => chooseFolder('card')}>Open folder</button></header>
-    {#if cardMounted === false}<div class="ejected-banner" role="status"><span>{ejectedSafely && ejectedSafely === path ? 'Safely ejected. You can unplug it now.' : 'This card is no longer connected.'}</span><button class="quiet" on:click={() => openKnownCard(path)}>Reconnect</button></div>{/if}
-    {#if knownCards.length}<section class="known-cards" aria-labelledby="known-cards-title"><p class="eyebrow">QUICK OPEN</p><h2 id="known-cards-title">Known cards</h2><div class="known-card-list">{#each knownCards as card}<button class="known-card" class:active={path === card} on:click={() => openKnownCard(card)}><span class="known-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="2" width="16" height="20" rx="3" stroke="currentColor" stroke-width="1.6"/><rect x="7" y="5" width="10" height="7" rx="1" stroke="currentColor" stroke-width="1.4"/><circle cx="9" cy="16.5" r="1.1" fill="currentColor"/><circle cx="15" cy="16.5" r="1.1" fill="currentColor"/><circle cx="12" cy="19.2" r="1.1" fill="currentColor"/></svg></span><span class="known-card-body"><strong class="known-card-name">{cardName(card)}</strong><span class="known-card-badge" class:mounted={mountedCards.includes(card)}>{mountedCards.includes(card) ? 'Available now' : 'Recently used'}</span><span class="known-card-path">{card}</span></span></button>{/each}</div></section>{/if}
-    <div class="card-tabs" role="tablist" aria-label="Card sections" tabindex="-1" on:keydown={tabKey}>
-      {#each TABS as [id, label]}<button id={`card-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`card-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}</button>{/each}
-    </div>
+<section class="page" id="cards"><header><div><p class="eyebrow">YOUR CARD</p><h1>Card</h1><p class="lede">The card as a whole: what is on it, what needs attention, and what was synced.</p></div><Button variant="primary" size="md" on:click={() => chooseFolder('card')}>Open folder</Button></header>
+    {#if cardMounted === false}<div class="ejected-banner" role="status"><span>{ejectedSafely && ejectedSafely === path ? 'Safely ejected. You can unplug it now.' : 'This card is no longer connected.'}</span><Button variant="ghost" size="xs" on:click={() => openKnownCard(path)}>Reconnect</Button></div>{/if}
+    {#if knownCards.length}<section class="known-cards" aria-labelledby="known-cards-title"><p class="eyebrow">QUICK OPEN</p><h2 id="known-cards-title">Known cards</h2><div class="known-card-list">{#each knownCards as card}<button class="known-card" class:active={path === card} on:click={() => openKnownCard(card)}><span class="known-card-icon" aria-hidden="true"><CardIcon size={24} /></span><span class="known-card-body"><strong class="known-card-name">{cardName(card)}</strong><span class="known-card-badge" class:mounted={mountedCards.includes(card)}>{mountedCards.includes(card) ? 'Available now' : 'Recently used'}</span><span class="known-card-path">{card}</span></span></button>{/each}</div></section>{/if}
+    <Tabs
+      className="card-tabs"
+      idPrefix="card"
+      ariaLabel="Card sections"
+      items={TABS.map(([id, label]) => ({ id, label }))}
+      value={tab}
+      onChange={(next) => (tab = next === 'history' ? 'history' : 'overview')}
+    />
     <div id={`card-panel-${tab}`} role="tabpanel" aria-labelledby={`card-tab-${tab}`} tabindex="-1">
     {#if tab === 'history'}
       <slot />
@@ -82,7 +83,7 @@
     {#if path && (cores.length || $coresTotal > 0 || $cardDevice?.device === 'game_bub')}
       {@const isGameBub = $cardDevice?.device === 'game_bub'}
       <section class="card-sum" aria-labelledby="card-sum-title">
-        <div class="section-title"><div><p class="eyebrow">{isGameBub ? 'ON THIS GAME BUB CARD' : 'ON THIS CARD'}</p><h2 id="card-sum-title">{plural($coresTotal, 'core')} installed</h2></div><span class="sum-actions"><button class="quiet" aria-label="Refresh this card" title="Refresh" on:click={openFolder}>Refresh</button><button class="quiet" on:click={browseCores}>Browse cores</button></span></div>
+        <div class="section-title"><div><p class="eyebrow">{isGameBub ? 'ON THIS GAME BUB CARD' : 'ON THIS CARD'}</p><h2 id="card-sum-title">{plural($coresTotal, 'core')} installed</h2></div><span class="sum-actions"><Button variant="ghost" size="sm" ariaLabel="Refresh this card" title="Refresh" on:click={openFolder}>Refresh</Button><Button variant="ghost" size="sm" on:click={browseCores}>Browse cores</Button></span></div>
         <dl class="sum-stats" aria-label="Card totals">
           <div><dt>Cores</dt><dd>{$coresTotal}</dd></div>
           {#if !isGameBub}<div><dt>Platforms</dt><dd>{platformCount}</dd></div>{/if}
@@ -99,37 +100,34 @@
         {#if $developerTools}
           <h3 class="sum-h">Card role</h3>
           <div class="role-row"><p><strong>{$roleOf.role === 'test' ? 'Test card' : 'Real card'}</strong> <small>{$roleOf.role === 'test' ? 'Dev installs go through the usual reviewed plan.' : ($confirmRealCard ? 'Installing onto it asks you to type its name first.' : 'Installs go through the usual reviewed plan.')}</small></p>
-            <button class="quiet" role="switch" aria-checked={$roleOf.role === 'test'} aria-label="This is a test card" disabled={roleBusy} on:click={() => toggleRole($roleOf.role !== 'test')}>{$roleOf.role === 'test' ? 'Make this a Real card' : 'This is a test card'}</button></div>
+            <Button variant="ghost" size="sm" role="switch" ariaChecked={$roleOf.role === 'test'} ariaLabel="This is a test card" disabled={roleBusy} on:click={() => toggleRole($roleOf.role !== 'test')}>{$roleOf.role === 'test' ? 'Make this a Real card' : 'This is a test card'}</Button></div>
           <p class="sum-note">Saved as a small hidden file, <code>.omega-role</code>, at the card’s root, so the role follows the card. A card without it is always treated as Real.{roleNote ? ' ' + roleNote : ''}</p>
         {/if}
         {#if needing.length}
           <h3 class="sum-h">Needs attention</h3>
-          <ul class="sum-list" aria-label="Cores that need a file">{#each needing as c (c.id)}<li><button class="quiet" on:click={() => openCore(c.id)}><strong>{c.shortname}</strong> <small>{c.platformName} · needs {plural(c.missing, 'file')}</small></button></li>{/each}</ul>
+          <ul class="sum-list" aria-label="Cores that need a file">{#each needing as c (c.id)}<li><Button variant="ghost" size="sm" className="sum-row-btn" on:click={() => openCore(c.id)}><strong>{c.shortname}</strong> <small>{c.platformName} · needs {plural(c.missing, 'file')}</small></Button></li>{/each}</ul>
         {:else}<p class="sum-ok">Every core has the files it needs.</p>{/if}
         {#if libraryGroups.length}
           <h3 class="sum-h">Music libraries</h3>
           <ul class="sum-list" aria-label="Music libraries">
             {#each libraryGroups as g (g.key)}
               <li>
-                <button class="quiet" on:click={() => openCoreLibrary(g.rep)}>
+                <Button variant="ghost" size="sm" className="sum-row-btn" on:click={() => openCoreLibrary(g.rep)}>
                   <strong>{g.rep.shortname || g.rep.id}</strong>
                   <small>{g.tracks === null ? 'No index yet' : plural(g.tracks, 'track')}{g.cores.length > 1 ? ` · shared by ${g.cores.length} cores` : ''} · open library</small>
-                </button>
+                </Button>
               </li>
             {/each}
           </ul>
         {/if}
       </section>
-    {:else}<section class="empty"><div class="empty-art">◒</div><h2>No card selected</h2><p>Open a card folder to see its cores and library health.</p></section>{/if}
+    {:else}<EmptyState icon="handheld" title="No card selected" description="Open a card folder to see its cores and library health." />{/if}
     <FirmwarePanel card={path} />
     {/if}
     </div>
 </section>
 <style>
-  .card-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:6px 0 16px}
-  .card-tabs [role=tab]{padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}
-  .card-tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.card-tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
-  .card-tabs [role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  :global(.card-tabs){margin:6px 0 16px}
   .card-sum{border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);padding:14px 16px;margin-top:12px}
   .sum-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:12px 0 0}.sum-stats>div{background:var(--bg-subtle);border:1px solid var(--bg-hover);border-radius:9px;padding:9px 12px}.sum-stats dt{font-size:11.5px;color:var(--text-muted)}.sum-stats dd{margin:2px 0 0;font-size:17px;font-weight:700;color:var(--text)}
   .sum-space{margin:12px 0 0}.sum-space p{margin:6px 0 0;font-size:12.5px;color:var(--text-secondary)}.sum-bar{height:8px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);overflow:hidden}.sum-bar span{display:block;height:100%;background:var(--accent-solid)}
@@ -137,5 +135,5 @@
   .sum-actions{display:flex;gap:4px}
   .role-row{display:flex;justify-content:space-between;align-items:center;gap:12px}.role-row p{margin:0;font-size:13px}.role-row small{color:var(--text-muted);font-size:12px;margin-left:6px}.sum-note{font-size:11.5px;color:var(--text-muted);margin:6px 0 0}
   .sum-h{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.sum-ok{font-size:13px;color:var(--accent-soft-text);margin:10px 0 0}
-  .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list .quiet{width:100%;text-align:left;display:flex;gap:8px;align-items:baseline}.sum-list small{color:var(--text-muted);font-size:12px}
+  .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list :global(.sum-row-btn){width:100%;justify-content:flex-start;text-align:left;gap:8px}.sum-list small{color:var(--text-muted);font-size:12px}
 </style>

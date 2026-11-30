@@ -2,7 +2,7 @@
   // Plex-style alternative artwork picker: browse community image pack banners or choose a local image file.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { modal } from './a11y';
+  import { Button, Icon, Modal, Tabs } from '@ui';
   import { errorMessage } from './backend';
   import { getCachedAlternatives, setCachedAlternatives } from './artworkCache';
   import { showToast } from './toastStore';
@@ -229,22 +229,17 @@
     }
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
-  }
 </script>
 
-<svelte:window on:keydown={onKey} />
-<div class="art-backdrop" role="presentation" on:click={close}></div>
-<div
-  class="art-sheet"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="art-picker-title"
-  use:modal
+<Modal
+  {title}
+  titleId="art-picker-title"
+  size="lg"
+  flush={true}
+  hideHeader={true}
+  {busy}
+  className="art-sheet"
+  on:close={close}
 >
   <header class="art-head">
     <div>
@@ -258,33 +253,25 @@
         {/if}
       </p>
     </div>
-    <button class="quiet" aria-label="Close artwork picker" on:click={close}>✕</button>
+    <Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close artwork picker" on:click={close}>
+      <Icon name="x" size={14} />
+    </Button>
   </header>
 
-  <div class="art-tabs" role="tablist" aria-label="Artwork source">
-    <button
-      role="tab"
-      class:current={tab === 'packs'}
-      aria-selected={tab === 'packs'}
-      on:click={() => {
-        tab = 'packs';
-        plan = null;
-      }}
-    >
-      Community packs
-    </button>
-    <button
-      role="tab"
-      class:current={tab === 'local'}
-      aria-selected={tab === 'local'}
-      on:click={() => {
-        tab = 'local';
-        plan = null;
-      }}
-    >
-      From computer
-    </button>
-  </div>
+  <Tabs
+    ariaLabel="Artwork source"
+    idPrefix="art"
+    className="art-tabs"
+    items={[
+      { id: 'packs', label: 'Community packs' },
+      { id: 'local', label: 'From computer' },
+    ]}
+    value={tab}
+    on:change={(e) => {
+      tab = e.detail === 'local' ? 'local' : 'packs';
+      plan = null;
+    }}
+  />
 
   <div class="art-body">
     {#if tab === 'packs'}
@@ -299,7 +286,7 @@
           bind:value={lookupQuery}
           placeholder="Platform id (e.g. gb, gba, snes, lynx)"
         />
-        <button class="quiet" type="submit" disabled={loadingAlts}>Search</button>
+        <Button type="submit" disabled={loadingAlts}>Search</Button>
       </form>
 
       {#if loadingAlts}
@@ -345,7 +332,7 @@
     {:else}
       <div class="art-local">
         <div class="art-local-bar">
-          <button class="picker" type="button" on:click={pickLocalFile}>Choose PNG or JPEG…</button>
+          <Button on:click={pickLocalFile}>Choose PNG or JPEG…</Button>
           {#if localPath}<code class="art-path">{localPath}</code>{/if}
         </div>
 
@@ -434,65 +421,45 @@
   <footer class="art-foot">
     <div class="art-foot-left">
       {#if device !== 'analogue_pocket' && hasOverride}
-        <button class="quiet" type="button" disabled={busy} on:click={resetOverride}>
+        <Button variant="ghost" disabled={busy} on:click={resetOverride}>
           Reset to default
-        </button>
+        </Button>
       {/if}
     </div>
     <div class="art-foot-right">
-      <button class="quiet" type="button" disabled={busy} on:click={close}>Cancel</button>
+      <Button variant="ghost" disabled={busy} on:click={close}>Cancel</Button>
       {#if device === 'analogue_pocket'}
         {#if plan}
-          <button class="primary" type="button" disabled={busy} on:click={confirmPocketChange}>
+          <Button variant="primary" disabled={busy} on:click={confirmPocketChange}>
             {busy ? 'Applying…' : 'Apply to card'}
-          </button>
+          </Button>
         {:else}
-          <button
-            class="primary"
-            type="button"
+          <Button
+            variant="primary"
             disabled={busy || !hasSelection || !canPocketWrite}
             on:click={reviewPocketChange}
           >
             {busy ? 'Planning…' : 'Review change'}
-          </button>
+          </Button>
         {/if}
       {:else}
-        <button
-          class="primary"
-          type="button"
+        <Button
+          variant="primary"
           disabled={busy || !hasSelection || !overrideKey}
           on:click={applyAppOverride}
         >
           {busy ? 'Saving…' : 'Use this image'}
-        </button>
+        </Button>
       {/if}
     </div>
   </footer>
-</div>
+</Modal>
 
 <style>
-  .art-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--bg-backdrop);
-    backdrop-filter: blur(4px);
-    z-index: 60;
-  }
-  .art-sheet {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+  :global(.art-sheet) {
     width: min(760px, calc(100vw - 32px));
     max-height: min(86vh, 760px);
     background: var(--bg-subtle);
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    box-shadow: 0 24px 60px var(--shadow);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    z-index: 61;
   }
   .art-head {
     display: flex;
@@ -510,22 +477,9 @@
     font-size: 12.5px;
     color: var(--text-muted);
   }
-  .art-tabs {
-    display: flex;
-    gap: 6px;
+  :global(.art-tabs) {
     padding: 0 24px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .art-tabs [role='tab'] {
-    padding: 9px 14px;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 13px;
-    border-radius: 8px 8px 0 0;
-  }
-  .art-tabs [role='tab'].current {
-    color: var(--accent);
-    box-shadow: inset 0 -2px 0 var(--accent-solid);
+    margin-bottom: 0;
   }
   .art-body {
     flex: 1;
