@@ -41,82 +41,90 @@
 </script>
 
 <svelte:window on:keydown={onKeyDown} />
-<div class="ui-modal-backdrop" role="presentation" on:click={handleClose}></div>
-<div
-  bind:this={modalEl}
-  class={`ui-modal s-${size} ${flush ? 'flush' : ''} ${className}`.trim()}
-  {role}
-  tabindex="-1"
-  aria-modal="true"
-  aria-labelledby={!ariaLabel && (title || titleId !== 'ui-modal-title') ? titleId : undefined}
-  aria-label={ariaLabel || undefined}
-  aria-describedby={ariaDescribedby}
-  {...$$restProps}
-  use:modal
->
-  {#if $$slots.header}
-    <slot name="header" />
-  {:else if !hideHeader}
-    <header class="ui-modal-head">
-      <div class="ui-modal-titles">
-        {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
-        {#if title}<h2 id={titleId}>{title}</h2>{/if}
-      </div>
-      {#if showClose}
-        {#if closeLabel}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            autofocus={autofocusClose}
-            ariaLabel={closeAriaLabel}
-            on:click={handleClose}
-          >
-            {closeLabel}
-          </Button>
-        {:else}
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly={true}
-            disabled={busy}
-            autofocus={autofocusClose}
-            ariaLabel={closeAriaLabel || 'Close'}
-            title={closeAriaLabel || 'Close'}
-            on:click={handleClose}
-          >
-            <Icon name="x" size={14} />
-          </Button>
+<div class="ui-modal-layer">
+  <div class="ui-modal-backdrop" role="presentation" on:click={handleClose}></div>
+  <div
+    bind:this={modalEl}
+    class={`ui-modal s-${size} ${flush ? 'flush' : ''} ${className}`.trim()}
+    {role}
+    tabindex="-1"
+    aria-modal="true"
+    aria-labelledby={!ariaLabel && (title || titleId !== 'ui-modal-title') ? titleId : undefined}
+    aria-label={ariaLabel || undefined}
+    aria-describedby={ariaDescribedby}
+    {...$$restProps}
+    use:modal
+  >
+    {#if $$slots.header}
+      <slot name="header" />
+    {:else if !hideHeader}
+      <header class="ui-modal-head">
+        <div class="ui-modal-titles">
+          {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
+          {#if title}<h2 id={titleId}>{title}</h2>{/if}
+        </div>
+        {#if showClose}
+          {#if closeLabel}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              autofocus={autofocusClose}
+              ariaLabel={closeAriaLabel}
+              on:click={handleClose}
+            >
+              {closeLabel}
+            </Button>
+          {:else}
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly={true}
+              disabled={busy}
+              autofocus={autofocusClose}
+              ariaLabel={closeAriaLabel || 'Close'}
+              title={closeAriaLabel || 'Close'}
+              on:click={handleClose}
+            >
+              <Icon name="x" size={14} />
+            </Button>
+          {/if}
         {/if}
-      {/if}
-    </header>
-  {/if}
+      </header>
+    {/if}
 
-  <div class="ui-modal-body">
-    <slot />
+    <div class="ui-modal-body">
+      <slot />
+    </div>
+
+    {#if $$slots.footer}
+      <footer class="ui-modal-foot">
+        <slot name="footer" />
+      </footer>
+    {/if}
   </div>
-
-  {#if $$slots.footer}
-    <footer class="ui-modal-foot">
-      <slot name="footer" />
-    </footer>
-  {/if}
 </div>
 
 <style>
-  .ui-modal-backdrop {
+  .ui-modal-layer {
     position: fixed;
     inset: 0;
-    background: var(--bg-backdrop);
     z-index: 100;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    box-sizing: border-box;
+  }
+
+  .ui-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--bg-backdrop);
   }
 
   .ui-modal {
-    position: fixed;
-    z-index: 101;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    position: relative;
+    z-index: 1;
     max-height: calc(100vh - 48px);
     overflow: auto;
     background: var(--bg-card);

@@ -12,11 +12,12 @@
     artworkExecuteApply,
     artworkPlanApply,
     artworkPreviewLocal,
+    artworkReadOriginal,
+    artworkRestoreOriginal,
     artworkSetOverride,
   } from './tau-api';
   import type {
     ArtworkAlternative,
-    ArtworkApplyPlan,
     ArtworkFit,
     ArtworkSlot,
     DeviceKind,
@@ -31,8 +32,11 @@
   export let overrideKey = '';
   export let hasOverride = false;
   export let currentUrl: string | null = null;
+  export let onPreview: (url: string | null) => void = () => {};
   export let onApplied: (newUrl: string | null) => void = () => {};
   export let close: () => void = () => {};
+
+  const initialUrl = currentUrl;
 
   let tab: 'packs' | 'local' = 'packs';
   let lookupQuery = platformId;
@@ -47,17 +51,22 @@
   let localLoading = false;
   let localError = '';
 
-  let plan: ArtworkApplyPlan | null = null;
+  let originalUrl: string | null = null;
+  let pendingReset = false;
   let busy = false;
   let actionError = '';
 
   $: effectiveTarget = targetId || platformId;
   $: canPocketWrite = device === 'analogue_pocket' && !!card && !!effectiveTarget;
   $: hasSelection = tab === 'packs' ? !!selectedAlt : !!localPath;
+  $: canRestoreSavedOriginal =
+    device === 'analogue_pocket' ? (!!originalUrl && originalUrl !== initialUrl) : hasOverride;
+  $: canReset = hasSelection || (canRestoreSavedOriginal && !pendingReset);
+  $: canSave =
+    pendingReset || (hasSelection && (device === 'analogue_pocket' ? canPocketWrite : !!overrideKey));
 
   async function loadAlternatives(pid: string) {
     const clean = pid.trim();
-    plan = null;
     selectedAlt = null;
     altsError = '';
     if (!clean) {
@@ -85,17 +94,26 @@
 
   onMount(() => {
     if (lookupQuery) void loadAlternatives(lookupQuery);
+    if (device === 'analogue_pocket' && effectiveTarget) {
+      void artworkReadOriginal(slot, effectiveTarget)
+        .then((u) => {
+          originalUrl = u;
+        })
+        .catch(() => {
+          originalUrl = null;
+        });
+    }
   });
 
   function choosePackAlt(alt: ArtworkAlternative) {
     selectedAlt = alt;
-    plan = null;
+    pendingReset = false;
     actionError = '';
+    onPreview(alt.data_url);
   }
 
   async function pickLocalFile() {
     localError = '';
-    plan = null;
     actionError = '';
     const picked = await open({
       directory: false,
@@ -111,7 +129,6 @@
     if (!localPath) return;
     localLoading = true;
     localError = '';
-    plan = null;
     try {
       localPreviewUrl = await artworkPreviewLocal(
         localPath,
@@ -119,6 +136,10 @@
         localFit,
         device === 'analogue_pocket',
       );
+      if (localPreviewUrl) {
+        pendingReset = false;
+        onPreview(localPreviewUrl);
+      }
     } catch (e) {
       localError = errorMessage(e);
       localPreviewUrl = null;
@@ -132,63 +153,92 @@
     void refreshLocalPreview();
   }
 
-  async function reviewPocketChange() {
-    if (!canPocketWrite || !hasSelection) return;
-    busy = true;
+  function handleReset() {
+    if (busy || !canReset) return;
+    selectedAlt = null;
+    localPath = '';
+    localPreviewUrl = null;
+    localError = '';
     actionError = '';
-    try {
-      plan = await artworkPlanApply({
-        card,
-        slot,
-        targetId: effectiveTarget,
-        packId: tab === 'packs' ? selectedAlt?.pack_id ?? null : null,
-        packPlatformId: tab === 'packs' ? selectedAlt?.matched_platform || lookupQuery.trim() : null,
-        sourcePath: tab === 'local' ? localPath : null,
-        fit: tab === 'local' ? localFit : null,
-      });
-    } catch (e) {
-      actionError = errorMessage(e);
-    } finally {
-      busy = false;
+    if (canRestoreSavedOriginal) {
+      pendingReset = true;
+      onPreview(device === 'analogue_pocket' ? originalUrl : null);
+    } else {
+      pendingReset = false;
+      onPreview(initialUrl);
     }
   }
 
-  async function confirmPocketChange() {
-    if (!plan || !canPocketWrite) return;
-    busy = true;
-    actionError = '';
-    try {
-      const appliedPreview = plan.preview_data_url;
-      await artworkExecuteApply({
-        card,
-        slot,
-        targetId: effectiveTarget,
-        packId: tab === 'packs' ? selectedAlt?.pack_id ?? null : null,
-        packPlatformId: tab === 'packs' ? selectedAlt?.matched_platform || lookupQuery.trim() : null,
-        sourcePath: tab === 'local' ? localPath : null,
-        fit: tab === 'local' ? localFit : null,
-        confirmation: plan.id,
-      });
-      onApplied(appliedPreview);
-      showToast(`Updated banner (${plan.target_rel}).`);
-      window.dispatchEvent(
-        new CustomEvent('tau-artwork-changed', {
-          detail: { platformId: effectiveTarget, packId: selectedAlt?.pack_id ?? null },
-        }),
-      );
-      close();
-    } catch (e) {
-      actionError = errorMessage(e);
-    } finally {
-      busy = false;
-    }
+  function handleCancel() {
+    if (busy) return;
+    onPreview(initialUrl);
+    close();
   }
 
-  async function applyAppOverride() {
-    if (!overrideKey || !hasSelection) return;
+  async function handleSave() {
+    if (!canSave || busy) return;
     busy = true;
     actionError = '';
     try {
+      if (pendingReset) {
+        if (device === 'analogue_pocket') {
+          const restored = await artworkRestoreOriginal(card, slot, effectiveTarget);
+          onApplied(restored);
+          showToast('Restored original artwork.');
+          window.dispatchEvent(
+            new CustomEvent('tau-artwork-changed', {
+              detail: { platformId: effectiveTarget, reset: true },
+            }),
+          );
+          close();
+          return;
+        }
+        await artworkClearOverride(overrideKey);
+        onApplied(null);
+        showToast('Restored default banner artwork.', 'info');
+        window.dispatchEvent(
+          new CustomEvent('tau-artwork-changed', { detail: { overrideKey, reset: true } }),
+        );
+        close();
+        return;
+      }
+
+      if (device === 'analogue_pocket') {
+        const packId = tab === 'packs' ? selectedAlt?.pack_id ?? null : null;
+        const packPlatformId =
+          tab === 'packs' ? selectedAlt?.matched_platform || lookupQuery.trim() : null;
+        const sourcePath = tab === 'local' ? localPath : null;
+        const fit = tab === 'local' ? localFit : null;
+        const planned = await artworkPlanApply({
+          card,
+          slot,
+          targetId: effectiveTarget,
+          packId,
+          packPlatformId,
+          sourcePath,
+          fit,
+        });
+        await artworkExecuteApply({
+          card,
+          slot,
+          targetId: effectiveTarget,
+          packId,
+          packPlatformId,
+          sourcePath,
+          fit,
+          confirmation: planned.id,
+        });
+        onApplied(planned.preview_data_url);
+        showToast(`Updated banner (${planned.target_rel}).`);
+        window.dispatchEvent(
+          new CustomEvent('tau-artwork-changed', {
+            detail: { platformId: effectiveTarget, packId },
+          }),
+        );
+        close();
+        return;
+      }
+
       const url = await artworkSetOverride({
         overrideKey,
         packId: tab === 'packs' ? selectedAlt?.pack_id ?? null : null,
@@ -209,26 +259,6 @@
       busy = false;
     }
   }
-
-  async function resetOverride() {
-    if (!overrideKey) return;
-    busy = true;
-    actionError = '';
-    try {
-      await artworkClearOverride(overrideKey);
-      onApplied(null);
-      showToast('Restored default banner artwork.', 'info');
-      window.dispatchEvent(
-        new CustomEvent('tau-artwork-changed', { detail: { overrideKey, reset: true } }),
-      );
-      close();
-    } catch (e) {
-      actionError = errorMessage(e);
-    } finally {
-      busy = false;
-    }
-  }
-
 </script>
 
 <Modal
@@ -239,7 +269,7 @@
   hideHeader={true}
   {busy}
   className="art-sheet"
-  on:close={close}
+  on:close={handleCancel}
 >
   <header class="art-head">
     <div>
@@ -247,13 +277,13 @@
       <h2 id="art-picker-title">{title}</h2>
       <p class="art-sub">
         {#if device === 'analogue_pocket'}
-          Writes <code>Platforms/_images/{effectiveTarget}.bin</code> on this card after review.
+          Select a banner to preview it live. Save writes <code>Platforms/_images/{effectiveTarget}.bin</code> on this card.
         {:else}
-          Saved locally in Tau Omega as a custom banner for this core.
+          Select a banner to preview it live. Save stores it locally in Tau Omega for this core.
         {/if}
       </p>
     </div>
-    <Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close artwork picker" on:click={close}>
+    <Button variant="ghost" size="sm" iconOnly={true} ariaLabel="Close artwork picker" on:click={handleCancel}>
       <Icon name="x" size={14} />
     </Button>
   </header>
@@ -269,7 +299,13 @@
     value={tab}
     on:change={(e) => {
       tab = e.detail === 'local' ? 'local' : 'packs';
-      plan = null;
+      if (tab === 'packs' && selectedAlt) {
+        pendingReset = false;
+        onPreview(selectedAlt.data_url);
+      } else if (tab === 'local' && localPreviewUrl) {
+        pendingReset = false;
+        onPreview(localPreviewUrl);
+      }
     }}
   />
 
@@ -397,22 +433,6 @@
       </div>
     {/if}
 
-    {#if plan}
-      <div class="art-plan" role="region" aria-label="Artwork change review">
-        <div>
-          <strong>Ready to write <code>{plan.target_rel}</code></strong>
-          <p>
-            {plan.target_exists
-              ? 'Your existing banner will be backed up outside the card first.'
-              : 'No banner exists yet — this adds a new image file.'}
-          </p>
-        </div>
-        <span class="art-frame thumb" class:is-pocket-art={device === 'analogue_pocket'}>
-          <img src={plan.preview_data_url} alt="Planned banner preview" />
-        </span>
-      </div>
-    {/if}
-
     {#if actionError}
       <p class="art-err" role="alert">{actionError}</p>
     {/if}
@@ -420,37 +440,24 @@
 
   <footer class="art-foot">
     <div class="art-foot-left">
-      {#if device !== 'analogue_pocket' && hasOverride}
-        <Button variant="ghost" disabled={busy} on:click={resetOverride}>
-          Reset to default
-        </Button>
-      {/if}
+      <Button
+        variant="ghost"
+        disabled={busy || !canReset}
+        title="Restore original image"
+        on:click={handleReset}
+      >
+        Reset
+      </Button>
     </div>
     <div class="art-foot-right">
-      <Button variant="ghost" disabled={busy} on:click={close}>Cancel</Button>
-      {#if device === 'analogue_pocket'}
-        {#if plan}
-          <Button variant="primary" disabled={busy} on:click={confirmPocketChange}>
-            {busy ? 'Applying…' : 'Apply to card'}
-          </Button>
-        {:else}
-          <Button
-            variant="primary"
-            disabled={busy || !hasSelection || !canPocketWrite}
-            on:click={reviewPocketChange}
-          >
-            {busy ? 'Planning…' : 'Review change'}
-          </Button>
-        {/if}
-      {:else}
-        <Button
-          variant="primary"
-          disabled={busy || !hasSelection || !overrideKey}
-          on:click={applyAppOverride}
-        >
-          {busy ? 'Saving…' : 'Use this image'}
-        </Button>
-      {/if}
+      <Button variant="ghost" disabled={busy} on:click={handleCancel}>Cancel</Button>
+      <Button
+        variant="primary"
+        disabled={busy || !canSave}
+        on:click={handleSave}
+      >
+        {busy ? 'Saving…' : 'Save'}
+      </Button>
     </div>
   </footer>
 </Modal>
@@ -557,10 +564,6 @@
   .art-frame.large img {
     max-height: 180px;
   }
-  .art-frame.thumb {
-    width: 148px;
-    flex: none;
-  }
   .art-meta {
     display: flex;
     justify-content: space-between;
@@ -664,27 +667,6 @@
     to {
       transform: rotate(360deg);
     }
-  }
-  .art-plan {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 12px 14px;
-    border-radius: 11px;
-    border: 1px solid var(--accent-soft-border);
-    background: var(--accent-soft-bg);
-  }
-  .art-plan strong {
-    display: block;
-    font-size: 13px;
-    color: var(--text);
-    margin-bottom: 3px;
-  }
-  .art-plan p {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
   .art-err {
     margin: 0;

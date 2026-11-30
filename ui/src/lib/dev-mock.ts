@@ -176,6 +176,8 @@ function mockGameCoverSvg(title: string, badge: string, accent = '#c1f0ad'): str
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 const mockCardBanners: Record<string, string> = {};
+const mockCardOriginals: Record<string, string> = {};
+const DEFAULT_MOCK_BANNER = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="521" height="165"><rect width="100%" height="100%" fill="#000"/><rect x="190" y="50" width="140" height="70" rx="10" fill="#ddd"/></svg>')}`;
 const CAPACITY = 8 * GB;
 const OTHER_USED = 3.1 * GB;
 
@@ -318,7 +320,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   read_qr_report: () => null,
   list_screenshots: () => [],
   read_core_icon: () => `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><circle cx="18" cy="18" r="12" fill="white"/></svg>')}`,
-  read_platform_image: () => `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="521" height="165"><rect width="100%" height="100%" fill="#000"/><rect x="190" y="50" width="140" height="70" rx="10" fill="#ddd"/></svg>')}`,
+  read_platform_image: (a) => mockCardBanners[String(a.platform || '')] ?? DEFAULT_MOCK_BANNER,
   // A 1x1 grey PNG, so cover previews have something to show.
   read_image_data_url: () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   list_journals: () => [],
@@ -798,7 +800,24 @@ const handlers: Record<string, (args: any) => unknown> = {
   },
   artwork_preview_local: (a) => platformFallbackArt({ id: 'custom', name: String(a.sourcePath || 'Custom').split('/').pop() || 'Custom', category: a.pocketMonochrome ? 'Pocket Monochrome' : 'Custom Image', manufacturer: String(a.fit || 'contain') }),
   artwork_plan_apply: (a) => ({ id: 'mock-art-plan-1', target_rel: a.slot === 'icon' ? `Cores/${a.targetId}/icon.bin` : `Platforms/_images/${a.targetId}.bin`, target_exists: true, existing_bytes: 171930, new_bytes: 171930, slot: a.slot, preview_data_url: platformFallbackArt({ id: String(a.targetId), name: String(a.targetId).toUpperCase(), category: 'Pocket Banner', manufacturer: String(a.packId || 'Local File') }) }),
-  artwork_execute_apply: (a) => { const rel = a.slot === 'icon' ? `Cores/${a.targetId}/icon.bin` : `Platforms/_images/${a.targetId}.bin`; mockCardBanners[String(a.targetId)] = platformFallbackArt({ id: String(a.targetId), name: String(a.targetId).toUpperCase(), category: 'Applied', manufacturer: String(a.packId || 'Custom') }); return { target_rel: rel, bytes_written: 171930, backup_path: '/Backups/omega/artwork/Platforms/_images/backup.bin' }; },
+  artwork_execute_apply: (a) => {
+    const id = String(a.targetId);
+    const key = `${a.slot || 'banner'}:${id}`;
+    if (!(key in mockCardOriginals)) {
+      mockCardOriginals[key] = mockCardBanners[id] ?? DEFAULT_MOCK_BANNER;
+    }
+    const rel = a.slot === 'icon' ? `Cores/${id}/icon.bin` : `Platforms/_images/${id}.bin`;
+    mockCardBanners[id] = platformFallbackArt({ id, name: id.toUpperCase(), category: 'Applied', manufacturer: String(a.packId || 'Custom') });
+    return { target_rel: rel, bytes_written: 171930, backup_path: '/Backups/omega/artwork/Platforms/_images/backup.bin' };
+  },
+  artwork_read_original: (a) => mockCardOriginals[`${a.slot || 'banner'}:${a.targetId}`] ?? null,
+  artwork_restore_original: (a) => {
+    const id = String(a.targetId);
+    const key = `${a.slot || 'banner'}:${id}`;
+    const orig = mockCardOriginals[key] ?? DEFAULT_MOCK_BANNER;
+    mockCardBanners[id] = orig;
+    return orig;
+  },
   artwork_plan_pack_apply: (a) => {
     const all = [
       { platform_id: 'gb', platform_name: 'Game Boy', category: 'Handheld', pack_entry: 'gb', target_rel: 'Platforms/_images/gb.bin', replaces_existing: true, preview_data_url: platformFallbackArt({ id: 'gb', name: 'GB', category: 'Handheld', manufacturer: String(a.packId) }) },

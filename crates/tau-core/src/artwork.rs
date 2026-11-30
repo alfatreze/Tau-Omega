@@ -564,6 +564,98 @@ fn write_card_bin_atomic(dest: &Path, bytes: &[u8], rel: &str) -> Result<(), Tau
     Ok(())
 }
 
+fn slot_bin_to_data_url(slot: ArtworkSlot, bytes: &[u8]) -> Result<String, TauError> {
+    match slot {
+        ArtworkSlot::Banner => bin_to_data_url(bytes),
+        ArtworkSlot::Icon => icon_bin_to_data_url(bytes),
+    }
+}
+
+fn ensure_original_snapshot(
+    card: &Path,
+    target_rel: &str,
+    backup_root: &Path,
+) -> Result<(), TauError> {
+    let source = card.join(target_rel);
+    if !source.is_file() {
+        return Ok(());
+    }
+    let original_dest = backup_root.join("originals").join(target_rel);
+    if original_dest.is_file() {
+        return Ok(());
+    }
+    let bytes = fs::read(&source)?;
+    if let Some(parent) = original_dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    sync::write_durable(&original_dest, &bytes)?;
+    Ok(())
+}
+
+fn find_original_backup(backup_root: &Path, target_rel: &str) -> Option<PathBuf> {
+    let direct = backup_root.join("originals").join(target_rel);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let Ok(entries) = fs::read_dir(backup_root) else {
+        return None;
+    };
+    let mut dirs: Vec<(String, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            if name.starts_with("artwork-") && e.path().is_dir() {
+                Some((name, e.path()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, dir) in dirs {
+        let candidate = dir.join(target_rel);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Reads the saved pre-override original artwork for an Analogue Pocket slot as a PNG data URL.
+pub fn read_original_preview(
+    backup_root: &Path,
+    slot: ArtworkSlot,
+    target_id: &str,
+) -> Result<Option<String>, TauError> {
+    let target_rel = slot_target_rel(slot, target_id)?;
+    let Some(path) = find_original_backup(backup_root, &target_rel) else {
+        return Ok(None);
+    };
+    let bytes = fs::read(&path)?;
+    Ok(Some(slot_bin_to_data_url(slot, &bytes)?))
+}
+
+/// Restores the saved original artwork `.bin` back onto an Analogue Pocket card and returns its preview URL.
+pub fn restore_original(
+    card: &Path,
+    slot: ArtworkSlot,
+    target_id: &str,
+    backup_root: &Path,
+) -> Result<String, TauError> {
+    ensure_backup_root_safe(backup_root, card)?;
+    let target_rel = slot_target_rel(slot, target_id)?;
+    let Some(path) = find_original_backup(backup_root, &target_rel) else {
+        return Err(TauError::e(
+            ErrorCode::NotFound,
+            "No original artwork backup is saved for this platform.",
+        ));
+    };
+    let bytes = fs::read(&path)?;
+    let dest = card.join(&target_rel);
+    write_card_bin_atomic(&dest, &bytes, &target_rel)?;
+    slot_bin_to_data_url(slot, &bytes)
+}
+
 /// Applies a reviewed single-artwork plan to an Analogue Pocket card with verified backup + read-back.
 pub fn execute_apply(
     card: &Path,
@@ -583,6 +675,7 @@ pub fn execute_apply(
     }
     let (new_bin, _) = prepare_slot_bin(slot, source)?;
     let backup_path = if plan.target_exists {
+        ensure_original_snapshot(card, &plan.target_rel, backup_root)?;
         let dir = unique_artwork_backup_dir(backup_root);
         backup_existing_file(card, &plan.target_rel, &dir)?
             .map(|p| p.to_string_lossy().into_owned())
@@ -750,8 +843,11 @@ pub fn execute_pack_apply(
     let mut backed_up = 0usize;
     if let Some(dir) = &backup_dir {
         for (rel, _, replaces) in &payloads {
-            if *replaces && backup_existing_file(card, rel, dir)?.is_some() {
-                backed_up += 1;
+            if *replaces {
+                ensure_original_snapshot(card, rel, backup_root)?;
+                if backup_existing_file(card, rel, dir)?.is_some() {
+                    backed_up += 1;
+                }
             }
         }
     }
@@ -1079,6 +1175,48 @@ mod tests {
         assert!(!clear_override(&root, key).unwrap());
         assert!(read_override_data_url(&root, key).unwrap().is_none());
         assert!(sanitize_override_key("../bad").is_err());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn original_snapshot_survives_multiple_applies_and_restores() {
+        let root = temp_dir("orig-restore");
+        let card = root.join("card");
+        let backup = root.join("backups");
+        let img_rel = "Platforms/_images/gb.bin";
+        fs::create_dir_all(card.join("Platforms/_images")).unwrap();
+        let original_bin = sample_banner_bin(10);
+        fs::write(card.join(img_rel), &original_bin).unwrap();
+
+        let pack_one = root.join("one.zip");
+        let pack_two = root.join("two.zip");
+        create_pack_zip(&pack_one, &[("Platforms/_images/gb.bin", sample_banner_bin(120))]);
+        create_pack_zip(&pack_two, &[("Platforms/_images/gb.bin", sample_banner_bin(220))]);
+
+        let src_one = ArtworkSource::Pack {
+            pack_zip: pack_one,
+            platform_id: "gb".into(),
+        };
+        let plan_one = plan_apply(&card, ArtworkSlot::Banner, "gb", &src_one).unwrap();
+        execute_apply(&card, ArtworkSlot::Banner, "gb", &src_one, &plan_one.id, &backup).unwrap();
+
+        let src_two = ArtworkSource::Pack {
+            pack_zip: pack_two,
+            platform_id: "gb".into(),
+        };
+        let plan_two = plan_apply(&card, ArtworkSlot::Banner, "gb", &src_two).unwrap();
+        execute_apply(&card, ArtworkSlot::Banner, "gb", &src_two, &plan_two.id, &backup).unwrap();
+
+        let original_preview = read_original_preview(&backup, ArtworkSlot::Banner, "gb")
+            .unwrap()
+            .expect("original preview should be present");
+        assert!(original_preview.starts_with("data:image/png;base64,"));
+        assert_eq!(original_preview, bin_to_data_url(&original_bin).unwrap());
+
+        let restored_preview = restore_original(&card, ArtworkSlot::Banner, "gb", &backup).unwrap();
+        assert_eq!(restored_preview, original_preview);
+        assert_eq!(fs::read(card.join(img_rel)).unwrap(), original_bin);
 
         let _ = fs::remove_dir_all(root);
     }

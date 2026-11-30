@@ -526,3 +526,30 @@ pub fn artwork_set_override(
 pub fn artwork_clear_override(app: tauri::AppHandle, override_key: String) -> Result<bool, TauError> {
     artwork::clear_override(&overrides_dir(&app)?, &override_key)
 }
+
+/// Reads the saved original pre-override artwork for an Analogue Pocket card slot as a PNG data URL.
+#[tauri::command(async)]
+pub fn artwork_read_original(
+    app: tauri::AppHandle,
+    slot: ArtworkSlot,
+    target_id: String,
+) -> Result<Option<String>, TauError> {
+    artwork::read_original_preview(&artwork_backup_root(&app)?, slot, &target_id)
+}
+
+/// Restores the saved original `.bin` artwork onto an Analogue Pocket card and returns its PNG preview URL.
+#[tauri::command(async)]
+pub fn artwork_restore_original(
+    app: tauri::AppHandle,
+    card: String,
+    slot: ArtworkSlot,
+    target_id: String,
+) -> Result<String, TauError> {
+    let _write = begin_card_write(&app, &card)?;
+    artwork::restore_original(
+        Path::new(&card),
+        slot,
+        &target_id,
+        &artwork_backup_root(&app)?,
+    )
+}

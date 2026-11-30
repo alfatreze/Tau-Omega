@@ -274,6 +274,8 @@ export const artworkSetOverride = (args: {
   sourcePath: args.sourcePath ?? null,
 });
 export const artworkClearOverride = (overrideKey: string) => invoke<boolean>('artwork_clear_override', { overrideKey });
+export const artworkReadOriginal = (slot: import('./types').ArtworkSlot, targetId: string) => invoke<string | null>('artwork_read_original', { slot, targetId });
+export const artworkRestoreOriginal = (card: string, slot: import('./types').ArtworkSlot, targetId: string) => invoke<string>('artwork_restore_original', { card, slot, targetId });
 
 export const gamebubCoreFiles = (card: string, coreId: string) => invoke<import('./types').GameBubCoreFilesView>('gamebub_core_files', { card, coreId });
 export const gamebubSetRomFolder = (card: string, coreId: string, folder: string | null) => invoke<string | null>('gamebub_set_rom_folder', { card, coreId, folder });

@@ -53,7 +53,6 @@
 
   const isGameEntry = (item: FileEntry) =>
     item.kind === 'Rom' || item.kind === 'Disk' || item.kind === 'Tape';
-  const isPicked = (z: string, rel: string) => (picked[z] ?? []).includes(rel);
   const togglePick = (z: string, rel: string) => {
     const cur = picked[z] ?? [];
     picked = {
@@ -311,7 +310,11 @@
           {#if genres.length}
             <label class="cf-select">
               <span class="sr">Filter by category</span>
-              <Select ariaLabel="Filter by category" bind:value={catFilter[zid]}>
+              <Select
+                ariaLabel="Filter by category"
+                value={catFilter[zid] ?? ''}
+                on:change={(e) => (catFilter = { ...catFilter, [zid]: e.currentTarget.value })}
+              >
                 <option value="">All categories</option>
                 {#each genres as g (g.name)}
                   <option value={g.name}>
@@ -323,7 +326,15 @@
           {/if}
           <label class="cf-select">
             <span class="sr">Sort</span>
-            <Select bind:value={sortBy[zid]}>
+            <Select
+              ariaLabel="Sort"
+              value={sortBy[zid] ?? 'name'}
+              on:change={(e) =>
+                (sortBy = {
+                  ...sortBy,
+                  [zid]: e.currentTarget.value as 'name' | 'size' | 'date',
+                })}
+            >
               <option value="name">Name</option>
               <option value="size">Largest</option>
               <option value="date">Newest</option>
@@ -332,11 +343,6 @@
           <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
         {/if}
         <span class="cf-actions">
-          {#if selectMode && f.entries.length}
-            <Button variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
-              Done
-            </Button>
-          {/if}
           <Button variant="secondary" size="sm" on:click={() => choose(f, false)}>
             Add files…
           </Button>
@@ -373,6 +379,9 @@
                   Remove {zonePicked.length} selected…
                 </Button>
               {/if}
+              <Button variant="secondary" size="sm" on:click={toggleSelectMode}>
+                Cancel
+              </Button>
             </div>
           </div>
         {/if}
@@ -385,9 +394,10 @@
                 {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
                 {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
+                {@const isSelected = selectMode && zonePicked.includes(item.rel_path)}
                 <article
                   class="cf-card"
-                  class:selected={isPicked(zid, item.rel_path)}
+                  class:selected={isSelected}
                   class:active-game={!selectMode && selectedGameRel === fullRel}
                   role="listitem"
                   use:lazyGameArt={{ platformId: artPlat, romName: item.name }}
@@ -397,6 +407,7 @@
                       type="button"
                       class="cf-cover-hit"
                       aria-label={selectMode ? `Select ${item.rel_path}` : `Open details for ${item.name}`}
+                      aria-pressed={selectMode ? isSelected : undefined}
                       on:click={() => (selectMode ? togglePick(zid, item.rel_path) : onSelectGame(item, f))}
                     >
                       {#if art?.data_url}
@@ -407,15 +418,6 @@
                         </span>
                       {/if}
                     </button>
-                    {#if selectMode}
-                      <input
-                        type="checkbox"
-                        class="cf-card-pick"
-                        aria-label={`Select ${item.rel_path}`}
-                        checked={isPicked(zid, item.rel_path)}
-                        on:change={() => togglePick(zid, item.rel_path)}
-                      />
-                    {/if}
                     {#if isGameEntry(item)}
                       <button
                         type="button"
@@ -451,8 +453,10 @@
                 {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
                 {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
+                {@const isSelected = selectMode && zonePicked.includes(item.rel_path)}
                 <div
                   class="cf-row"
+                  class:selected={isSelected}
                   class:active-game={!selectMode && selectedGameRel === fullRel}
                   role="listitem"
                   use:lazyGameArt={{ platformId: artPlat, romName: item.name }}
@@ -462,7 +466,7 @@
                       type="checkbox"
                       class="cf-pick"
                       aria-label={`Select ${item.rel_path}`}
-                      checked={isPicked(zid, item.rel_path)}
+                      checked={isSelected}
                       on:change={() => togglePick(zid, item.rel_path)}
                     />
                   {/if}
@@ -615,7 +619,7 @@
   .cf-sel-btns{display:flex;gap:6px;align-items:center}
   .cf-list{display:flex;flex-direction:column;border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;background:var(--bg-card)}
   .cf-row{height:40px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--bg-hover);font-size:12.5px}
-  .cf-row.active-game{background:var(--accent-soft-bg)}
+  .cf-row.selected,.cf-row.active-game{background:var(--accent-soft-bg)}
   .cf-row-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:transparent;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
   .cf-row-main:hover .cf-name{color:var(--accent)}
   .cf-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}
@@ -628,12 +632,12 @@
   .cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:14px}
   .cf-card{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;transition:border-color .14s ease}
   .cf-card:hover{border-color:var(--border-strong)}
-  .cf-card.selected,.cf-card.active-game{border-color:var(--accent);background:var(--accent-soft-bg)}
+  .cf-card.selected{border-color:var(--accent);background:var(--accent-soft-bg);box-shadow:0 0 0 1px var(--accent)}
+  .cf-card.active-game{border-color:var(--accent);background:var(--accent-soft-bg)}
   .cf-cover{position:relative;width:100%;aspect-ratio:1/1;background:var(--bg-sidebar);overflow:hidden}
   .cf-cover-hit{width:100%;height:100%;padding:0;background:transparent;display:grid;place-items:center;cursor:pointer}
   .cf-cover img{width:100%;height:100%;object-fit:cover;display:block}
   .cf-cover-fallback{color:var(--text-faint)}
-  .cf-card-pick{position:absolute;top:8px;left:8px;width:16px;height:16px;accent-color:var(--accent);cursor:pointer;z-index:2}
   .cf-card-art{position:absolute;top:8px;right:8px;padding:2px 8px;font-size:11px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:6px;opacity:0;transition:opacity .12s ease;z-index:2}
   .cf-card:hover .cf-card-art,.cf-card:focus-within .cf-card-art{opacity:1}
   .cf-card-art:hover{border-color:var(--accent);color:var(--accent)}

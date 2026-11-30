@@ -66,18 +66,25 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => localStorage.getItem('tau.coreFiles.viewMode')), 'grid');
   ok('Grid toggle switches to boxart cover cards and persists preference');
 
-  // Opt-in Select action inside options menu enables selection checkboxes in Grid view
+  // Opt-in Select action inside options menu enables border/color card selection in Grid view (no checkboxes)
   await panel().getByRole('button', { name: /More options/ }).first().click();
   await p.waitForTimeout(120);
   await p.getByRole('menuitem', { name: 'Select files' }).click();
   await p.waitForTimeout(150);
-  await panel().getByRole('checkbox', { name: 'Select Boktai 2 (USA).gba' }).check();
+  assert.equal(await panel().locator('.cf-card input[type="checkbox"]').count(), 0);
+  const pickBtn = panel().getByRole('button', { name: 'Select Boktai 2 (USA).gba' });
+  await pickBtn.click();
   await p.waitForTimeout(150);
-  assert.match(await panel().innerText(), /Remove 1 selected/);
-  await panel().getByRole('checkbox', { name: 'Select Boktai 2 (USA).gba' }).uncheck();
-  await panel().getByRole('button', { name: 'Done', exact: true }).click();
+  assert.equal(await pickBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(await panel().locator('.cf-card.selected').count(), 1);
+  assert.match(await panel().locator('.cf-selbar').innerText(), /Remove 1 selected/);
+  await pickBtn.click();
+  await p.waitForTimeout(120);
+  assert.equal(await panel().locator('.cf-card.selected').count(), 0);
+  await panel().locator('.cf-selbar').getByRole('button', { name: 'Cancel', exact: true }).click();
   await p.waitForTimeout(150);
-  ok('Options menu Select files action enables ROM selection checkboxes in Grid view');
+  assert.equal(await panel().locator('.cf-selbar').count(), 0);
+  ok('Options menu Select files uses border/color selection in Grid view and Cancel inside selbar');
 
   // Switch back to List view and verify preference updates
   await toggle.getByRole('button', { name: 'List' }).click();
