@@ -62,17 +62,26 @@
   let lightboxItems: { src: string; alt: string }[] = [];
   let lightboxIndex: number | null = null;
 
-  // Coverflow scroll, drag & announcement state
+  // Coverflow scroll, drag & live visual-focus state (committed details update on settle/release)
   let cfTrack: HTMLDivElement | undefined;
   let cfStatus = '';
   let cfScrollTimer: ReturnType<typeof setTimeout> | null = null;
+  let cfScrollRaf = 0;
   let suppressScrollUntil = 0;
   let suppressClickUntil = 0;
   let cfDragging = false;
+  let visualIndex = 0;
+  let lastSyncedActive = -1;
+  let lastCenteredKey = '';
 
   $: activeIndexRaw = games.findIndex((g) => g.key === activeKey);
   $: activeIndex = activeIndexRaw >= 0 ? activeIndexRaw : 0;
   $: activeGame = games[activeIndex] ?? null;
+  $: if (!cfDragging && activeIndex !== lastSyncedActive) {
+    lastSyncedActive = activeIndex;
+    visualIndex = activeIndex;
+  }
+  $: visualGame = games[visualIndex] ?? activeGame;
 
   $: if (activeGame && activeGame.key !== lastActiveKeyForVariant) {
     lastActiveKeyForVariant = activeGame.key;
@@ -92,10 +101,15 @@
   $: showPatcher = activeGame ? isKnownPatcherPlatform(activeGame.platformId) : false;
   $: if (activeTab === 'patcher' && !showPatcher) activeTab = 'overview';
 
-  $: activeHeroUrl = activeGame
-    ? ($gameArtMap[gameArtCacheKey(activeGame.platformId, activeVariant?.name ?? activeGame.primary.name)]?.data_url ??
-       $gameArtMap[gameArtCacheKey(activeGame.platformId, activeGame.primary.name)]?.data_url ??
-       details?.images[0]?.data_url ??
+  $: activeHeroUrl = visualGame
+    ? ($gameArtMap[
+        gameArtCacheKey(
+          visualGame.platformId,
+          visualGame.key === activeGame?.key ? (activeVariant?.name ?? visualGame.primary.name) : visualGame.primary.name,
+        )
+      ]?.data_url ??
+       $gameArtMap[gameArtCacheKey(visualGame.platformId, visualGame.primary.name)]?.data_url ??
+       (visualGame.key === activeGame?.key ? details?.images[0]?.data_url : null) ??
        null)
     : null;
 
@@ -274,6 +288,9 @@
     const wrapped = (idx + games.length) % games.length;
     const target = games[wrapped];
     if (!target) return;
+    visualIndex = wrapped;
+    lastSyncedActive = wrapped;
+    lastCenteredKey = target.key;
     if (target.key !== activeGame?.key) {
       onSelectGame(target.key);
       if (announce) cfStatus = `${target.title}, ${wrapped + 1} of ${games.length}`;
@@ -298,11 +315,11 @@
   }
 
   function nearestIndexFromScroll(): number {
-    if (!cfTrack) return activeIndex;
+    if (!cfTrack) return visualIndex;
     const slides = [...cfTrack.querySelectorAll<HTMLElement>('.gv-cf-slide')];
-    if (!slides.length) return activeIndex;
+    if (!slides.length) return visualIndex;
     const centerX = cfTrack.scrollLeft + cfTrack.clientWidth / 2;
-    let bestIdx = activeIndex;
+    let bestIdx = visualIndex;
     let bestDist = Infinity;
     for (let i = 0; i < slides.length; i++) {
       const s = slides[i];
@@ -318,7 +335,10 @@
   function handleTrackSettle() {
     if (!cfTrack || cfDragging || Date.now() < suppressScrollUntil) return;
     const bestIdx = nearestIndexFromScroll();
+    visualIndex = bestIdx;
     if (bestIdx !== activeIndex && games[bestIdx]) {
+      lastSyncedActive = bestIdx;
+      lastCenteredKey = games[bestIdx].key;
       onSelectGame(games[bestIdx].key);
       cfStatus = `${games[bestIdx].title}, ${bestIdx + 1} of ${games.length}`;
     }
@@ -326,6 +346,14 @@
 
   function onTrackScroll() {
     if (cfDragging || Date.now() < suppressScrollUntil) return;
+    if (!cfScrollRaf && typeof requestAnimationFrame !== 'undefined') {
+      cfScrollRaf = requestAnimationFrame(() => {
+        cfScrollRaf = 0;
+        if (cfTrack && !cfDragging && Date.now() >= suppressScrollUntil) {
+          visualIndex = nearestIndexFromScroll();
+        }
+      });
+    }
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
     cfScrollTimer = setTimeout(handleTrackSettle, 140);
   }
@@ -354,6 +382,7 @@
       }
       if (moved) {
         node.scrollLeft = startScroll - dx;
+        visualIndex = nearestIndexFromScroll();
       }
     };
 
@@ -387,16 +416,19 @@
     };
   }
 
-  $: if (cfTrack && games.length && activeIndex >= 0) {
+  $: if (cfTrack && activeGame && activeGame.key !== lastCenteredKey && !cfDragging) {
+    lastCenteredKey = activeGame.key;
     tick().then(() => centerCoverIndex(activeIndex, false));
   }
 
   onMount(() => {
     window.addEventListener('tau-game-art-changed', onArtChanged);
+    if (activeGame) lastCenteredKey = activeGame.key;
     tick().then(() => centerCoverIndex(activeIndex, false));
   });
   onDestroy(() => {
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
+    if (cfScrollRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(cfScrollRaf);
     window.removeEventListener('tau-game-art-changed', onArtChanged);
   });
 
@@ -453,7 +485,7 @@
         <button type="button" class="quiet gv-back" on:click={onBack}>
           ← Back to Files
         </button>
-        <span class="gv-pos">{activeIndex + 1} of {games.length}</span>
+        <span class="gv-pos">{visualIndex + 1} of {games.length}</span>
       </div>
 
       <!-- Coverflow strip -->
@@ -484,11 +516,11 @@
           on:scrollend={handleTrackSettle}
         >
           {#each games as g, i (g.key)}
-            {@const offset = Math.max(-4, Math.min(4, i - activeIndex))}
+            {@const offset = Math.max(-4, Math.min(4, i - visualIndex))}
             {@const art = $gameArtMap[gameArtCacheKey(g.platformId, g.primary.name)]}
             <div
               class="gv-cf-slide"
-              class:is-active={i === activeIndex}
+              class:is-active={i === visualIndex}
               style={`--cf-offset:${offset};--cf-abs:${Math.abs(offset)};`}
               role="group"
               aria-roledescription="slide"
@@ -498,7 +530,7 @@
               <button
                 type="button"
                 class="gv-cf-card"
-                aria-current={i === activeIndex ? 'true' : undefined}
+                aria-current={i === visualIndex ? 'true' : undefined}
                 aria-label={`${g.title}${g.variants.length > 1 ? ` (${g.variants.length} variations)` : ''}`}
                 title={g.title}
                 on:click={() => {
@@ -1122,7 +1154,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: 16px;
     background: var(--bg-card);
-    padding: 16px 20px 0;
+    padding: 12px 18px 0;
   }
 
   .gv-backdrop {
@@ -1167,12 +1199,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 10px;
+    margin-bottom: 4px;
   }
 
   .gv-back {
-    padding: 6px 12px;
-    font-size: 13px;
+    padding: 5px 10px;
+    font-size: 12.5px;
   }
 
   .gv-pos {
@@ -1186,19 +1218,19 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 4px 0 18px;
+    gap: 6px;
+    margin: 0 0 10px;
   }
 
   .gv-cf-nav {
     flex: none;
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
     border-radius: 999px;
     border: 1px solid var(--border-strong);
     background: var(--bg-surface);
     color: var(--text-strong);
-    font-size: 22px;
+    font-size: 20px;
     line-height: 1;
     display: grid;
     place-items: center;
@@ -1229,12 +1261,12 @@
     min-width: 0;
     display: flex;
     align-items: flex-start;
-    gap: 14px;
+    gap: 4px;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
     touch-action: pan-y;
-    padding: 10px calc(50% - 76px) 2px;
+    padding: 6px calc(50% - 68px) 2px;
     scrollbar-width: none;
     cursor: grab;
     user-select: none;
@@ -1258,19 +1290,19 @@
 
   .gv-cf-slide {
     flex: 0 0 auto;
-    width: 152px;
+    width: 136px;
     scroll-snap-align: center;
     transform-origin: center center;
-    transition: transform 0.22s ease, opacity 0.22s ease;
+    transition: transform 0.16s ease-out, opacity 0.16s ease-out;
     opacity: calc(1 - min(0.45, var(--cf-abs, 0) * 0.14));
-    transform: scale(calc(1 - min(0.16, var(--cf-abs, 0) * 0.06)));
+    transform: scale(calc(0.82 - min(0.18, max(0, var(--cf-abs, 1) - 1) * 0.07)));
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .gv-cf-slide:not(.is-active) {
       transform: perspective(1000px)
-        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -10deg))
-        scale(calc(1 - min(0.16, var(--cf-abs, 0) * 0.06)));
+        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -12deg))
+        scale(calc(0.82 - min(0.18, max(0, var(--cf-abs, 1) - 1) * 0.07)));
     }
   }
 
@@ -1298,18 +1330,18 @@
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    border-radius: 10px;
+    border-radius: 9px;
     overflow: hidden;
     background: var(--bg-surface);
     border: 1.5px solid var(--border);
     display: grid;
     place-items: center;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
   }
 
   .gv-cf-card[aria-current="true"] .gv-cf-art {
     border: 2px solid var(--accent);
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.24);
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.24);
   }
 
   .gv-cf-art img {
@@ -1325,14 +1357,14 @@
     position: relative;
     display: block;
     width: 100%;
-    height: 32px;
-    margin-top: 3px;
-    border-radius: 0 0 10px 10px;
+    height: 22px;
+    margin-top: 2px;
+    border-radius: 0 0 9px 9px;
     overflow: hidden;
     pointer-events: none;
-    opacity: 0.32;
-    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7) 0%, transparent 88%);
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7) 0%, transparent 88%);
+    opacity: 0.3;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, transparent 88%);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, transparent 88%);
   }
 
   .gv-cf-slide.is-active .gv-cf-reflect {
@@ -1343,11 +1375,11 @@
   .gv-cf-reflect-fill {
     display: block;
     width: 100%;
-    height: 152px;
+    height: 136px;
     object-fit: cover;
     transform: scaleY(-1);
-    transform-origin: center 16px;
-    filter: blur(5px);
+    transform-origin: center 11px;
+    filter: blur(4px);
   }
 
   .gv-cf-reflect-fill {
@@ -1384,7 +1416,7 @@
     align-items: flex-end;
     gap: 16px;
     flex-wrap: wrap;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
   }
 
   .gv-title-block {
@@ -1980,10 +2012,10 @@
       grid-template-columns: 1fr;
     }
     .gv-cf-slide {
-      width: 122px;
+      width: 112px;
     }
     .gv-cf-track {
-      padding-inline: calc(50% - 62px);
+      padding-inline: calc(50% - 56px);
     }
   }
 </style>

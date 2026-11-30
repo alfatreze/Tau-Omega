@@ -96,19 +96,23 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(await gv.locator('.gv-panel').innerText(), /About & Metadata[\s\S]*Kojima Productions[\s\S]*Nintendo/i);
   ok('Clicking a game opens full-page GameView with crisp titleless Coverflow, Overview action placement, and Metadata');
 
-  // Dragging horizontally across the coverflow track scrolls and snaps to another game
+  // Dragging horizontally across the coverflow updates visual focus immediately while deferring details until release
   const trackBox = await gv.locator('.gv-cf-track').boundingBox();
   assert.ok(trackBox, 'Expected coverflow track bounding box');
   await p.mouse.move(trackBox.x + trackBox.width * 0.65, trackBox.y + trackBox.height * 0.45);
   await p.mouse.down();
-  await p.mouse.move(trackBox.x + trackBox.width * 0.65 - 180, trackBox.y + trackBox.height * 0.45, { steps: 10 });
+  await p.mouse.move(trackBox.x + trackBox.width * 0.65 - 170, trackBox.y + trackBox.height * 0.45, { steps: 10 });
+  await p.waitForTimeout(80);
+  const midDragFocus = await gv.locator('.gv-cf-slide.is-active button').getAttribute('aria-label');
+  assert.doesNotMatch(midDragFocus || '', /Boktai 2/);
+  assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
   await p.mouse.up();
   await p.waitForTimeout(450);
   assert.doesNotMatch(await gv.locator('.gv-title').innerText(), /Boktai 2/);
   await gv.locator('.gv-cf-card[aria-label*="Boktai 2"]').click();
   await p.waitForTimeout(400);
   assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
-  ok('Dragging across Coverflow switches games and clicking restores Boktai 2');
+  ok('Dragging across Coverflow switches focused card immediately and updates details on release');
 
   // Media tab shows cached artwork + filtered Pocket screenshots (only Boktai 2's 5 shots, not all 24)
   await gv.getByRole('tab', { name: /Media/ }).click();
