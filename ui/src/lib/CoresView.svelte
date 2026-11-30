@@ -30,6 +30,13 @@
   import { artworkReadOverride, coreKeep, gamebubSetRomFolder, readPlatformImage } from './tau-api';
   import { gameArtCacheKey, gameArtMap } from './gameArtStore';
   import { disabledList, refreshDisabled, setCoresEnabled } from './coreStateStore';
+  import {
+    coreFavorites,
+    dragCoreToFavorites,
+    isFavoriteCore,
+    toggleFavoriteCore,
+    toggleFavoritePlatform,
+  } from './coreFavoritesStore';
   import CoreUpdates from './CoreUpdates.svelte';
   import { onFileDrop } from './dropTarget';
   import { openManualAdd } from './manualAddStore';
@@ -343,7 +350,7 @@
   let query = '';
   let catFilter = '';
   let makerFilter = '';
-  let statusFilter: 'all' | 'enabled' | 'disabled' | 'needs' = 'all';
+  let statusFilter: 'all' | 'favorites' | 'enabled' | 'disabled' | 'needs' = 'all';
   let filtersForCard = '';
   $: if (card !== filtersForCard) {
     filtersForCard = card;
@@ -358,19 +365,30 @@
     query = '';
   }
 
+  function handleFavDrop(added: number, label: string) {
+    if (added > 0) showToast(`Added ${label} to Favorites.`, 'success');
+    else showToast(`${label} is already in Favorites.`, 'info');
+  }
+
   $: allCoresCount = $coresGroups.reduce((n, g) => n + g.cores, 0);
   $: totalDisabled = $coresTreeStore.reduce((n, p) => n + p.cores.filter((c) => c.disabled).length, 0);
   $: totalNeeds = $coresTreeStore.reduce((n, p) => n + p.cores.filter((c) => c.missing > 0).length, 0);
+  $: totalFavorites = $coresTreeStore.reduce(
+    (n, p) => n + p.cores.filter((c) => !c.disabled && isFavoriteCore($coreFavorites, c.id)).length,
+    0,
+  );
   $: availableMakers = [...new Set($coresGroups.flatMap((g) => g.makers.map((m) => m.name).filter(Boolean)))].sort((a, b) => a.localeCompare(b));
   $: hasActiveFilters = !!(catFilter || makerFilter || statusFilter !== 'all');
 
-  function matchesStatus(n: PlatformNode): boolean {
+  function matchesStatus(n: PlatformNode, favs: string[] = $coreFavorites): boolean {
+    if (statusFilter === 'favorites') return n.cores.some((c) => !c.disabled && isFavoriteCore(favs, c.id));
     if (statusFilter === 'enabled') return n.cores.some((c) => !c.disabled);
     if (statusFilter === 'disabled') return n.cores.some((c) => c.disabled);
     if (statusFilter === 'needs') return n.cores.some((c) => c.missing > 0);
     return true;
   }
-  function coreMatchesStatus(c: { disabled?: boolean; missing: number }): boolean {
+  function coreMatchesStatus(c: { id?: string; disabled?: boolean; missing: number }, favs: string[] = $coreFavorites): boolean {
+    if (statusFilter === 'favorites') return !c.disabled && !!c.id && isFavoriteCore(favs, c.id);
     if (statusFilter === 'enabled') return !c.disabled;
     if (statusFilter === 'disabled') return !!c.disabled;
     if (statusFilter === 'needs') return c.missing > 0;
@@ -391,7 +409,7 @@
           const makers = g.makers
             .filter((m) => !makerFilter || m.name === makerFilter)
             .map((m) => {
-              const platforms = m.platforms.filter(matchesStatus);
+              const platforms = m.platforms.filter((p) => matchesStatus(p, $coreFavorites));
               return { ...m, platforms, cores: platforms.reduce((n, p) => n + p.cores.length, 0) };
             })
             .filter((m) => m.platforms.length > 0);
@@ -560,11 +578,28 @@
                 {/if}
               </div>
             {/if}
-            {#if detail?.platforms.length || (hasCoreUpdate && catalogMatch)}
+            {#if detail?.platforms.length || (hasCoreUpdate && catalogMatch) || (!isDisabled && detail)}
               <div class="cp-tags">
                 {#each detail?.platforms ?? [] as p (p.id)}
                   <Badge tone="neutral" className="cp-tag">{p.name}</Badge>
                 {/each}
+                {#if !isDisabled && detail}
+                  {@const isCoreFav = isFavoriteCore($coreFavorites, detail.id)}
+                  <Button
+                    variant={isCoreFav ? 'secondary' : 'ghost'}
+                    size="xs"
+                    className={isCoreFav ? 'cp-fav-btn active' : 'cp-fav-btn'}
+                    ariaLabel={isCoreFav ? `Remove ${detail.shortname || detail.id} from favorites` : `Add ${detail.shortname || detail.id} to favorites`}
+                    on:click={() => {
+                      if (!detail) return;
+                      const nowFav = toggleFavoriteCore(detail.id);
+                      showToast(nowFav ? `Added ${detail.shortname || detail.id} to Favorites.` : `Removed ${detail.shortname || detail.id} from Favorites.`, 'info');
+                    }}
+                  >
+                    <Icon name={isCoreFav ? 'star-fill' : 'star'} size={13} />
+                    {isCoreFav ? 'Favorited' : 'Favorite'}
+                  </Button>
+                {/if}
                 {#if hasCoreUpdate && catalogMatch}
                   <Button variant="primary" pill={true} on:click={() => (showHeaderUpdateSheet = true)}>
                     Update to {newestCoreVersion}…
@@ -678,21 +713,46 @@
       <ul class="ov-grid" aria-label={`${grp.cat}${m.name ? ', ' + m.name : ''}`}>
         {#each m.platforms as n (n.platform.id)}
           {@const st = cardMeta(n)}
-          <li use:observeBanner={n.platform.id}><button class="ov-card" class:has-disabled={st.disabled > 0} class:all-disabled={st.allDisabled} on:click={() => pickPlatform(n.platform.id)} aria-label={`${n.platform.name}, ${plural(n.cores.length, 'core')}${st.disabled ? `, ${st.disabled} disabled` : ''}. Open`}>
-            <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
-              <img src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: grp.cat, manufacturer: n.platform.manufacturer })} alt="" />
-              {#if st.disabled > 0}
-                <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
-                  <Icon name="prohibit" size={12} />
-                  {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
-                </Badge>
-              {/if}
-            </span>
-            <span class="ov-body">
-              <span class="ov-title-row"><strong>{n.platform.name}</strong>{#if n.platform.year}<small class="ov-year">{n.platform.year}</small>{/if}</span>
-              <span class="ov-n">{plural(n.cores.length, 'core')}{#if st.disabled}{' '}· <span class="ov-dis-txt">{st.disabled} disabled</span>{/if}{#if st.missing}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</span>
-            </span>
-          </button></li>
+          {@const enabledIds = n.cores.filter((c) => !c.disabled).map((c) => c.id)}
+          {@const isFav = enabledIds.some((id) => isFavoriteCore($coreFavorites, id))}
+          <li
+            class="ov-card-wrap"
+            use:observeBanner={n.platform.id}
+            use:dragCoreToFavorites={{ coreIds: enabledIds, label: n.platform.name, onDropAdded: handleFavDrop }}
+          >
+            <button class="ov-card" class:has-disabled={st.disabled > 0} class:all-disabled={st.allDisabled} on:click={() => pickPlatform(n.platform.id)} aria-label={`${n.platform.name}, ${plural(n.cores.length, 'core')}${st.disabled ? `, ${st.disabled} disabled` : ''}. Open`}>
+              <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
+                <img draggable="false" src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: grp.cat, manufacturer: n.platform.manufacturer })} alt="" />
+                {#if st.disabled > 0}
+                  <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
+                    <Icon name="prohibit" size={12} />
+                    {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
+                  </Badge>
+                {/if}
+              </span>
+              <span class="ov-body">
+                <span class="ov-title-row"><strong>{n.platform.name}</strong>{#if n.platform.year}<small class="ov-year">{n.platform.year}</small>{/if}</span>
+                <span class="ov-n">{plural(n.cores.length, 'core')}{#if st.disabled}{' '}· <span class="ov-dis-txt">{st.disabled} disabled</span>{/if}{#if st.missing}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</span>
+              </span>
+            </button>
+            {#if enabledIds.length}
+              <button
+                type="button"
+                class="ov-fav-btn"
+                class:is-fav={isFav}
+                data-no-drag="true"
+                aria-pressed={isFav}
+                aria-label={isFav ? `Remove ${n.platform.name} from favorites` : `Add ${n.platform.name} to favorites`}
+                title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                on:click={() => {
+                  const nowFav = toggleFavoritePlatform(enabledIds);
+                  showToast(nowFav ? `Added ${n.platform.name} to Favorites.` : `Removed ${n.platform.name} from Favorites.`, 'info');
+                }}
+              >
+                <Icon name={isFav ? 'star-fill' : 'star'} size={14} />
+              </button>
+            {/if}
+          </li>
         {/each}
       </ul>
     {/each}
@@ -725,7 +785,13 @@
     <div id="plat-panel-cores" role="tabpanel" aria-labelledby={platExts.length ? 'plat-tab-cores' : undefined} tabindex="-1">
     <ul class="core-list pv-list" aria-label={`Cores for ${node.platform.name}`}>
       {#each node.cores as c (c.id)}
-        <li class:has-en={c.disabled} class:pv-disabled={c.disabled}>
+        {@const isFav = !c.disabled && isFavoriteCore($coreFavorites, c.id)}
+        <li
+          class="pv-row"
+          class:has-en={c.disabled}
+          class:pv-disabled={c.disabled}
+          use:dragCoreToFavorites={{ coreIds: c.disabled ? [] : [c.id], label: c.shortname, onDropAdded: handleFavDrop }}
+        >
           <button class="pv-open" aria-label={`${c.shortname}, version ${c.version}. Open`} on:click={() => pickCore(node.platform.id, c.id)}>
             <span class="core-icon" aria-hidden="true">{c.shortname.slice(0, 2).toUpperCase()}</span>
             <span class="pv-main"><strong>{c.shortname}</strong><small>{c.id}</small></span>
@@ -733,6 +799,24 @@
             {#if c.disabled}<Badge tone="warn">Disabled on the Pocket</Badge>{/if}
             {#if c.missing}<Badge tone="warn">Needs {plural(c.missing, 'file')}</Badge>{/if}
           </button>
+          {#if !c.disabled}
+            <span class="pv-fav-wrap" data-no-drag="true">
+              <Button
+                variant="ghost"
+                size="xs"
+                iconOnly={true}
+                className={isFav ? 'pv-fav is-fav' : 'pv-fav'}
+                ariaLabel={isFav ? `Remove ${c.shortname} from favorites` : `Add ${c.shortname} to favorites`}
+                title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                on:click={() => {
+                  const nowFav = toggleFavoriteCore(c.id);
+                  showToast(nowFav ? `Added ${c.shortname} to Favorites.` : `Removed ${c.shortname} from Favorites.`, 'info');
+                }}
+              >
+                <Icon name={isFav ? 'star-fill' : 'star'} size={14} />
+              </Button>
+            </span>
+          {/if}
           {#if c.disabled}{#if c.missing}<Button variant="ghost" size="sm" className="pv-en" ariaLabel={`Open ${c.shortname} to add what it needs, then enable it`} on:click={() => pickCore(node.platform.id, c.id)}>Fix, then enable…</Button>{:else}<Button variant="primary" size="sm" className="pv-en" disabled={stateBusy} ariaLabel={`Enable ${c.shortname} on the Pocket`} on:click={() => showCores([c.id])}>Enable</Button>{/if}{/if}
         </li>
       {/each}
@@ -747,6 +831,7 @@
       <label class="ov-select"><span class="sr">Status</span>
         <Select ariaLabel="Status" bind:value={statusFilter} on:change={() => coresTab.set('browse')}>
           <option value="all">All statuses</option>
+          <option value="favorites">{totalFavorites ? `Favorites only (${totalFavorites})` : 'Favorites only'}</option>
           <option value="enabled">Enabled only</option>
           <option value="disabled">{totalDisabled ? `Disabled only (${totalDisabled})` : 'Disabled only'}</option>
           <option value="needs">{totalNeeds ? `Needs files (${totalNeeds})` : 'Needs files'}</option>
@@ -769,11 +854,36 @@
     {#if q}
       {#if hits.length}
         <ul class="core-list pv-list" aria-label="Search results">{#each hits as h (h.core.id)}
-          <li class:pv-disabled={h.core.disabled}><button class="pv-open" aria-label={`${h.core.shortname}, ${h.platform.name}. Open`} on:click={() => { query = ''; pickCore(h.platform.id, h.core.id); }}>
-            <span class="core-icon" aria-hidden="true"><Icon name={categoryIcon(h.category)} size={20} /></span>
-            <span class="pv-main"><strong>{h.core.shortname}</strong><small>{h.category} › {h.maker} › {h.platform.name} · {h.core.id}</small></span>
-            <span class="pv-ver">{h.core.version}</span>{#if h.core.disabled}<Badge tone="warn">Disabled on the Pocket</Badge>{/if}{#if h.core.missing}<Badge tone="warn">Needs {plural(h.core.missing, 'file')}</Badge>{/if}
-          </button></li>{/each}</ul>
+          {@const isFav = !h.core.disabled && isFavoriteCore($coreFavorites, h.core.id)}
+          <li
+            class="pv-row"
+            class:pv-disabled={h.core.disabled}
+            use:dragCoreToFavorites={{ coreIds: h.core.disabled ? [] : [h.core.id], label: h.core.shortname, onDropAdded: handleFavDrop }}
+          >
+            <button class="pv-open" aria-label={`${h.core.shortname}, ${h.platform.name}. Open`} on:click={() => { query = ''; pickCore(h.platform.id, h.core.id); }}>
+              <span class="core-icon" aria-hidden="true"><Icon name={categoryIcon(h.category)} size={20} /></span>
+              <span class="pv-main"><strong>{h.core.shortname}</strong><small>{h.category} › {h.maker} › {h.platform.name} · {h.core.id}</small></span>
+              <span class="pv-ver">{h.core.version}</span>{#if h.core.disabled}<Badge tone="warn">Disabled on the Pocket</Badge>{/if}{#if h.core.missing}<Badge tone="warn">Needs {plural(h.core.missing, 'file')}</Badge>{/if}
+            </button>
+            {#if !h.core.disabled}
+              <span class="pv-fav-wrap" data-no-drag="true">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  iconOnly={true}
+                  className={isFav ? 'pv-fav is-fav' : 'pv-fav'}
+                  ariaLabel={isFav ? `Remove ${h.core.shortname} from favorites` : `Add ${h.core.shortname} to favorites`}
+                  title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                  on:click={() => {
+                    const nowFav = toggleFavoriteCore(h.core.id);
+                    showToast(nowFav ? `Added ${h.core.shortname} to Favorites.` : `Removed ${h.core.shortname} from Favorites.`, 'info');
+                  }}
+                >
+                  <Icon name={isFav ? 'star-fill' : 'star'} size={14} />
+                </Button>
+              </span>
+            {/if}
+          </li>{/each}</ul>
       {:else}<EmptyState title={`Nothing matches “${query}”`} description="Try a core name, a platform or a manufacturer."><svelte:fragment slot="actions">{#if hasActiveFilters}<Button variant="secondary" size="sm" on:click={clearFilters}>Clear filters</Button>{/if}</svelte:fragment></EmptyState>{/if}
     {:else}
     <Tabs
@@ -817,21 +927,46 @@
               <ul class="ov-grid" aria-label={`${g.name}${m.name ? ', ' + m.name : ''}`}>
                 {#each m.platforms as n (n.platform.id)}
                   {@const st = cardMeta(n)}
-                  <li use:observeBanner={n.platform.id}><button class="ov-card" class:has-disabled={st.disabled > 0} class:all-disabled={st.allDisabled} on:click={() => pickPlatform(n.platform.id)} aria-label={`${n.platform.name}, ${plural(n.cores.length, 'core')}${st.disabled ? `, ${st.disabled} disabled` : ''}. Open`}>
-                    <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
-                      <img src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: g.name, manufacturer: n.platform.manufacturer })} alt="" />
-                      {#if st.disabled > 0}
-                        <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
-                          <Icon name="prohibit" size={12} />
-                          {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
-                        </Badge>
-                      {/if}
-                    </span>
-                    <span class="ov-body">
-                      <span class="ov-title-row"><strong>{n.platform.name}</strong>{#if n.platform.year}<small class="ov-year">{n.platform.year}</small>{/if}</span>
-                      <span class="ov-n">{plural(n.cores.length, 'core')}{#if st.disabled}{' '}· <span class="ov-dis-txt">{st.disabled} disabled</span>{/if}{#if st.missing}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</span>
-                    </span>
-                  </button></li>
+                  {@const enabledIds = n.cores.filter((c) => !c.disabled).map((c) => c.id)}
+                  {@const isFav = enabledIds.some((id) => isFavoriteCore($coreFavorites, id))}
+                  <li
+                    class="ov-card-wrap"
+                    use:observeBanner={n.platform.id}
+                    use:dragCoreToFavorites={{ coreIds: enabledIds, label: n.platform.name, onDropAdded: handleFavDrop }}
+                  >
+                    <button class="ov-card" class:has-disabled={st.disabled > 0} class:all-disabled={st.allDisabled} on:click={() => pickPlatform(n.platform.id)} aria-label={`${n.platform.name}, ${plural(n.cores.length, 'core')}${st.disabled ? `, ${st.disabled} disabled` : ''}. Open`}>
+                      <span class="ov-art" class:is-pocket-art={!!ovBanners[n.platform.id]} aria-hidden="true">
+                        <img draggable="false" src={ovBanners[n.platform.id] || platformFallbackArt({ id: n.platform.id, name: n.platform.name, category: g.name, manufacturer: n.platform.manufacturer })} alt="" />
+                        {#if st.disabled > 0}
+                          <Badge tone="warn" className={`ov-badge ${st.allDisabled ? 'ov-badge-all' : ''}`.trim()}>
+                            <Icon name="prohibit" size={12} />
+                            {st.allDisabled ? 'Disabled' : `${st.disabled}/${n.cores.length} disabled`}
+                          </Badge>
+                        {/if}
+                      </span>
+                      <span class="ov-body">
+                        <span class="ov-title-row"><strong>{n.platform.name}</strong>{#if n.platform.year}<small class="ov-year">{n.platform.year}</small>{/if}</span>
+                        <span class="ov-n">{plural(n.cores.length, 'core')}{#if st.disabled}{' '}· <span class="ov-dis-txt">{st.disabled} disabled</span>{/if}{#if st.missing}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</span>
+                      </span>
+                    </button>
+                    {#if enabledIds.length}
+                      <button
+                        type="button"
+                        class="ov-fav-btn"
+                        class:is-fav={isFav}
+                        data-no-drag="true"
+                        aria-pressed={isFav}
+                        aria-label={isFav ? `Remove ${n.platform.name} from favorites` : `Add ${n.platform.name} to favorites`}
+                        title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                        on:click={() => {
+                          const nowFav = toggleFavoritePlatform(enabledIds);
+                          showToast(nowFav ? `Added ${n.platform.name} to Favorites.` : `Removed ${n.platform.name} from Favorites.`, 'info');
+                        }}
+                      >
+                        <Icon name={isFav ? 'star-fill' : 'star'} size={14} />
+                      </button>
+                    {/if}
+                  </li>
                 {/each}
               </ul>
             {/each}
@@ -1006,6 +1141,7 @@
   .cp-creator-name{font-size:13.5px;font-weight:500;color:var(--text-secondary)}
   .cp-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
   :global(.cp-tag){background:var(--bg-elevated)!important;color:var(--text-secondary)!important;font-weight:500!important}
+  :global(.cp-fav-btn.active){color:var(--accent)!important;border-color:var(--accent-soft-border)!important;background:var(--accent-soft-bg)!important}
   .dis-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:13px;line-height:1.5}.dis-bar-btns{display:flex;gap:8px}
   .dis-banner{display:flex;gap:14px;align-items:center}
   .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}
@@ -1025,6 +1161,10 @@
   .plat-art-edit{position:absolute;right:10px;bottom:10px;opacity:0;transition:opacity .15s ease}
   .plat-art-wrap:hover .plat-art-edit,.plat-art-wrap:focus-within .plat-art-edit{opacity:1}
   .pv-list{list-style:none;margin:0;padding:0}.pv-list li{display:block;padding:0;border-bottom:1px solid var(--border)}.pv-list li:last-child{border:0}
+  .pv-list li.pv-row{display:flex;align-items:center;gap:6px;padding-right:10px}
+  .pv-list li.pv-row .pv-open{flex:1;min-width:0}
+  .pv-fav-wrap{flex:none;display:inline-flex}
+  :global(.pv-fav.is-fav){color:var(--accent)!important}
   .pv-open{width:100%;display:flex;align-items:center;gap:13px;padding:13px 16px;background:transparent;color:inherit;text-align:left}.pv-open:hover{background:var(--bg-card)}.pv-open:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .pv-main{flex:1;min-width:0;display:grid;gap:3px}.pv-main strong{font-size:14px}.pv-main small{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis}.pv-ver{font-size:12.5px;color:var(--text-secondary)}
   .pv-list li.pv-disabled{background:color-mix(in srgb,var(--warn-bg) 40%,transparent);box-shadow:inset 3px 0 0 var(--warn-border)}
@@ -1041,10 +1181,16 @@
   .ov-ic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--bg-card);color:var(--accent);margin-right:10px;vertical-align:middle}
   .ov-cat{margin:0 0 26px}.ov-cat h2{font-size:15px;margin:0 0 10px}.ov-cat h2 small{font-size:12px;font-weight:400;color:var(--text-muted);margin-left:6px}.ov-maker{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary);margin:14px 0 8px}
   .ov-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(236px,100%),1fr));gap:14px}
+  .ov-card-wrap{position:relative;user-select:none;-webkit-user-select:none}
   .ov-card{width:100%;display:flex;flex-direction:column;padding:0;overflow:hidden;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:12px;color:inherit;text-align:left;transition:border-color .14s ease}.ov-card:hover{border-color:var(--border-strong)}.ov-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .ov-fav-btn{position:absolute;top:8px;left:8px;z-index:2;width:28px;height:28px;padding:0;display:grid;place-items:center;border-radius:999px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-card) 88%,transparent);color:var(--text-secondary);cursor:pointer;opacity:0;transition:opacity .14s ease,border-color .14s ease,color .14s ease,background .14s ease;backdrop-filter:blur(4px)}
+  .ov-card-wrap:hover .ov-fav-btn,.ov-card-wrap:focus-within .ov-fav-btn,.ov-fav-btn.is-fav{opacity:1}
+  .ov-fav-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .ov-fav-btn.is-fav{border-color:var(--accent);color:var(--accent);background:var(--accent-soft-bg)}
+  .ov-fav-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .ov-art{position:relative;display:block;width:100%;aspect-ratio:521/165;background:#000;overflow:hidden;border-bottom:1px solid var(--border-subtle)}
   .ov-art.is-pocket-art{background:var(--pocket-art-bg)}
-  .ov-art img{display:block;width:100%;height:100%;object-fit:cover;transition:opacity .15s ease,filter .15s ease}
+  .ov-art img{display:block;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none;transition:opacity .15s ease,filter .15s ease}
   .ov-body{display:grid;gap:4px;padding:12px 14px 13px}
   .ov-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
   .ov-title-row strong{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
