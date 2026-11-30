@@ -9,7 +9,7 @@
   import { gameGroupKeyFor, groupGameEntries, type GameSaveItem } from './gameVariants';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
-  import { coresSelection, inspectorOpen, refreshCores } from './coresStore';
+  import { coresSelection, refreshCores } from './coresStore';
   import {
     coreFilesViewMode,
     displayGameTitle,
@@ -48,7 +48,7 @@
   export let coreId = '';
   export let reloadCard: () => void = () => {};
 
-  let tab: 'files' | 'saves' | 'settings' = 'files';
+  let tab: 'files' | 'saves' | 'settings' | 'core' = 'files';
   let info: GameBubInstalledCore | null = null;
   let filesView: GameBubCoreFilesView | null = null;
   let loading = true;
@@ -429,7 +429,7 @@
 </script>
 
 <header class="gb-head">
-  <div>
+  <div class="gb-head-stack">
     <nav class="crumbs" aria-label="Where you are">
       <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
       {#if activeGameGroup}
@@ -440,29 +440,31 @@
       {/if}
     </nav>
     {#if !activeGameGroup}
-      <h1 id="cores-title">{info?.core.name || coreId}</h1>
-      <p class="lede">{coreId}{info?.core.version ? ` · version ${info.core.version}` : ''} · Game Bub</p>
+      <div class="gb-head-card">
+        <div class="gb-head-art" aria-hidden="true">
+          <img
+            src={overrideBanner ||
+              platformFallbackArt({
+                id: inferredPlatform || coreId,
+                name: info?.core.name || coreId,
+                category: 'Handheld',
+                manufacturer: info?.core.author || 'Game Bub',
+              })}
+            alt=""
+          />
+        </div>
+        <span class="gb-head-logo" aria-hidden="true">
+          {(info?.core.name || coreId).slice(0, 2).toUpperCase()}
+        </span>
+        <div class="gb-head-id">
+          <h1 id="cores-title">{info?.core.name || coreId}</h1>
+          <p class="lede">
+            {info?.core.author ? `${info.core.author} · ` : ''}{coreId}{info?.core.version ? ` · v${info.core.version}` : ''} · Game Bub
+          </p>
+        </div>
+      </div>
     {/if}
   </div>
-  {#if info && !activeGameGroup}
-    <div class="gb-actions">
-      <button
-        type="button"
-        class="gb-side-btn"
-        class:active={$inspectorOpen}
-        aria-label={$inspectorOpen ? 'Hide details' : 'Show details'}
-        aria-expanded={$inspectorOpen}
-        aria-controls="gb-details-side"
-        on:click={() => inspectorOpen.update((v) => !v)}
-        title={$inspectorOpen ? 'Hide details (I)' : 'Show details (I)'}
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <line x1="15" y1="4" x2="15" y2="20" />
-        </svg>
-      </button>
-    </div>
-  {/if}
 </header>
 
 {#if removeError}<p class="gb-err" role="alert">{removeError}</p>{/if}
@@ -511,24 +513,36 @@
     />
   </div>
 {:else}
-  <div class="gb-grid" class:no-inspector={!$inspectorOpen}>
-    <div class="gb-main">
-      <div class="tabs" role="tablist" aria-label="Core sections">
-        <button id="gb-tab-files" role="tab" class:current={tab === 'files'} aria-selected={tab === 'files'} on:click={() => (tab = 'files')}>
-          Files{#if filesView?.roms.length}<span class="gb-tab-n">{filesView.roms.length}</span>{/if}
-          {#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
-        </button>
-        <button id="gb-tab-saves" role="tab" class:current={tab === 'saves'} aria-selected={tab === 'saves'} on:click={() => (tab = 'saves')}>
-          Saves{#if filesView?.saves.length}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
-        </button>
-        <button id="gb-tab-settings" role="tab" class:current={tab === 'settings'} aria-selected={tab === 'settings'} on:click={() => (tab = 'settings')}>
-          Settings{#if info.settings.length}<span class="gb-tab-n">{info.settings.length}</span>{/if}
-        </button>
-      </div>
+  <div class="gb-main">
+    <div class="tabs" role="tablist" aria-label="Core sections">
+      <button id="gb-tab-files" role="tab" class:current={tab === 'files'} aria-selected={tab === 'files'} on:click={() => (tab = 'files')}>
+        Files{#if filesView?.roms.length}<span class="gb-tab-n">{filesView.roms.length}</span>{/if}
+        {#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
+      </button>
+      <button id="gb-tab-saves" role="tab" class:current={tab === 'saves'} aria-selected={tab === 'saves'} on:click={() => (tab = 'saves')}>
+        Saves{#if filesView?.saves.length}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
+      </button>
+      <button id="gb-tab-settings" role="tab" class:current={tab === 'settings'} aria-selected={tab === 'settings'} on:click={() => (tab = 'settings')}>
+        Settings{#if info.settings.length}<span class="gb-tab-n">{info.settings.length}</span>{/if}
+      </button>
+      <button id="gb-tab-core" role="tab" class:current={tab === 'core'} aria-selected={tab === 'core'} on:click={() => (tab = 'core')}>
+        Core
+      </button>
+    </div>
 
-      <div class="gb-scroll" role="tabpanel">
-        {#if tab === 'files'}
-          {#if missingCount > 0}
+    <div class="gb-scroll" role="tabpanel">
+      {#if tab === 'files'}
+        {#if filesView}
+          <section class="gb-summary" aria-label="On this card">
+            <h3 class="gb-sum-title">On this card</h3>
+            <dl class="gb-sum-grid">
+              <div><dt>Games</dt><dd>{plural(filesView.roms.length, 'file')}</dd></div>
+              <div><dt>Saves</dt><dd>{plural(realSaves.length, 'save')} · {plural(saveStates.length, 'save state')}</dd></div>
+              <div><dt>Disk used</dt><dd>{size(filesView.total_rom_bytes + filesView.total_save_bytes)}</dd></div>
+            </dl>
+          </section>
+        {/if}
+        {#if missingCount > 0}
             <section class="gb-card warn">
               <h3>Needs attention</h3>
               {#if info.missing_bitstreams.length}
@@ -870,7 +884,7 @@
               {/if}
             </div>
           {/if}
-        {:else}
+        {:else if tab === 'settings'}
           <section class="gb-card">
             <h3>Core settings</h3>
             {#if !info.settings.length}
@@ -943,73 +957,62 @@
               {/if}
             {/if}
           </section>
+        {:else if tab === 'core'}
+          <div class="gb-core-grid">
+            <section class="gb-side">
+              <div class="gb-art-wrap">
+                <img class="gb-banner" src={overrideBanner || platformFallbackArt({ id: inferredPlatform || info.core.id, name: info.core.name || info.core.id, category: 'Handheld', manufacturer: info.core.author || 'Game Bub' })} alt="" />
+                <button type="button" class="gb-art-edit" on:click={() => (showArtPicker = true)}>Change image</button>
+              </div>
+              <div class="gb-side-body">
+                <div class="gb-side-title">
+                  <strong>{info.core.name || info.core.id}</strong>
+                  <small>{info.core.author || info.core.id}{info.core.release_date ? ` · ${info.core.release_date}` : ''}</small>
+                </div>
+                {#if info.core.description}<p class="gb-desc">{info.core.description}</p>{/if}
+                <dl class="gb-dl">
+                  <div><dt>Version</dt><dd>{info.core.version || 'Not stated'}</dd></div>
+                  {#if info.core.license}<div><dt>Licence</dt><dd>{info.core.license}</dd></div>{/if}
+                  <div><dt>Min firmware</dt><dd>{info.core.min_firmware || 'Not stated'}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="gb-side">
+              <div class="gb-side-body">
+                <h4>Hardware targets</h4>
+                {#if info.core.bitstreams.length}
+                  <ul class="gb-targets">
+                    {#each info.core.bitstreams as bs}
+                      {@const missing = info.missing_bitstreams.includes(bs.filename)}
+                      <li>
+                        <span><strong>{bs.target}</strong><small><code>{bs.filename}</code></small></span>
+                        {#if missing}<span class="chip warn">Missing</span>{:else}<span class="chip capable">Ready</span>{/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="gb-sub">No bitstreams listed in <code>core.json</code>.</p>
+                {/if}
+
+                {#if info.core.hardware.cartridge_enable || info.core.hardware.cartridge_selectable}
+                  <h4>Cartridge slot</h4>
+                  <p class="gb-sub">
+                    {info.core.hardware.cartridge_enable ? `Mode: ${info.core.hardware.cartridge_enable}` : 'Supported'}
+                    {info.core.hardware.cartridge_selectable ? ' · selectable' : ''}
+                  </p>
+                {/if}
+
+                <div class="gb-side-remove">
+                  <button class="danger-quiet" disabled={removeBusy || !!removePlan} on:click={startRemove}>
+                    {removeBusy && !removePlan ? 'Planning…' : 'Remove core…'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         {/if}
       </div>
     </div>
-
-    {#if $inspectorOpen}
-      <div id="gb-details-side" class="gb-side-shell">
-          <aside class="gb-side" aria-label={info.core.name || info.core.id}>
-            <div class="gb-art-wrap">
-              <img class="gb-banner" src={overrideBanner || platformFallbackArt({ id: inferredPlatform || info.core.id, name: info.core.name || info.core.id, category: 'Handheld', manufacturer: info.core.author || 'Game Bub' })} alt="" />
-              <button type="button" class="gb-art-edit" on:click={() => (showArtPicker = true)}>Change image</button>
-            </div>
-            <div class="gb-side-body">
-              <div class="gb-side-title">
-                <strong>{info.core.name || info.core.id}</strong>
-                <small>{info.core.author || info.core.id}{info.core.release_date ? ` · ${info.core.release_date}` : ''}</small>
-              </div>
-              {#if info.core.description}<p class="gb-desc">{info.core.description}</p>{/if}
-              <dl class="gb-dl">
-                <div><dt>Version</dt><dd>{info.core.version || 'Not stated'}</dd></div>
-                {#if info.core.license}<div><dt>Licence</dt><dd>{info.core.license}</dd></div>{/if}
-                <div><dt>Min firmware</dt><dd>{info.core.min_firmware || 'Not stated'}</dd></div>
-              </dl>
-
-              <h4>On this card</h4>
-              {#if filesView}
-                <dl class="gb-dl">
-                  <div><dt>Games</dt><dd>{plural(filesView.roms.length, 'file')}</dd></div>
-                  <div><dt>Saves</dt><dd>{plural(realSaves.length, 'save')} · {plural(saveStates.length, 'save state')}</dd></div>
-                  <div><dt>Disk used</dt><dd>{size(filesView.total_rom_bytes + filesView.total_save_bytes)}</dd></div>
-                </dl>
-              {:else}
-                <p class="gb-sub">Reading files…</p>
-              {/if}
-
-              <h4>Hardware targets</h4>
-              {#if info.core.bitstreams.length}
-                <ul class="gb-targets">
-                  {#each info.core.bitstreams as bs}
-                    {@const missing = info.missing_bitstreams.includes(bs.filename)}
-                    <li>
-                      <span><strong>{bs.target}</strong><small><code>{bs.filename}</code></small></span>
-                      {#if missing}<span class="chip warn">Missing</span>{:else}<span class="chip capable">Ready</span>{/if}
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <p class="gb-sub">No bitstreams listed in <code>core.json</code>.</p>
-              {/if}
-
-              {#if info.core.hardware.cartridge_enable || info.core.hardware.cartridge_selectable}
-                <h4>Cartridge slot</h4>
-                <p class="gb-sub">
-                  {info.core.hardware.cartridge_enable ? `Mode: ${info.core.hardware.cartridge_enable}` : 'Supported'}
-                  {info.core.hardware.cartridge_selectable ? ' · selectable' : ''}
-                </p>
-              {/if}
-
-              <div class="gb-side-remove">
-                <button class="danger-quiet" disabled={removeBusy || !!removePlan} on:click={startRemove}>
-                  {removeBusy && !removePlan ? 'Planning…' : 'Remove core…'}
-                </button>
-              </div>
-            </div>
-          </aside>
-      </div>
-    {/if}
-  </div>
   {#if showArtPicker}
     <ArtworkPickerSheet
       {card}
@@ -1035,10 +1038,24 @@
 {/if}
 
 <style>
-  .gb-head{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-right:52px}
+  .gb-head{flex:none;display:block;margin-bottom:12px}
+  .gb-head-stack{display:grid;gap:8px;min-width:0}
+  .gb-head-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg-card)}
+  .gb-head-art{flex:none;width:158px;aspect-ratio:521/165;border-radius:9px;overflow:hidden;background:var(--bg-sidebar);border:1px solid var(--border-subtle)}
+  .gb-head-art img{display:block;width:100%;height:100%;object-fit:cover}
+  .gb-head-logo{flex:none;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--bg-elevated);border:1px solid var(--border-subtle);color:var(--accent);font-weight:700}
+  .gb-head-id{flex:1 1 220px;min-width:0}
+  .gb-head-id h1{margin:0;font-size:clamp(20px,2.2vw,26px);line-height:1.15}
+  .gb-head-id .lede{margin:3px 0 0;overflow-wrap:anywhere}
+  .gb-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
+  .gb-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
+  .gb-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+  .gb-sum-grid>div{display:flex;align-items:baseline;gap:8px;font-size:13px}
+  .gb-sum-grid dt{color:var(--text-muted);font-size:12px}
+  .gb-sum-grid dd{margin:0;font-weight:600;color:var(--text-strong)}
+  .gb-core-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;align-items:start}
   .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
   .gb-game-scroll{flex:1;min-height:0;overflow:auto;padding-top:4px}
-  .gb-actions{display:flex;gap:8px;flex:none}
   .gb-err{margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-text);font-size:13px}
   .gb-note{font-size:13px;color:var(--text-muted)}
   .gb-rm-plan,.gb-plan{margin:0 0 14px;padding:13px 16px;border-radius:12px;border:1px solid var(--danger-border);background:var(--danger-bg);display:grid;gap:8px}
@@ -1049,13 +1066,7 @@
   .gb-plan-dest input[type=text]{font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:7px;padding:6px 10px;min-width:220px}
   .gb-check{display:flex !important;flex-direction:row !important;align-items:center;gap:6px;cursor:pointer}
   .gb-rm-btns{display:flex;gap:8px;margin-top:4px}
-  .gb-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:start}
-  .gb-grid.no-inspector{grid-template-columns:minmax(0,1fr)}
-  .gb-side-btn{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:9px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);cursor:pointer}
-  .gb-side-btn:hover{color:var(--text);border-color:var(--border-strong)}
-  .gb-side-btn.active{color:var(--accent);border-color:var(--accent-soft-border);background:var(--accent-soft-bg)}
-  .gb-side-shell{display:grid;gap:8px;align-content:start}
-  .gb-main{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .gb-main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{position:relative;padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0;display:inline-flex;align-items:center;gap:7px}
   .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
@@ -1145,6 +1156,5 @@
   .gb-targets{list-style:none;margin:0;padding:0;display:grid;gap:6px}
   .gb-targets li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--bg-app);border:1px solid var(--bg-hover);font-size:12.5px}
   .gb-targets small{display:block;font-size:11px;color:var(--text-muted)}
-  @media(max-width:1100px){.gb-grid{grid-template-columns:minmax(0,1fr)}}
   @media(max-width:720px){.gb-rom-date{display:none}}
 </style>

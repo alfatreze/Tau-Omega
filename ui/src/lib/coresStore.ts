@@ -12,11 +12,6 @@ export const coresTab = writable<'browse' | 'updates'>('browse');
 export const coresLoading = writable(false);
 export const coresError = writable('');
 
-let inspectorStart = true;
-try { inspectorStart = localStorage.getItem('tau.cores.inspector') !== '0'; } catch { /* per-viewer convenience */ }
-export const inspectorOpen = writable(inspectorStart);
-inspectorOpen.subscribe((v) => { try { localStorage.setItem('tau.cores.inspector', v ? '1' : '0'); } catch { /* ignore */ } });
-
 /** How many installed cores need something (a missing BIOS): the dot on the menu entry. */
 export const coresAttention = derived(coresTreeStore, (t) => t.reduce((n, p) => n + p.cores.filter((c) => c.missing > 0).length, 0));
 export const coresTotal = derived(coresTreeStore, (t) => t.reduce((n, p) => n + p.cores.length, 0));

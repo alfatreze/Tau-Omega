@@ -38,19 +38,23 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(await p.locator('.cores h1').innerText(), /Game Boy Advance/); assert.match(await p.locator('.cores').innerText(), /2 cores on this card/); ok('choosing a platform shows all its cores');
   assert.match(await p.locator('.pv-list').innerText(), /GBA[\s\S]*Needs 1 file[\s\S]*GBAlt/); ok('the platform page marks the core that needs a file');
 
-  // ---- core page: tabs, inspector
+  // ---- core page: enriched header (banner + logo + conditional update), tabs, Files card stats, and Core tab
   await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click(); await p.waitForTimeout(900);
-  assert.deepEqual(await p.getByRole('tab').allInnerTexts(), ['Files', 'Saves', 'Screenshots', 'Settings']); ok('a core opens with Files, Saves, Screenshots and Settings tabs');
+  assert.deepEqual(await p.getByRole('tab').allInnerTexts(), ['Files', 'Saves', 'Screenshots', 'Settings', 'Core']); ok('a core opens with Files, Saves, Screenshots, Settings and Core tabs');
   assert.equal(await tab('Files').getAttribute('aria-selected'), 'true'); ok('Files is the tab it opens on');
-  const detailsText = await p.getByRole('complementary', { name: /GBA/ }).innerText();
-  assert.match(detailsText, /Requirements & hardware[\s\S]*Pocket firmware\s*1\.1 or newer[\s\S]*Dock: Yes[\s\S]*On this card[\s\S]*Games\s*6 files/i);
-  assert.ok(!/Files needed/.test(detailsText)); ok('the details panel shows the core, its requirements and what is on the card without repeating Files needed');
-  await p.getByRole('button', { name: /Hide details/ }).click(); await p.waitForTimeout(150);
-  assert.equal(await p.locator('.ci').count(), 0); assert.equal(await p.evaluate(() => localStorage.getItem('tau.cores.inspector')), '0'); ok('the details panel can be hidden and the choice is remembered');
-  await p.keyboard.press('i'); await p.waitForTimeout(150);
-  assert.equal(await p.locator('.ci').count(), 1); ok('the I key shows it again');
+  assert.equal(await p.locator('#core-details').count(), 0);
+  assert.equal(await p.getByRole('button', { name: /Hide details|Show details/ }).count(), 0); ok('the right-hand sidebar and toggle button are removed');
+  assert.equal(await p.locator('.cp-head-card .cp-art img').count(), 1);
+  assert.equal(await p.locator('.cp-head-card .cp-logo').count(), 1);
+  assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to/ }).count(), 0); ok('core header shows platform image and logo, with no update button when none is available');
+  assert.match(await panel().innerText(), /On this card[\s\S]*Games\s*6 files[\s\S]*Saves[\s\S]*Disk used/i); ok('On this card stats live directly in the Files tab');
+  await tab('Core').click(); await p.waitForTimeout(300);
+  const coreTabText = await panel().innerText();
+  assert.match(coreTabText, /Requirements & hardware[\s\S]*Pocket firmware\s*1\.1 or newer[\s\S]*Dock: Yes[\s\S]*Remove core/i);
+  assert.ok(!/Files needed/.test(coreTabText)); ok('the Core tab shows core details, requirements and Remove core without repeating Files needed');
+  await tab('Files').click(); await p.waitForTimeout(100);
   await tab('Files').focus(); await p.keyboard.press('ArrowRight');
-  assert.equal(await tab('Saves').getAttribute('aria-selected'), 'true'); await p.keyboard.press('End'); assert.equal(await tab('Settings').getAttribute('aria-selected'), 'true'); await p.keyboard.press('Home'); ok('arrow keys, Home and End move between tabs');
+  assert.equal(await tab('Saves').getAttribute('aria-selected'), 'true'); await p.keyboard.press('End'); assert.equal(await tab('Core').getAttribute('aria-selected'), 'true'); await p.keyboard.press('Home'); ok('arrow keys, Home and End move between tabs');
   await tab('Files').click();
 
   // ---- Files
@@ -173,16 +177,22 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.getByRole('searchbox', { name: /Search cores/ }).fill('snes'); await p.waitForTimeout(250);
   assert.match(await p.locator('.cores').innerText(), /SNES[\s\S]*Console[\s\S]*Nintendo[\s\S]*agg23\.SNES/i); assert.equal(await p.locator('.pv-list li').count(), 1); ok('searching on the Cores page lists matching cores with their category, manufacturer and platform');
   await p.locator('.pv-open').click(); await p.waitForTimeout(700);
-  assert.match(await p.locator('.cores h1').innerText(), /SNES/); ok('picking a result opens that core');
+  assert.match(await p.locator('.cores h1').innerText(), /SNES/);
+  assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to 1\.4\.0/ }).count(), 1); ok('picking a result opens that core and shows Update button when an update is available');
+  await tab('Core').click(); await p.waitForTimeout(450);
+  assert.match(await panel().innerText(), /Marketplace[\s\S]*openfpga-library[\s\S]*12 stars[\s\S]*Version & updates[\s\S]*1\.4\.0 available/i); ok('Core tab brings in Marketplace metadata, stars, downloads, and version info');
+  await tree.locator('li[aria-level="1"] .nt-item', { hasText: 'Game Boy' }).first().click(); await p.waitForTimeout(500);
+  assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to/ }).count(), 0); ok('header hides Update button when core is already up to date');
   await tree.locator('li[aria-level="1"] .nt-item', { hasText: 'No platform' }).click(); await p.waitForTimeout(700);
   assert.match(await panel().innerText(), /No files yet/); ok('a single-core platform opens its core directly without an intermediate platform page');
 
-  // ---- Tau's library facts live with the core
+  // ---- Tau's library facts live in the Core tab
   await tree.getByRole('button', { name: 'Expand TAU' }).click().catch(() => {}); await p.waitForTimeout(150);
   await core('omega').click(); await p.waitForTimeout(900);
-  const ins = p.getByRole('complementary', { name: 'omega' });
-  assert.match(await ins.innerText(), /music library[\s\S]*Library ready[\s\S]*Tracks\s*7180[\s\S]*requirements/i); assert.equal(await ins.getByRole('button', { name: 'Open library' }).count(), 1); ok('a library core shows its tracks and Open library in the details panel');
-  assert.match(await ins.innerText(), /Refresh|library/i); ok('the library can be refreshed from there too');
+  await tab('Core').click(); await p.waitForTimeout(300);
+  const insText = await panel().innerText();
+  assert.match(insText, /music library[\s\S]*Library ready[\s\S]*Tracks\s*7180[\s\S]*requirements/i); assert.equal(await panel().getByRole('button', { name: 'Open library' }).count(), 1); ok('a library core shows its tracks and Open library in the Core tab');
+  assert.match(insText, /Refresh|library/i); ok('the library can be refreshed from there too');
   await core('GBA').click().catch(() => {});
 
   // ---- the Card page: overview and history, no core lists

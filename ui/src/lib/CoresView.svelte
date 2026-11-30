@@ -3,8 +3,10 @@
   // A core opens on Files; the right-hand details panel can be hidden and the choice is remembered.
   import { onDestroy, tick } from 'svelte';
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
+  import { modal } from './a11y';
+  import CoreDetailsTab from './CoreDetailsTab.svelte';
   import CoreFilesTab from './CoreFilesTab.svelte';
-  import CoreInspector from './CoreInspector.svelte';
+  import CoreInstall from './CoreInstall.svelte';
   import CoreSavesTab from './CoreSavesTab.svelte';
   import CoreScreenshotsTab from './CoreScreenshotsTab.svelte';
   import CoreSettingsTab from './CoreSettingsTab.svelte';
@@ -17,8 +19,7 @@
   import { gameGroupKeyFor, groupGameEntries, type GameSaveItem, type GameVariantFile, type GameVariantInput } from './gameVariants';
   import { extensionsForCore, extensionsForPlatform } from './coreExtensions';
   import { errorMessage } from './backend';
-  import { readPlatformImage } from './tau-api';
-  import { coreDetail, coreFiles, coreKeep } from './tau-api';
+  import { coreDetail, coreFiles, coreKeep, marketplaceCatalog, readCoreIcon, readPlatformImage } from './tau-api';
   import { gameArtCacheKey, gameArtMap } from './gameArtStore';
   import { disabledList, refreshDisabled, setCoresEnabled } from './coreStateStore';
   import CoreUpdates from './CoreUpdates.svelte';
@@ -28,22 +29,25 @@
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
-  import { coresGroups, coresSelection, coresTab, coresTreeStore, findCore, inspectorOpen, refreshCores } from './coresStore';
+  import { coresGroups, coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './coresStore';
   import { plural } from './coresFormat';
   import { platformFallbackArt } from './platformArt';
   import { showToast } from './toastStore';
-  import type { Core, CoreDetail, CoreFiles, FileEntry, FolderListing, PlatformNode } from './types';
+  import type { CatalogCore, Core, CoreDetail, CoreFiles, FileEntry, FolderListing, PlatformNode } from './types';
   export let card = '';
   /** The card-level core records (library facts) and what to do with them. */
   export let cores: Core[] = []; export let openLibrary: (c: Core) => void = () => {}; export let reloadCard: () => void = () => {};
 
-  type BaseTab = 'files' | 'saves' | 'screens' | 'settings';
-  const BASE_TABS: [string, string][] = [['files', 'Files'], ['saves', 'Saves'], ['screens', 'Screenshots'], ['settings', 'Settings']];
+  type BaseTab = 'files' | 'saves' | 'screens' | 'settings' | 'core';
+  const BASE_TABS: [string, string][] = [['files', 'Files'], ['saves', 'Saves'], ['screens', 'Screenshots'], ['settings', 'Settings'], ['core', 'Core']];
   let tab = 'files';
   let platTab = 'cores';
   let platTabFor = '';
   let detail: CoreDetail | null = null; let files: CoreFiles | null = null; let error = ''; let loadedFor = '';
   let filesTab: CoreFilesTab | undefined; let banner: string | null = null; let bannerFor = ''; let showPlatArtPicker = false;
+  let coreIcon: string | null = null; let coreBanner: string | null = null; let catalogMatch: CatalogCore | null = null;
+  let showCoreArtPicker = false; let showHeaderUpdateSheet = false;
+  let coreMetaFor = '';
   let activeGameKey = '';
   let activeVariantRel = '';
   let gameArtTarget: { platformId: string; platformName: string; romName: string } | null = null;
@@ -130,10 +134,56 @@
     banner = null;
     readPlatformImage(card, node.platform.id).then((u) => (banner = u)).catch(() => (banner = null));
   } else if (!node && bannerFor) { bannerFor = ''; banner = null; }
+  $: corePrimaryPlatform = detail?.platforms[0] ?? null;
+  $: coreBannerPlatform = detail?.platforms.find((p) => p.has_image)?.id ?? corePrimaryPlatform?.id ?? '';
+
+  function cmpSemver(a: string, b: string): number {
+    const pa = a.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+    const pb = b.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  $: newestCoreVersion = catalogMatch?.version || '';
+  $: hasCoreUpdate = !!newestCoreVersion && !!detail?.version && cmpSemver(newestCoreVersion, detail.version) > 0;
+
+  async function loadCoreMeta(c: string, d: CoreDetail) {
+    const key = `${c}|${d.id}`;
+    coreMetaFor = key;
+    coreIcon = null;
+    coreBanner = null;
+    catalogMatch = null;
+    const platId = d.platforms.find((p) => p.has_image)?.id ?? d.platforms[0]?.id ?? '';
+    const [ic, bn, cat] = await Promise.all([
+      readCoreIcon(c, d.id).catch(() => null),
+      platId ? readPlatformImage(c, platId).catch(() => null) : Promise.resolve(null),
+      marketplaceCatalog(false).catch(() => null),
+    ]);
+    if (coreMetaFor !== key) return;
+    coreIcon = ic;
+    coreBanner = bn;
+    catalogMatch = cat?.catalog.cores.find((x) => x.id.toLowerCase() === d.id.toLowerCase()) ?? null;
+  }
+
+  $: if (card && detail && `${card}|${detail.id}` !== coreMetaFor) {
+    void loadCoreMeta(card, detail);
+  } else if (!detail && coreMetaFor) {
+    coreMetaFor = '';
+    coreIcon = null;
+    coreBanner = null;
+    catalogMatch = null;
+  }
+
   function onArtworkChanged(e: Event) {
     const pid = (e as CustomEvent<{ platformId?: string }>).detail?.platformId;
     if (card && node && (!pid || pid === node.platform.id)) {
       readPlatformImage(card, node.platform.id).then((u) => (banner = u)).catch(() => (banner = null));
+    }
+    if (card && coreBannerPlatform && (!pid || pid === coreBannerPlatform)) {
+      readPlatformImage(card, coreBannerPlatform).then((u) => (coreBanner = u)).catch(() => (coreBanner = null));
     }
     if (pid) {
       if (ovBannerRequested.has(pid)) loadOvBanner(pid, true);
@@ -144,7 +194,7 @@
   if (typeof window !== 'undefined') window.addEventListener('tau-artwork-changed', onArtworkChanged);
 
   async function load(id: string) {
-    loadedFor = `${card}|${id}`; error = ''; detail = null; files = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null;
+    loadedFor = `${card}|${id}`; error = ''; detail = null; files = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null; showHeaderUpdateSheet = false; showCoreArtPicker = false;
     try { [detail, files] = await Promise.all([coreDetail(card, id), coreFiles(card, id)]); }
     catch (e) { error = errorMessage(e); }
   }
@@ -182,10 +232,6 @@
     if (next < 0) return;
     e.preventDefault(); tab = visibleTabs[next][0];
     tick().then(() => document.getElementById(`cores-tab-${tab}`)?.focus());
-  }
-  function onKey(e: KeyboardEvent) {
-    const t = e.target as HTMLElement | null;
-    if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && $coresSelection.core && t?.tagName !== 'INPUT' && t?.tagName !== 'SELECT' && t?.tagName !== 'TEXTAREA') { e.preventDefault(); inspectorOpen.update((v) => !v); }
   }
   // A category page (`c:Console`) or a manufacturer page (`m:Console/Nintendo`), chosen in the menu.
   $: grp = (() => {
@@ -342,7 +388,6 @@
   const pickCore = (platform: string, core: string) => coresSelection.set({ platform, core });
   onDestroy(() => {});
 </script>
-<svelte:window on:keydown={onKey} />
 <section class="page cores" class:has-core={!!$coresSelection.core && !!card} aria-labelledby="cores-title">
   {#if !card}
     <header><div><p class="eyebrow">CORES</p><h1 id="cores-title">Cores</h1><p class="lede">Open a card to see the cores on it, organised by platform.</p></div></header>
@@ -350,7 +395,7 @@
     <GameBubCoreView {card} coreId={$coresSelection.core} {reloadCard} />
   {:else if $coresSelection.core}
     <header class="cp-head">
-      <div>
+      <div class="cp-head-stack">
         <nav class="crumbs" aria-label="Where you are">
           <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
           {#if node && node.cores.length > 1}<span aria-hidden="true">›</span><button class="quiet" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</button>{/if}
@@ -362,28 +407,41 @@
           {/if}
         </nav>
         {#if !activeGameGroup}
-          <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
-          <p class="lede">{$coresSelection.core}{detail?.version ? ` · version ${detail.version}` : ''}</p>
+          <div class="cp-head-card">
+            <div class="cp-art" class:is-pocket-art={!!coreBanner} aria-hidden="true">
+              <img
+                src={coreBanner ||
+                  platformFallbackArt({
+                    id: corePrimaryPlatform?.id ?? detail?.id ?? $coresSelection.core,
+                    name: corePrimaryPlatform?.name ?? row?.shortname ?? detail?.shortname ?? $coresSelection.core,
+                    category: corePrimaryPlatform?.category,
+                    manufacturer: corePrimaryPlatform?.manufacturer,
+                  })}
+                alt=""
+              />
+            </div>
+            <span class="cp-logo" aria-hidden="true">
+              {#if coreIcon}
+                <img src={coreIcon} alt="" width="34" height="34" />
+              {:else}
+                {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
+              {/if}
+            </span>
+            <div class="cp-id">
+              <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
+              <p class="lede">
+                {detail?.author || row?.author || ''}{#if corePrimaryPlatform}{(detail?.author || row?.author ? ' · ' : '')}{corePrimaryPlatform.name}{#if corePrimaryPlatform.year}{' ('}{corePrimaryPlatform.year}{')'}{/if}{/if} · {$coresSelection.core}{detail?.version ? ` · v${detail.version}` : ''}
+              </p>
+            </div>
+            {#if hasCoreUpdate && catalogMatch}
+              <div class="cp-actions">
+                <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
+                  Update to {newestCoreVersion}…
+                </button>
+              </div>
+            {/if}
+          </div>
         {/if}
-      </div>
-      <div class="cp-actions">
-      {#if detail && !activeGameGroup}
-        <button
-          type="button"
-          class="cp-side-btn"
-          class:active={$inspectorOpen}
-          aria-label={$inspectorOpen ? 'Hide details' : 'Show details'}
-          aria-expanded={$inspectorOpen}
-          aria-controls="core-details"
-          on:click={() => inspectorOpen.update((v) => !v)}
-          title={$inspectorOpen ? 'Hide details (I)' : 'Show details (I)'}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <line x1="15" y1="4" x2="15" y2="20" />
-          </svg>
-        </button>
-      {/if}
       </div>
     </header>
     {#if isDisabled && detail}<p class="dis-banner" role="status"><button class="primary dis-on" disabled={stateBusy} on:click={() => setVisible(detail?.id ?? '', true)}>Enable on the Pocket</button><span><strong>Disabled on the Pocket.</strong> The Pocket does not list this core. {files && files.missing.length ? `It still needs ${files.missing.map((m) => m.filename).join(', ')}: add ${files.missing.length === 1 ? 'it' : 'them'} in Files, then open Settings and switch “Visible on the Pocket” on.` : 'Open Settings and switch “Visible on the Pocket” on to bring it back.'}</span></p>{/if}
@@ -410,35 +468,29 @@
         />
       </div>
     {:else}
-      <div class="cores-grid" class:no-inspector={!$inspectorOpen}>
-        <div class="cores-main">
-          <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
-            {#each visibleTabs as [id, label]}
-              <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</button>
-            {/each}
-          </div>
-          <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
-            {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={activeVariantRel} onSelectGame={openGameDetails} changed={reload} />
-            {:else if tab === 'saves'}<CoreSavesTab {files} />
-            {:else if tab === 'screens'}{#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
-            {:else if tab === 'settings'}{#key detail.id}<CoreSettingsTab {card} {detail} {files} {isDisabled} {stateBusy} {confirmEnable} setVisible={(on) => setVisible(detail?.id ?? '', on)} cancelEnable={() => (confirmEnable = false)} {addMissing} changed={reload} />{/key}
-            {:else}
-              {#each coreExts as ext (ext.id)}
-                {#if tab === ext.id}<svelte:component this={ext.component} {card} />{/if}
-              {/each}
-            {/if}
-          </div>
+      {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
+      <div class="cores-main">
+        <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
+          {#each visibleTabs as [id, label]}
+            <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</button>
+          {/each}
         </div>
-        {#if $inspectorOpen}
-          {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
-          <div id="core-details" class="cores-side">
-            <CoreInspector
+        <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
+          {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={activeVariantRel} onSelectGame={openGameDetails} changed={reload} />
+          {:else if tab === 'saves'}<CoreSavesTab {files} />
+          {:else if tab === 'screens'}{#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
+          {:else if tab === 'settings'}{#key detail.id}<CoreSettingsTab {card} {detail} {files} {isDisabled} {stateBusy} {confirmEnable} setVisible={(on) => setVisible(detail?.id ?? '', on)} cancelEnable={() => (confirmEnable = false)} {addMissing} changed={reload} />{/key}
+          {:else if tab === 'core'}
+            <CoreDetailsTab
               {card}
               {detail}
-              {files}
               lib={matchedLib && isMusicCoreAllowed(matchedLib, $musicFeatures) ? matchedLib : null}
+              icon={coreIcon}
+              banner={coreBanner}
+              {catalogMatch}
               {openLibrary}
               libraryChanged={reloadCard}
+              onOpenArtwork={() => (showCoreArtPicker = true)}
               onCoreRemoved={() => {
                 reloadCard();
                 coresSelection.set({ platform: '', core: '' });
@@ -448,8 +500,12 @@
                 void load(detail?.id ?? $coresSelection.core);
               }}
             />
-          </div>
-        {/if}
+          {:else}
+            {#each coreExts as ext (ext.id)}
+              {#if tab === ext.id}<svelte:component this={ext.component} {card} />{/if}
+            {/each}
+          {/if}
+        </div>
       </div>
     {/if}
   {:else if grp}
@@ -677,12 +733,75 @@
     close={() => (showPlatArtPicker = false)}
   />
 {/if}
+{#if showCoreArtPicker && coreBannerPlatform && detail}
+  <ArtworkPickerSheet
+    {card}
+    device="analogue_pocket"
+    title={`Artwork — ${corePrimaryPlatform?.name || detail.shortname}`}
+    platformId={coreBannerPlatform}
+    targetId={coreBannerPlatform}
+    currentUrl={coreBanner}
+    onApplied={(u) => { if (u) coreBanner = u; }}
+    close={() => (showCoreArtPicker = false)}
+  />
+{/if}
+{#if showHeaderUpdateSheet && catalogMatch && detail}
+  <div class="cp-upd-backdrop" role="presentation" on:click={() => (showHeaderUpdateSheet = false)}></div>
+  <div
+    class="cp-upd-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-label={`Update ${detail.shortname || detail.id}`}
+    use:modal
+  >
+    <div class="cp-upd-head">
+      <div>
+        <p class="eyebrow">CORE UPDATE</p>
+        <h3>Update to {newestCoreVersion}</h3>
+      </div>
+      <button type="button" class="quiet" aria-label="Close" on:click={() => (showHeaderUpdateSheet = false)}>
+        ✕
+      </button>
+    </div>
+    <div class="cp-upd-body">
+      {#key `${catalogMatch.id}|${newestCoreVersion}`}
+        <CoreInstall
+          coreId={catalogMatch.id}
+          {card}
+          version=""
+          label={`Review update to ${newestCoreVersion}`}
+          on:installed={() => {
+            showHeaderUpdateSheet = false;
+            showToast(`Updated ${detail?.shortname || detail?.id} to ${newestCoreVersion}.`);
+            reloadCard();
+            void load(detail?.id ?? $coresSelection.core);
+          }}
+        />
+      {/key}
+    </div>
+  </div>
+{/if}
 <style>
   .cores-note{font-size:13px;color:var(--text-muted)}
-  .cp-actions{display:flex;align-items:center;gap:10px;flex:none}
-  .cp-side-btn{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:9px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);cursor:pointer}
-  .cp-side-btn:hover{color:var(--text);border-color:var(--border-strong)}
-  .cp-side-btn.active{color:var(--accent);border-color:var(--accent-soft-border);background:var(--accent-soft-bg)}
+  .cp-head{flex:none;display:block;margin-bottom:12px}
+  .cp-head-stack{display:grid;gap:8px;min-width:0}
+  .cp-head-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg-card)}
+  .cp-art{flex:none;width:158px;aspect-ratio:521/165;border-radius:9px;overflow:hidden;background:#000;border:1px solid var(--border-subtle)}
+  .cp-art.is-pocket-art{background:var(--pocket-art-bg)}
+  .cp-art img{display:block;width:100%;height:100%;object-fit:cover}
+  .cp-art.is-pocket-art img{filter:var(--pocket-art-filter)}
+  .cp-logo{flex:none;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--bg-elevated);border:1px solid var(--border-subtle);color:var(--accent);font-weight:700}
+  .cp-logo img{width:32px;height:32px;image-rendering:pixelated;filter:var(--pocket-art-filter)}
+  .cp-id{flex:1 1 220px;min-width:0}
+  .cp-id h1{margin:0;font-size:clamp(20px,2.2vw,26px);line-height:1.15}
+  .cp-id .lede{margin:3px 0 0;overflow-wrap:anywhere}
+  .cp-actions{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}
+  .cp-upd-btn{white-space:nowrap}
+  .cp-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);backdrop-filter:blur(4px);z-index:65}
+  .cp-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 32px));max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:66;overflow:hidden}
+  .cp-upd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
+  .cp-upd-head h3{margin:2px 0 0;font-size:17px}
+  .cp-upd-body{padding:16px 20px;overflow:auto}
   .dis-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:13px;line-height:1.5}.dis-bar-btns{display:flex;gap:8px}
   .dis-banner{display:flex;gap:14px;align-items:center}.dis-banner .dis-on{flex:none}
   .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}.pv-en{flex:none;white-space:nowrap}
@@ -691,13 +810,10 @@
   .dis::global(code){font-size:11.5px}
   /* A core's page is one screen tall: the header and tabs stay put, the content and the details column each scroll on their own. */
   .cores.has-core{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;max-width:none;padding:20px 28px 0}
-  .cp-head{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
-  .cores-main{display:flex;flex-direction:column;min-height:0;min-width:0}.cores-main .tabs{flex:none}
+  .cores-main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}.cores-main .tabs{flex:none}
   .cores-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 36px 0}
   .cores-game-scroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 0 0}
-  .cores-side{min-height:0;overflow:auto;padding:2px 2px 24px 0}
   .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
-  .cores-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:24px;align-items:stretch}.cores-grid.no-inspector{grid-template-columns:minmax(0,1fr)}
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{position:relative;padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}
   .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
@@ -746,5 +862,6 @@
   .ov-card.all-disabled .ov-art:not(.is-pocket-art) img{opacity:.45;filter:grayscale(.8)}
   .ov-card.all-disabled .ov-title-row strong{color:var(--text-secondary)}
   .ov-dis-txt{color:var(--warn-text);font-weight:600}
-  @media(max-width:1100px){.cores.has-core{overflow:visible}.cores-grid{grid-template-columns:minmax(0,1fr)}.cores-scroll,.cores-side{overflow:visible}}
+  @media(max-width:1100px){.cores.has-core{overflow:visible}.cores-scroll{overflow:visible}}
+  @media(max-width:640px){.cp-art{width:100%;max-width:220px}}
 </style>

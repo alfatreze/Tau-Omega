@@ -40,6 +40,18 @@
 
   const isGameEntry = (item: FileEntry) =>
     item.kind === 'Rom' || item.kind === 'Disk' || item.kind === 'Tape';
+
+  $: cardStats = (() => {
+    const roms = files.folders
+      .filter((f) => f.folder.role === 'AssetsShared' || f.folder.role === 'AssetsCore')
+      .reduce((n, f) => n + f.entries.filter((e) => !e.support && isGameEntry(e)).length, 0);
+    const saves = files.folders
+      .filter((f) => f.folder.role === 'SavesShared' || f.folder.role === 'SavesCore')
+      .reduce((n, f) => n + f.total_files, 0);
+    const states = files.folders.find((f) => f.folder.role === 'SaveStates')?.total_files ?? 0;
+    const bytes = files.folders.reduce((n, f) => n + f.total_bytes, 0);
+    return { roms, saves, states, bytes };
+  })();
   const isPicked = (z: string, rel: string) => (picked[z] ?? []).includes(rel);
   const togglePick = (z: string, rel: string) => {
     const cur = picked[z] ?? [];
@@ -214,6 +226,15 @@
       </ul>
     </section>
   {/if}
+
+  <section class="cf-summary" aria-label="On this card">
+    <h3 class="cf-sum-title">On this card</h3>
+    <dl class="cf-sum-grid">
+      <div><dt>Games</dt><dd>{plural(cardStats.roms, 'file')}</dd></div>
+      <div><dt>Saves</dt><dd>{plural(cardStats.saves, 'save')} · {plural(cardStats.states, 'save state')}</dd></div>
+      <div><dt>Disk used</dt><dd>{size(cardStats.bytes)}</dd></div>
+    </dl>
+  </section>
 
   {#each assets as f (zoneId(f))}
     {@const zid = zoneId(f)}
@@ -511,6 +532,12 @@
   .cf{display:grid;gap:16px;position:relative}
   .cf-need{border:1px solid var(--warn-border);background:var(--warn-bg);border-radius:11px;padding:12px 14px}.cf-need h3{margin:0 0 6px;font-size:13px;color:var(--warn-text)}
   .cf-need ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.cf-need li{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12.5px;color:var(--warn-text)}
+  .cf-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
+  .cf-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
+  .cf-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+  .cf-sum-grid>div{display:flex;align-items:baseline;gap:8px;font-size:13px}
+  .cf-sum-grid dt{color:var(--text-muted);font-size:12px}
+  .cf-sum-grid dd{margin:0;font-weight:600;color:var(--text-strong)}
   .cf-folder{position:relative;background:transparent;border:0;border-radius:0;padding:0}
   .cf-folder + .cf-folder{padding-top:20px;border-top:1px solid var(--border-subtle)}
   .cf-folder.hot{outline:2px dashed var(--accent);outline-offset:8px;border-radius:12px}

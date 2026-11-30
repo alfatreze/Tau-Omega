@@ -163,11 +163,16 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await gv.getByRole('button', { name: 'Delete' }).click();
   await p.waitForTimeout(150);
 
-  // Return to Files list and confirm Core details inspector with Remove core is back
+  // Return to Files list and confirm On this card stats and Core tab with Remove core are accessible
   await gv.getByRole('button', { name: /Back to Files/ }).click();
   await p.waitForTimeout(250);
-  assert.equal(await p.locator('#core-details').getByRole('button', { name: /Remove core/ }).count(), 1);
-  ok('Back to Files restores Files tab and Core details with Remove core');
+  assert.match(await panel().innerText(), /On this card/i);
+  await p.getByRole('tab', { name: 'Core' }).click();
+  await p.waitForTimeout(200);
+  assert.equal(await panel().getByRole('button', { name: /Remove core/ }).count(), 1);
+  await p.getByRole('tab', { name: 'Files' }).click();
+  await p.waitForTimeout(150);
+  ok('Back to Files restores Files tab with On this card stats and Core tab with Remove core');
 
   // Test variation grouping (regions, 1.* / Rev versions, Patched tags)
   await p.evaluate(() => {
