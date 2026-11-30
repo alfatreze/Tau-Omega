@@ -93,11 +93,19 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => localStorage.getItem('tau.coreFiles.viewMode')), 'list');
   ok('List toggle restores compact rows and persists preference');
 
+  // Clicking the last game in a list must open that exact game and stay on it (not jump to index 0).
+  await panel().locator('.cf-row', { hasText: 'Zelda - Minish Cap' }).locator('.cf-row-main').click();
+  await p.waitForTimeout(500);
+  const gv = p.locator('.gv');
+  await gv.waitFor({ state: 'visible', timeout: 3000 });
+  assert.match(await gv.locator('.gv-title').innerText(), /Zelda - Minish Cap/);
+  await gv.getByRole('button', { name: /Back to Files/ }).click();
+  await p.waitForTimeout(200);
+
   // Clicking a game opens the full-page RomM-inspired GameView with coverflow, Overview+Metadata,
   // Files (variations), Media, Notes, Save data (filtered), and Patcher preview.
   await panel().locator('.cf-row', { hasText: 'Boktai 2' }).locator('.cf-row-main').click();
   await p.waitForTimeout(500);
-  const gv = p.locator('.gv');
   await gv.waitFor({ state: 'visible', timeout: 3000 });
   assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
   assert.equal(await gv.locator('.gv-cf-slide').count(), 6);

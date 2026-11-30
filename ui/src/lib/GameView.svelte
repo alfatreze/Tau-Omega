@@ -68,6 +68,7 @@
   let cfScrollTimer: ReturnType<typeof setTimeout> | null = null;
   let cfScrollRaf = 0;
   let suppressScrollUntil = 0;
+  let programmaticTarget: number | null = null;
   let suppressClickUntil = 0;
   let cfDragging = false;
   let visualIndex = 0;
@@ -288,16 +289,23 @@
     const slides = cfTrack.querySelectorAll<HTMLElement>('.gv-cf-slide');
     const slide = slides[idx];
     if (!slide) return;
+    if (cfScrollTimer) {
+      clearTimeout(cfScrollTimer);
+      cfScrollTimer = null;
+    }
     const targetLeft = slide.offsetLeft + slide.offsetWidth / 2 - cfTrack.clientWidth / 2;
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const target = Math.max(0, targetLeft);
-    suppressScrollUntil = Date.now() + (smooth && !reduced ? 450 : 60);
     if (smooth && !reduced) {
+      programmaticTarget = idx;
+      suppressScrollUntil = Date.now() + 1200;
       cfTrack.scrollTo({ left: target, behavior: 'smooth' });
     } else {
-      cfTrack.scrollLeft = target;
+      programmaticTarget = null;
+      suppressScrollUntil = Date.now() + 250;
+      cfTrack.scrollTo({ left: target, behavior: 'instant' as ScrollBehavior });
     }
     updateCoverflow3D();
   }
@@ -353,6 +361,10 @@
 
   function handleTrackSettle() {
     updateCoverflow3D();
+    if (programmaticTarget !== null) {
+      programmaticTarget = null;
+      return;
+    }
     if (!cfTrack || cfDragging || Date.now() < suppressScrollUntil) return;
     const bestIdx = nearestIndexFromScroll();
     visualIndex = bestIdx;
@@ -369,14 +381,14 @@
       cfScrollRaf = requestAnimationFrame(() => {
         cfScrollRaf = 0;
         updateCoverflow3D();
-        if (cfTrack && !cfDragging && Date.now() >= suppressScrollUntil) {
+        if (cfTrack && !cfDragging && programmaticTarget === null && Date.now() >= suppressScrollUntil) {
           visualIndex = nearestIndexFromScroll();
         }
       });
     } else {
       updateCoverflow3D();
     }
-    if (cfDragging || Date.now() < suppressScrollUntil) return;
+    if (cfDragging || programmaticTarget !== null || Date.now() < suppressScrollUntil) return;
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
     cfScrollTimer = setTimeout(handleTrackSettle, 140);
   }
@@ -453,7 +465,12 @@
     window.addEventListener('tau-game-art-changed', onArtChanged);
     window.addEventListener('resize', onResize);
     if (activeGame) lastCenteredKey = activeGame.key;
-    tick().then(() => centerCoverIndex(activeIndex, false));
+    tick().then(() => {
+      centerCoverIndex(activeIndex, false);
+      if (typeof requestAnimationFrame !== 'undefined') {
+        requestAnimationFrame(() => centerCoverIndex(activeIndex, false));
+      }
+    });
   });
   onDestroy(() => {
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
@@ -1309,12 +1326,6 @@
 
   .gv-cf-track::-webkit-scrollbar {
     display: none;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .gv-cf-track:not(.is-dragging) {
-      scroll-behavior: smooth;
-    }
   }
 
   .gv-cf-slide {

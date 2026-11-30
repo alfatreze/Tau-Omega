@@ -992,9 +992,9 @@
   .cp-head{flex:none;display:block;margin-bottom:2px}
   .cp-head-card{position:relative;flex:none;display:flex;align-items:center;min-height:112px;padding:14px 0 18px}
   .cp-art{position:absolute;top:0;right:0;bottom:0;width:clamp(300px,56%,620px);border-radius:12px;overflow:hidden;pointer-events:none;display:flex;align-items:center;justify-content:flex-end}
-  .cp-art img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:12px;object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
-  .cp-art.is-pocket-art img{opacity:.88}
-  .cp-art:not(.is-pocket-art) img{object-fit:cover;object-position:right center;opacity:.34}
+  .cp-art img{display:block;max-width:100%;max-height:100%;border-radius:12px;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
+  .cp-art.is-pocket-art img{width:auto;height:100%;aspect-ratio:521/165;object-fit:contain;object-position:right center;background:var(--pocket-art-bg);opacity:.94}
+  .cp-art:not(.is-pocket-art) img{width:100%;height:100%;object-fit:cover;object-position:right center;opacity:.34}
   .cp-art-edit{position:absolute;right:10px;bottom:10px;pointer-events:auto;opacity:0;transition:opacity .15s ease}
   .cp-head-card:hover .cp-art-edit,.cp-head-card:focus-within .cp-art-edit{opacity:1}
   .cp-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:6px}
