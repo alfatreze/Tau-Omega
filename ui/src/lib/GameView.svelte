@@ -267,6 +267,44 @@
     });
   }
 
+  function updateCoverflow3D() {
+    if (!cfTrack) return;
+    const slides = [...cfTrack.querySelectorAll<HTMLElement>('.gv-cf-slide')];
+    if (!slides.length) return;
+    const trackCenter = cfTrack.scrollLeft + cfTrack.clientWidth / 2;
+    const stride =
+      slides.length > 1
+        ? Math.max(48, Math.abs(slides[1].offsetLeft - slides[0].offsetLeft))
+        : 96;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    for (const slide of slides) {
+      const slideCenter = slide.offsetLeft + slide.offsetWidth / 2;
+      const rel = (slideCenter - trackCenter) / stride;
+      const abs = Math.abs(rel);
+      slide.style.zIndex = String(Math.max(1, 50 - Math.round(abs * 10)));
+
+      if (abs < 0.04) {
+        slide.style.transform = 'none';
+        slide.style.opacity = '1';
+      } else if (reduced) {
+        const sc = 1 - Math.min(0.24, abs * 0.12);
+        slide.style.transform = `scale(${sc.toFixed(3)})`;
+        slide.style.opacity = String(Math.max(0.4, 1 - Math.max(0, abs - 0.7) * 0.18).toFixed(3));
+      } else {
+        const dir = rel < 0 ? -1 : 1;
+        const ry = -Math.tanh(rel * 1.35) * 50;
+        const sc = 1 - Math.min(0.24, Math.pow(Math.min(abs, 3), 0.8) * 0.13);
+        const tz = -Math.min(90, abs * 36);
+        const tx = dir * Math.min(20, Math.pow(Math.min(abs, 1), 0.75) * 20);
+        slide.style.transform = `perspective(900px) translateX(${tx.toFixed(1)}px) translateZ(${tz.toFixed(1)}px) rotateY(${ry.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+        slide.style.opacity = String(Math.max(0.35, 1 - Math.max(0, abs - 0.7) * 0.18).toFixed(3));
+      }
+    }
+  }
+
   function centerCoverIndex(idx: number, smooth = true) {
     if (!cfTrack) return;
     const slides = cfTrack.querySelectorAll<HTMLElement>('.gv-cf-slide');
@@ -276,11 +314,14 @@
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    suppressScrollUntil = Date.now() + 450;
-    cfTrack.scrollTo({
-      left: Math.max(0, targetLeft),
-      behavior: smooth && !reduced ? 'smooth' : 'auto',
-    });
+    const target = Math.max(0, targetLeft);
+    suppressScrollUntil = Date.now() + (smooth && !reduced ? 450 : 60);
+    if (smooth && !reduced) {
+      cfTrack.scrollTo({ left: target, behavior: 'smooth' });
+    } else {
+      cfTrack.scrollLeft = target;
+    }
+    updateCoverflow3D();
   }
 
   function selectGameAt(idx: number, announce = true) {
@@ -333,6 +374,7 @@
   }
 
   function handleTrackSettle() {
+    updateCoverflow3D();
     if (!cfTrack || cfDragging || Date.now() < suppressScrollUntil) return;
     const bestIdx = nearestIndexFromScroll();
     visualIndex = bestIdx;
@@ -345,15 +387,18 @@
   }
 
   function onTrackScroll() {
-    if (cfDragging || Date.now() < suppressScrollUntil) return;
     if (!cfScrollRaf && typeof requestAnimationFrame !== 'undefined') {
       cfScrollRaf = requestAnimationFrame(() => {
         cfScrollRaf = 0;
+        updateCoverflow3D();
         if (cfTrack && !cfDragging && Date.now() >= suppressScrollUntil) {
           visualIndex = nearestIndexFromScroll();
         }
       });
+    } else {
+      updateCoverflow3D();
     }
+    if (cfDragging || Date.now() < suppressScrollUntil) return;
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
     cfScrollTimer = setTimeout(handleTrackSettle, 140);
   }
@@ -383,6 +428,7 @@
       if (moved) {
         node.scrollLeft = startScroll - dx;
         visualIndex = nearestIndexFromScroll();
+        updateCoverflow3D();
       }
     };
 
@@ -416,6 +462,10 @@
     };
   }
 
+  function onResize() {
+    centerCoverIndex(visualIndex, false);
+  }
+
   $: if (cfTrack && activeGame && activeGame.key !== lastCenteredKey && !cfDragging) {
     lastCenteredKey = activeGame.key;
     tick().then(() => centerCoverIndex(activeIndex, false));
@@ -423,6 +473,7 @@
 
   onMount(() => {
     window.addEventListener('tau-game-art-changed', onArtChanged);
+    window.addEventListener('resize', onResize);
     if (activeGame) lastCenteredKey = activeGame.key;
     tick().then(() => centerCoverIndex(activeIndex, false));
   });
@@ -430,6 +481,7 @@
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
     if (cfScrollRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(cfScrollRaf);
     window.removeEventListener('tau-game-art-changed', onArtChanged);
+    window.removeEventListener('resize', onResize);
   });
 
   function openGallery(items: { src: string; alt: string }[], index: number) {
@@ -1257,19 +1309,22 @@
   }
 
   .gv-cf-track {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
     align-items: flex-start;
-    gap: 4px;
+    gap: 0;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
     touch-action: pan-y;
-    padding: 6px calc(50% - 68px) 2px;
+    padding: 10px calc(50% - 48px) 4px;
     scrollbar-width: none;
     cursor: grab;
     user-select: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
   }
 
   .gv-cf-track.is-dragging {
@@ -1289,27 +1344,29 @@
   }
 
   .gv-cf-slide {
+    position: relative;
     flex: 0 0 auto;
-    width: 136px;
+    width: 144px;
+    margin-inline: -24px;
     scroll-snap-align: center;
     transform-origin: center center;
-    transition: transform 0.16s ease-out, opacity 0.16s ease-out;
-    opacity: calc(1 - min(0.45, var(--cf-abs, 0) * 0.14));
-    transform: scale(calc(0.82 - min(0.18, max(0, var(--cf-abs, 1) - 1) * 0.07)));
+    transform-style: preserve-3d;
+    opacity: calc(1 - min(0.55, var(--cf-abs, 0) * 0.16));
+    transform: scale(calc(0.84 - min(0.2, max(0, var(--cf-abs, 1) - 1) * 0.08)));
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .gv-cf-slide:not(.is-active) {
-      transform: perspective(1000px)
-        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -12deg))
-        scale(calc(0.82 - min(0.18, max(0, var(--cf-abs, 1) - 1) * 0.07)));
+      transform: perspective(900px)
+        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -42deg))
+        scale(calc(0.84 - min(0.2, max(0, var(--cf-abs, 1) - 1) * 0.08)));
     }
   }
 
   .gv-cf-slide.is-active {
     opacity: 1;
     transform: none;
-    z-index: 2;
+    z-index: 50;
   }
 
   .gv-cf-card {
@@ -2012,10 +2069,11 @@
       grid-template-columns: 1fr;
     }
     .gv-cf-slide {
-      width: 112px;
+      width: 120px;
+      margin-inline: -18px;
     }
     .gv-cf-track {
-      padding-inline: calc(50% - 56px);
+      padding-inline: calc(50% - 42px);
     }
   }
 </style>
