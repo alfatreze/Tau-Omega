@@ -19,26 +19,49 @@ const SAVED_LIST: &str = "tau-alpha-releases.json";
 /// The Tau Alpha cores. A failed request falls back to the saved list (the second value says so); with none saved it is an error
 /// that the caller shows as a note while the other sources still list.
 pub fn cores(cache: &Path, manifest_cache: &Path) -> Result<(Vec<CatalogCore>, bool), TauError> {
+    cores_cached(cache, manifest_cache, true)
+}
+
+/// Like [`cores`], but reuses the saved release list when `!force` and it is younger than
+/// [`crate::marketplace::CATALOG_TTL`] so background catalog reads do not block on GitHub.
+pub fn cores_cached(
+    cache: &Path,
+    manifest_cache: &Path,
+    force: bool,
+) -> Result<(Vec<CatalogCore>, bool), TauError> {
     let saved = cache.join(SAVED_LIST);
-    let (bytes, offline) = match get(RELEASES_URL, LIST_LIMIT) {
-        Ok(bytes) => {
-            let _ = std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&saved, &bytes));
-            (bytes, false)
+    let fresh_saved = !force
+        && std::fs::metadata(&saved)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| std::time::SystemTime::now().duration_since(t).ok())
+            .is_some_and(|age| age.as_secs() < crate::marketplace::CATALOG_TTL);
+
+    let (bytes, offline, from_cache) = if fresh_saved
+        && let Ok(cached) = std::fs::read(&saved)
+    {
+        (cached, false, true)
+    } else {
+        match get(RELEASES_URL, LIST_LIMIT) {
+            Ok(bytes) => {
+                let _ = std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&saved, &bytes));
+                (bytes, false, false)
+            }
+            Err(e) => match std::fs::read(&saved) {
+                Ok(bytes) => (bytes, true, true),
+                Err(_) => return Err(e),
+            },
         }
-        Err(e) => match std::fs::read(&saved) {
-            Ok(bytes) => (bytes, true),
-            Err(_) => return Err(e),
-        },
     };
     let releases = release_check::parse_releases(&bytes)?;
-    let docs = if offline {
+    let docs = if offline || from_cache {
         release_check::load_cached(manifest_cache)
     } else {
         manifests(&releases, manifest_cache)
     };
     let mut cards = logic::catalog_cores(&releases, &docs);
     for card in &mut cards {
-        if let Some(meta) = package_meta(card, cache, manifest_cache, offline) {
+        if let Some(meta) = package_meta(card, cache, manifest_cache, offline || from_cache) {
             meta.apply(card);
         }
     }
@@ -272,6 +295,20 @@ mod tests {
         let got =
             super::package_meta(&card, &dir, &dir, true).expect("saved copy with its picture");
         assert_eq!((got.category.as_str(), got.year), ("Media Players", 2026));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fresh_saved_releases_within_ttl_read_without_network() {
+        let dir = std::env::temp_dir().join(format!("tau-source-ttl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(super::SAVED_LIST), b"[]").unwrap();
+
+        let (cards, offline) = super::cores_cached(&dir, &dir.join("m"), false).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert!(!offline);
+
         let _ = std::fs::remove_dir_all(dir);
     }
 

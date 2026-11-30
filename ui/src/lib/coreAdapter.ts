@@ -11,6 +11,7 @@ import {
 } from './tau-api';
 import type {
   CatalogCore,
+  CatalogResult,
   CoreCapabilities,
   CoreDetail,
   CoreFact,
@@ -330,18 +331,65 @@ function buildGameBubModel(
   };
 }
 
+const CATALOG_MEM_TTL_MS = 5 * 60 * 1000;
+let catalogCache: { value: CatalogResult; at: number } | null = null;
+let catalogInFlight: Promise<CatalogResult | null> | null = null;
+const iconCache = new Map<string, string | null>();
+const bannerCache = new Map<string, string | null>();
+
+function freshCachedCatalog(): CatalogResult | null {
+  if (!catalogCache) return null;
+  if (Date.now() - catalogCache.at >= CATALOG_MEM_TTL_MS) return null;
+  return catalogCache.value;
+}
+
+async function getCachedMarketplaceCatalog(): Promise<CatalogResult | null> {
+  const fresh = freshCachedCatalog();
+  if (fresh) return fresh;
+  if (catalogInFlight) return catalogInFlight;
+  catalogInFlight = marketplaceCatalog(false)
+    .then((res) => {
+      if (res) catalogCache = { value: res, at: Date.now() };
+      return res;
+    })
+    .catch(() => null)
+    .finally(() => {
+      catalogInFlight = null;
+    });
+  return catalogInFlight;
+}
+
+export function invalidateBannerCache(keyOrPlatform?: string) {
+  if (!keyOrPlatform) {
+    bannerCache.clear();
+    return;
+  }
+  const suffix = `|${keyOrPlatform}`;
+  const overrideKey = keyOrPlatform.startsWith('override:') ? keyOrPlatform : `override:${keyOrPlatform}`;
+  for (const key of bannerCache.keys()) {
+    if (key.endsWith(suffix) || key === overrideKey) {
+      bannerCache.delete(key);
+    }
+  }
+}
+
+export function primeBannerCache(card: string, keyOrPlatform: string, url: string | null) {
+  if (!keyOrPlatform) return;
+  const cacheKey = card ? `${card}|${keyOrPlatform}` : `override:${keyOrPlatform}`;
+  bannerCache.set(cacheKey, url);
+}
+
 export async function loadUnifiedCore(
   card: string,
   device: DeviceKind,
   coreId: string,
 ): Promise<UnifiedCoreData> {
+  const cachedCatalog = freshCachedCatalog();
   if (device === 'game_bub') {
-    const [view, filesView, profile, overrideBanner, cat] = await Promise.all([
+    const [view, filesView, profile] = await Promise.all([
       gamebubInspectCard(card),
       gamebubCoreFiles(card, coreId).catch(() => null),
       systemCoreProfile(card, 'game_bub', coreId).catch(() => null),
-      artworkReadOverride(`game_bub:core:${coreId}`).catch(() => null),
-      marketplaceCatalog(false).catch(() => null),
     ]);
     const info = (view as GameBubCardView).cores.find(
       (x) => x.core.id.toLowerCase() === coreId.toLowerCase(),
@@ -351,7 +399,9 @@ export async function loadUnifiedCore(
     }
     const inferredPlatform = profile?.platform_ids?.[0] ?? '';
     const capabilities = profile?.capabilities ?? defaultCapabilitiesFor('game_bub');
-    const catalogMatch = cat?.catalog.cores.find((x) => x.id.toLowerCase() === info.core.id.toLowerCase()) ?? null;
+    const catalogMatch =
+      cachedCatalog?.catalog.cores.find((x) => x.id.toLowerCase() === info.core.id.toLowerCase()) ?? null;
+    const overrideBanner = bannerCache.get(`override:game_bub:core:${info.core.id}`) ?? null;
     return buildGameBubModel(
       info,
       filesView,
@@ -364,21 +414,20 @@ export async function loadUnifiedCore(
     );
   }
 
-  const [detail, files, profile, cat, icon] = await Promise.all([
+  const [detail, files] = await Promise.all([
     coreDetail(card, coreId),
     coreFiles(card, coreId),
-    systemCoreProfile(card, 'analogue_pocket', coreId).catch(() => null),
-    marketplaceCatalog(false).catch(() => null),
-    readCoreIcon(card, coreId).catch(() => null),
   ]);
 
   const bannerPlatId = detail.platforms.find((p) => p.has_image)?.id ?? detail.platforms[0]?.id ?? '';
-  const banner = bannerPlatId ? await readPlatformImage(card, bannerPlatId).catch(() => null) : null;
-  const catalogMatch = cat?.catalog.cores.find((x) => x.id.toLowerCase() === detail.id.toLowerCase()) ?? null;
+  const icon = iconCache.get(`${card}|${detail.id}`) ?? null;
+  const banner = bannerPlatId ? (bannerCache.get(`${card}|${bannerPlatId}`) ?? null) : null;
+  const catalogMatch =
+    cachedCatalog?.catalog.cores.find((x) => x.id.toLowerCase() === detail.id.toLowerCase()) ?? null;
 
   return {
     device: 'analogue_pocket',
-    capabilities: profile?.capabilities ?? defaultCapabilitiesFor('analogue_pocket'),
+    capabilities: defaultCapabilitiesFor('analogue_pocket'),
     detail,
     files,
     banner,
@@ -401,6 +450,79 @@ export async function loadUnifiedCore(
     missingBitstreams: [],
     savesEmptyHint: '',
   };
+}
+
+export async function enrichUnifiedCore(
+  card: string,
+  current: UnifiedCoreData,
+  onPatch: (patch: Partial<UnifiedCoreData>) => void,
+): Promise<void> {
+  const tasks: Promise<void>[] = [];
+
+  if (current.device === 'analogue_pocket') {
+    const iconKey = `${card}|${current.detail.id}`;
+    if (!iconCache.has(iconKey)) {
+      tasks.push(
+        readCoreIcon(card, current.detail.id)
+          .catch(() => null)
+          .then((icon) => {
+            iconCache.set(iconKey, icon);
+            if (icon !== null) onPatch({ icon });
+          }),
+      );
+    }
+
+    const platId = current.artworkTarget.platformId;
+    if (platId) {
+      const banKey = `${card}|${platId}`;
+      if (!bannerCache.has(banKey)) {
+        tasks.push(
+          readPlatformImage(card, platId)
+            .catch(() => null)
+            .then((banner) => {
+              bannerCache.set(banKey, banner);
+              if (banner !== null) onPatch({ banner, isPocketBanner: true });
+            }),
+        );
+      }
+    }
+  } else if (current.artworkTarget.overrideKey) {
+    const overrideKey = current.artworkTarget.overrideKey;
+    const banKey = `override:${overrideKey}`;
+    if (!bannerCache.has(banKey)) {
+      tasks.push(
+        artworkReadOverride(overrideKey)
+          .catch(() => null)
+          .then((banner) => {
+            bannerCache.set(banKey, banner);
+            if (banner !== null) {
+              onPatch({
+                banner,
+                isPocketBanner: false,
+                artworkTarget: { ...current.artworkTarget, hasOverride: true },
+              });
+            }
+          }),
+      );
+    }
+  }
+
+  if (!current.catalogMatch) {
+    tasks.push(
+      getCachedMarketplaceCatalog().then((cat) => {
+        const match =
+          cat?.catalog.cores.find((x) => x.id.toLowerCase() === current.detail.id.toLowerCase()) ?? null;
+        if (match) {
+          onPatch({
+            catalogMatch: match,
+            license: current.license || match.license || '',
+          });
+        }
+      }),
+    );
+  }
+
+  await Promise.all(tasks);
 }
 
 export async function refreshUnifiedFiles(

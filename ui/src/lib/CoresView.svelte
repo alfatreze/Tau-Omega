@@ -15,7 +15,15 @@
   import ArtworkPickerSheet from './ArtworkPickerSheet.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import UserDirTransferSheet from './UserDirTransferSheet.svelte';
-  import { joinFolderRel, loadUnifiedCore, refreshUnifiedFiles, type UnifiedCoreData } from './coreAdapter';
+  import {
+    enrichUnifiedCore,
+    invalidateBannerCache,
+    joinFolderRel,
+    loadUnifiedCore,
+    primeBannerCache,
+    refreshUnifiedFiles,
+    type UnifiedCoreData,
+  } from './coreAdapter';
   import { gameGroupKeyFor, groupGameEntries, type GameSaveItem, type GameVariantFile, type GameVariantInput } from './gameVariants';
   import { extensionsForCore, extensionsForPlatform } from './coreExtensions';
   import { errorMessage } from './backend';
@@ -191,20 +199,34 @@
     : 0;
 
   function onArtworkChanged(e: Event) {
-    const pid = (e as CustomEvent<{ platformId?: string }>).detail?.platformId;
+    const payload = (e as CustomEvent<{ platformId?: string; overrideKey?: string }>).detail;
+    const pid = payload?.platformId;
+    const ok = payload?.overrideKey;
+    if (pid) invalidateBannerCache(pid);
+    if (ok) invalidateBannerCache(`override:${ok}`);
+    if (!pid && !ok) invalidateBannerCache();
     if (card && node && node.platform.id !== 'gamebub' && (!pid || pid === node.platform.id)) {
-      readPlatformImage(card, node.platform.id).then((u) => (banner = u)).catch(() => (banner = null));
+      const nodePlat = node.platform.id;
+      readPlatformImage(card, nodePlat)
+        .then((u) => {
+          banner = u;
+          primeBannerCache(card, nodePlat, u);
+        })
+        .catch(() => (banner = null));
     }
     if (card && unified && unified.device === 'analogue_pocket' && unified.artworkTarget.platformId && (!pid || pid === unified.artworkTarget.platformId)) {
       const targetPlat = unified.artworkTarget.platformId;
       readPlatformImage(card, targetPlat)
         .then((u) => {
+          primeBannerCache(card, targetPlat, u);
           if (unified) unified = { ...unified, banner: u, isPocketBanner: !!u };
         })
         .catch(() => {});
     } else if (unified && unified.device === 'game_bub' && unified.artworkTarget.overrideKey) {
-      artworkReadOverride(unified.artworkTarget.overrideKey)
+      const key = unified.artworkTarget.overrideKey;
+      artworkReadOverride(key)
         .then((u) => {
+          primeBannerCache('', key, u);
           if (unified) {
             unified = {
               ...unified,
@@ -229,7 +251,13 @@
     loadedFor = key; error = ''; unified = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null; userGameTransfer = null; showHeaderUpdateSheet = false; showCoreArtPicker = false;
     try {
       const res = await loadUnifiedCore(card, device, id);
-      if (loadedFor === key) unified = res;
+      if (loadedFor !== key) return;
+      unified = res;
+      void enrichUnifiedCore(card, res, (patch) => {
+        if (loadedFor === key && unified) {
+          unified = { ...unified, ...patch };
+        }
+      });
     } catch (e) {
       if (loadedFor === key) error = errorMessage(e);
     }
@@ -891,7 +919,10 @@
     targetId={node.platform.id}
     currentUrl={banner}
     onPreview={(u) => { banner = u; }}
-    onApplied={(u) => { banner = u; }}
+    onApplied={(u) => {
+      banner = u;
+      if (node) primeBannerCache(card, node.platform.id, u);
+    }}
     close={() => (showPlatArtPicker = false)}
   />
 {/if}
@@ -916,6 +947,11 @@
     }}
     onApplied={(u) => {
       if (unified) {
+        if (unified.device === 'analogue_pocket' && unified.artworkTarget.platformId) {
+          primeBannerCache(card, unified.artworkTarget.platformId, u);
+        } else if (unified.artworkTarget.overrideKey) {
+          primeBannerCache('', unified.artworkTarget.overrideKey, u);
+        }
         unified = {
           ...unified,
           banner: u,

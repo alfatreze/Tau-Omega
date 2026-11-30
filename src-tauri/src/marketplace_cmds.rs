@@ -29,7 +29,7 @@ fn full_catalog(app: &tauri::AppHandle, force: bool) -> Result<CatalogResult, Ta
     let dir = cache(app)?;
     let mut result = marketplace::fetch_catalog(&Http, &dir, now(), force)?;
     let mut cores = std::mem::take(&mut result.catalog.cores);
-    match tau_net::tau_source::cores(&dir.join("tau-source"), &crate::manifest_cache(app)?) {
+    match tau_net::tau_source::cores_cached(&dir.join("tau-source"), &crate::manifest_cache(app)?, force) {
         Ok((tau, offline)) => {
             cores.extend(tau);
             if offline {
