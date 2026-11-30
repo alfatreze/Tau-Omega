@@ -4,8 +4,17 @@
    * music library, artwork, safe core removal) with live Marketplace details (updates & version
    * history switcher, repository stars/downloads/license/topics, sponsor links, and screenshots).
    */
-  import { Badge, Button, Modal } from '@ui';
+  import { Badge, Button, EmptyState, Icon, Modal, Select } from '@ui';
   import { errorMessage } from './backend';
+  import {
+    addCoreNote,
+    coreNotesKey,
+    coreNotesMap,
+    deleteCoreNote,
+    toggleCoreNoteResolved,
+    updateCoreNote,
+    type CoreNoteKind,
+  } from './coreNotesStore';
   import CoreInstall from './CoreInstall.svelte';
   import { plural, size } from './coresFormat';
   import { refreshCores } from './coresStore';
@@ -35,6 +44,7 @@
     GameBubRemovePlan,
     RemovePlan,
     RepoDetails,
+    RepoReleaseDetail,
   } from './types';
 
   export let card: string;
@@ -58,6 +68,15 @@
   let chosenVersion = '';
   let showVersionSheet = false;
   let lastCatalogId = '';
+  let expandedVersions: Record<string, boolean> = {};
+  let showAllVersions = false;
+
+  let noteComposerOpen = false;
+  let noteKind: CoreNoteKind = 'issue';
+  let noteDraft = '';
+  let editingNoteId: string | null = null;
+  let editKind: CoreNoteKind = 'issue';
+  let editDraft = '';
 
   let repoDetails: RepoDetails | null = null;
   let repoLoading = false;
@@ -82,6 +101,13 @@
     removeError = '';
     showVersionSheet = false;
     lightboxIndex = null;
+    expandedVersions = {};
+    showAllVersions = false;
+    noteComposerOpen = false;
+    noteKind = 'issue';
+    noteDraft = '';
+    editingNoteId = null;
+    editDraft = '';
   }
 
   $: if (catalogMatch && catalogMatch.id !== lastCatalogId) {
@@ -119,22 +145,92 @@
     gallery = [];
   }
 
+  const normVer = (v: string) => v.trim().toLowerCase().replace(/^v/, '');
+
   $: versions = (() => {
     if (!catalogMatch) return [];
     const seen = new Set<string>();
-    const list: { version: string; date: string; isNewest: boolean }[] = [];
+    const list: { version: string; date: string; isNewest: boolean; gh: RepoReleaseDetail | null }[] = [];
+    const ghList = repoDetails?.downloads?.history ?? [];
+    const findGh = (ver: string, isNewest: boolean): RepoReleaseDetail | null => {
+      const target = normVer(ver);
+      const hit = ghList.find((r) => normVer(r.tag) === target) ?? null;
+      if (hit) return hit;
+      if (isNewest && repoDetails?.downloads?.notes) {
+        return {
+          tag: repoDetails.downloads.newest_tag || ver,
+          name: '',
+          published: catalogMatch?.release_date || '',
+          notes: repoDetails.downloads.notes,
+          downloads: repoDetails.downloads.newest || 0,
+          prerelease: false,
+          url: '',
+        };
+      }
+      return null;
+    };
     if (catalogMatch.version) {
       seen.add(catalogMatch.version);
-      list.push({ version: catalogMatch.version, date: catalogMatch.release_date, isNewest: true });
+      list.push({
+        version: catalogMatch.version,
+        date: catalogMatch.release_date,
+        isNewest: true,
+        gh: findGh(catalogMatch.version, true),
+      });
     }
     for (const h of catalogMatch.history) {
       if (h.version && !seen.has(h.version)) {
         seen.add(h.version);
-        list.push({ version: h.version, date: h.release_date, isNewest: false });
+        list.push({
+          version: h.version,
+          date: h.release_date,
+          isNewest: false,
+          gh: findGh(h.version, false),
+        });
       }
     }
     return list;
   })();
+
+  $: visibleVersions = showAllVersions ? versions : versions.slice(0, 6);
+
+  function toggleVersionExpand(ver: string, idx: number) {
+    const currentlyOpen = expandedVersions[ver] ?? idx === 0;
+    expandedVersions = { ...expandedVersions, [ver]: !currentlyOpen };
+  }
+
+  function openVersionInstall(ver: string) {
+    chosenVersion = ver;
+    showVersionSheet = true;
+  }
+
+  $: notesKey = coreNotesKey(device, detail.id);
+  $: coreNotes = $coreNotesMap[notesKey] ?? [];
+  $: openIssueCount = coreNotes.filter((n) => n.kind === 'issue' && !n.resolved).length;
+
+  function submitCoreNote() {
+    const saved = addCoreNote(notesKey, noteDraft, noteKind, detail.version || '');
+    if (saved) {
+      noteDraft = '';
+      noteComposerOpen = false;
+      noteKind = 'issue';
+    }
+  }
+
+  function startEditCoreNote(id: string, text: string, kind: CoreNoteKind) {
+    editingNoteId = id;
+    editDraft = text;
+    editKind = kind;
+  }
+
+  function saveEditCoreNote(id: string) {
+    updateCoreNote(notesKey, id, editDraft, editKind);
+    editingNoteId = null;
+    editDraft = '';
+  }
+
+  const whenNoteDate = (unix: number) =>
+    unix ? new Date(unix * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 
   function cmpSemver(a: string, b: string): number {
     const pa = a.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -392,7 +488,7 @@
         <div class="cd-card-head">
           <div>
             <h2 id="cd-ver-h">Version &amp; updates</h2>
-            <p class="cd-muted">Update, switch versions, or reinstall from the Marketplace catalog.</p>
+            <p class="cd-muted">GitHub release notes and version switching from the Marketplace catalog.</p>
           </div>
           {#if hasUpdate}
             <Badge tone="accent">{newestVer} available</Badge>
@@ -401,13 +497,18 @@
           {/if}
         </div>
         <div class="cd-ver-row">
-          <select aria-label="Choose core version" bind:value={chosenVersion}>
+          <Select
+            ariaLabel="Choose core version"
+            className="cd-ver-select"
+            value={chosenVersion}
+            on:change={(e) => (chosenVersion = e.currentTarget.value)}
+          >
             {#each versions as v (v.version)}
               <option value={v.version}>
                 {v.version}{v.date ? ` · ${v.date}` : ''}{v.isNewest ? ' (newest)' : ''}{v.version === installedVer ? ' · installed' : ''}
               </option>
             {/each}
-          </select>
+          </Select>
           <Button
             variant={selectedDiff > 0 ? 'primary' : 'secondary'}
             size="sm"
@@ -416,16 +517,78 @@
             {versionActionLabel}
           </Button>
         </div>
-        {#if versions.length > 1}
-          <ul class="cd-history" aria-label="Release history">
-            {#each versions.slice(0, 6) as rel (rel.version)}
-              <li>
-                <strong>{rel.version}</strong>
-                <span>{rel.date || 'No date'}</span>
-                {#if rel.version === installedVer}<Badge tone="accent">Installed</Badge>{:else if rel.isNewest}<Badge>Latest</Badge>{/if}
-              </li>
-            {/each}
-          </ul>
+        <ul class="cd-history" aria-label="Release history">
+          {#each visibleVersions as rel, idx (rel.version)}
+            {@const isExpanded = expandedVersions[rel.version] ?? idx === 0}
+            {@const verCmp = installedVer ? cmpSemver(rel.version, installedVer) : 0}
+            {@const releaseDate = rel.gh?.published || rel.date}
+            <li class="cd-rel-item" class:expanded={isExpanded}>
+              <div class="cd-rel-head">
+                <button
+                  type="button"
+                  class="cd-rel-toggle"
+                  aria-expanded={isExpanded}
+                  on:click={() => toggleVersionExpand(rel.version, idx)}
+                >
+                  <Icon name={isExpanded ? 'caret-down' : 'caret-right'} size={13} />
+                  <strong>{rel.version}</strong>
+                  <span class="cd-rel-date">{releaseDate || 'No date'}</span>
+                  {#if rel.version === installedVer}
+                    <Badge tone="accent">Installed</Badge>
+                  {:else if rel.isNewest}
+                    <Badge>Latest</Badge>
+                  {/if}
+                  {#if rel.gh?.prerelease}
+                    <Badge tone="warn">Pre-release</Badge>
+                  {/if}
+                  {#if rel.gh?.downloads}
+                    <span class="cd-rel-dl">{rel.gh.downloads.toLocaleString()} downloads</span>
+                  {/if}
+                </button>
+                <div class="cd-rel-act">
+                  {#if rel.version === installedVer}
+                    <Button variant="ghost" size="xs" on:click={() => openVersionInstall(rel.version)}>
+                      Reinstall
+                    </Button>
+                  {:else if verCmp > 0}
+                    <Button variant="primary" size="xs" on:click={() => openVersionInstall(rel.version)}>
+                      Update
+                    </Button>
+                  {:else}
+                    <Button variant="secondary" size="xs" on:click={() => openVersionInstall(rel.version)}>
+                      Install {rel.version}
+                    </Button>
+                  {/if}
+                </div>
+              </div>
+              {#if isExpanded}
+                <div class="cd-rel-body">
+                  {#if rel.gh?.name && normVer(rel.gh.name) !== normVer(rel.version) && rel.gh.name !== rel.gh.tag}
+                    <p class="cd-rel-title">{rel.gh.name}</p>
+                  {/if}
+                  {#if rel.gh?.notes}
+                    <div class="cd-rel-notes">{rel.gh.notes}</div>
+                  {:else if repoLoading}
+                    <p class="cd-muted">Loading GitHub release details…</p>
+                  {:else}
+                    <p class="cd-muted">No release notes published on GitHub for this version.</p>
+                  {/if}
+                  {#if rel.gh?.url}
+                    <a class="cd-link cd-rel-gh" href={rel.gh.url} target="_blank" rel="noreferrer">
+                      View release on GitHub
+                    </a>
+                  {/if}
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if versions.length > 6}
+          <div class="cd-ver-more">
+            <Button variant="ghost" size="xs" on:click={() => (showAllVersions = !showAllVersions)}>
+              {showAllVersions ? 'Show fewer versions' : `Show all ${versions.length} versions`}
+            </Button>
+          </div>
         {/if}
       </section>
     {/if}
@@ -562,6 +725,147 @@
               <Badge tone={target.present ? 'accent' : 'warn'}>
                 {target.present ? 'Ready' : 'Missing'}
               </Badge>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="cd-card" aria-labelledby="cd-notes-h">
+      <div class="cd-card-head">
+        <div class="cd-notes-title">
+          <h2 id="cd-notes-h">Notes &amp; issues</h2>
+          {#if openIssueCount > 0}
+            <Badge tone="warn">{openIssueCount} open</Badge>
+          {/if}
+        </div>
+        {#if !noteComposerOpen}
+          <Button variant="secondary" size="xs" on:click={() => (noteComposerOpen = true)}>
+            Add note
+          </Button>
+        {/if}
+      </div>
+      <p class="cd-muted">Saved locally on this computer to track bugs, regressions, or tested settings — never written to your card.</p>
+
+      {#if noteComposerOpen}
+        <form class="cd-note-form" on:submit|preventDefault={submitCoreNote}>
+          <div class="cd-note-meta-bar">
+            <div class="cd-note-kinds" role="group" aria-label="Entry type">
+              <Button
+                variant={noteKind === 'issue' ? 'primary' : 'ghost'}
+                size="xs"
+                on:click={() => (noteKind = 'issue')}
+              >
+                Issue
+              </Button>
+              <Button
+                variant={noteKind === 'note' ? 'primary' : 'ghost'}
+                size="xs"
+                on:click={() => (noteKind = 'note')}
+              >
+                Note
+              </Button>
+            </div>
+            {#if detail.version}
+              <Badge tone="neutral">v{detail.version}</Badge>
+            {/if}
+          </div>
+          <label class="sr" for="cd-note-input">Core note or issue for {detail.shortname || detail.id}</label>
+          <textarea
+            id="cd-note-input"
+            rows="3"
+            placeholder="Track an issue, regression, firmware quirk, or reminder for this core…"
+            bind:value={noteDraft}
+          ></textarea>
+          <div class="cd-note-actions">
+            <Button
+              variant="ghost"
+              size="xs"
+              on:click={() => {
+                noteComposerOpen = false;
+                noteDraft = '';
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="xs" disabled={!noteDraft.trim()}>
+              Save note
+            </Button>
+          </div>
+        </form>
+      {/if}
+
+      {#if !coreNotes.length && !noteComposerOpen}
+        <EmptyState
+          compact={true}
+          dashed={false}
+          icon="folder"
+          title="No notes or issues yet"
+          description="Keep host-local notes about bugs, version regressions, or settings for this core."
+          className="cd-notes-empty"
+        />
+      {:else if coreNotes.length}
+        <ul class="cd-notes-list" aria-label="Core notes and issues">
+          {#each coreNotes as n (n.id)}
+            <li class:resolved={n.resolved}>
+              {#if editingNoteId === n.id}
+                <div class="cd-note-form">
+                  <div class="cd-note-kinds" role="group" aria-label="Entry type">
+                    <Button
+                      variant={editKind === 'issue' ? 'primary' : 'ghost'}
+                      size="xs"
+                      on:click={() => (editKind = 'issue')}
+                    >
+                      Issue
+                    </Button>
+                    <Button
+                      variant={editKind === 'note' ? 'primary' : 'ghost'}
+                      size="xs"
+                      on:click={() => (editKind = 'note')}
+                    >
+                      Note
+                    </Button>
+                  </div>
+                  <textarea rows="3" bind:value={editDraft}></textarea>
+                  <div class="cd-note-actions">
+                    <Button variant="ghost" size="xs" on:click={() => (editingNoteId = null)}>Cancel</Button>
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      disabled={!editDraft.trim()}
+                      on:click={() => saveEditCoreNote(n.id)}
+                    >
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              {:else}
+                <div class="cd-note-top">
+                  <div class="cd-note-badges">
+                    <Badge tone={n.resolved ? 'neutral' : n.kind === 'issue' ? 'warn' : 'accent'}>
+                      {n.resolved ? 'Resolved' : n.kind === 'issue' ? 'Issue' : 'Note'}
+                    </Badge>
+                    {#if n.version}
+                      <Badge>v{n.version.replace(/^v/i, '')}</Badge>
+                    {/if}
+                  </div>
+                  <small>{whenNoteDate(n.updatedAt)}</small>
+                </div>
+                <p class="cd-note-body">{n.text}</p>
+                <div class="cd-note-foot">
+                  {#if n.kind === 'issue'}
+                    <Button variant="ghost" size="xs" on:click={() => toggleCoreNoteResolved(notesKey, n.id)}>
+                      {n.resolved ? 'Reopen' : 'Mark resolved'}
+                    </Button>
+                  {/if}
+                  <Button variant="ghost" size="xs" on:click={() => startEditCoreNote(n.id, n.text, n.kind)}>
+                    Edit
+                  </Button>
+                  <Button variant="danger" size="xs" on:click={() => deleteCoreNote(notesKey, n.id)}>
+                    Delete
+                  </Button>
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -799,37 +1103,85 @@
     gap: 10px;
     align-items: center;
   }
-  .cd-ver-row select {
+  :global(.cd-ver-select) {
     flex: 1 1 200px;
     min-width: 0;
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--bg-input);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    padding: 8px 10px;
   }
   .cd-history {
     list-style: none;
     margin: 2px 0 0;
     padding: 0;
     display: grid;
-    gap: 6px;
+    gap: 8px;
   }
-  .cd-history li {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 12.5px;
-    padding: 6px 10px;
-    border-radius: 8px;
+  .cd-rel-item {
+    border-radius: 10px;
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
+    overflow: hidden;
   }
-  .cd-history li span:first-of-type {
+  .cd-rel-item.expanded {
+    border-color: var(--border);
+  }
+  .cd-rel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+  .cd-rel-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cd-rel-toggle:hover strong {
+    color: var(--accent);
+  }
+  .cd-rel-date,
+  .cd-rel-dl {
+    font-size: 11.5px;
     color: var(--text-muted);
-    margin-right: auto;
+  }
+  .cd-rel-act {
+    flex: none;
+  }
+  .cd-rel-body {
+    padding: 10px 12px 12px 30px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    display: grid;
+    gap: 8px;
+  }
+  .cd-rel-title {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-strong);
+  }
+  .cd-rel-notes {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .cd-rel-gh {
+    justify-self: start;
+    font-size: 12px;
+  }
+  .cd-ver-more {
+    display: flex;
+    justify-content: flex-start;
   }
   .cd-gal-grid {
     display: grid;
@@ -939,6 +1291,104 @@
     display: block;
     font-size: 11px;
     color: var(--text-muted);
+  }
+  .cd-notes-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .cd-note-form {
+    display: grid;
+    gap: 8px;
+  }
+  .cd-note-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text);
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    resize: vertical;
+  }
+  .cd-note-meta-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .cd-note-kinds {
+    display: flex;
+    gap: 4px;
+  }
+  .cd-note-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  :global(.cd-notes-empty) {
+    padding: 12px 6px !important;
+  }
+  .cd-notes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .cd-notes-list li {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+  }
+  .cd-notes-list li.resolved {
+    opacity: 0.72;
+  }
+  .cd-note-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .cd-note-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .cd-note-top small {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .cd-note-body {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .cd-notes-list li.resolved .cd-note-body {
+    text-decoration: line-through;
+    color: var(--text-muted);
+  }
+  .cd-note-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .cd-err {
     margin: 0;

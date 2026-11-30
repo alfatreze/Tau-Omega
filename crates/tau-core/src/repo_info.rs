@@ -7,6 +7,8 @@ use serde_json::Value;
 
 /// How long a release note is kept for the screen.
 pub const NOTES_CHARS: usize = 1500;
+/// Maximum number of non-draft GitHub releases kept with per-version notes/download metadata.
+pub const HISTORY_RELEASES: usize = 30;
 /// The release list is asked for with this page size; a full page means there may be more releases than were counted.
 pub const RELEASES_PER_PAGE: usize = 100;
 
@@ -27,6 +29,18 @@ pub struct RepoInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ReleaseDetail {
+    pub tag: String,
+    pub name: String,
+    pub published: String,
+    pub notes: String,
+    pub downloads: u64,
+    pub prerelease: bool,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Downloads {
     /// Every download of every release file (zips and anything else attached), counted by GitHub.
     pub total: u64,
@@ -39,6 +53,9 @@ pub struct Downloads {
     pub complete: bool,
     /// The newest release's notes, cut to [`NOTES_CHARS`], empty when it has none.
     pub notes: String,
+    /// Up to [`HISTORY_RELEASES`] non-draft releases from newest to oldest, carrying release notes and asset download counts.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub history: Vec<ReleaseDetail>,
 }
 
 fn text(v: &Value, k: &str) -> String {
@@ -142,6 +159,25 @@ pub fn parse_downloads(bytes: &[u8]) -> Result<Downloads, TauError> {
         d.newest_tag = text(first, "tag_name");
         d.notes = text(first, "body").chars().take(NOTES_CHARS).collect();
     }
+    for rel in list.iter().take(HISTORY_RELEASES) {
+        let html_url = text(rel, "html_url");
+        d.history.push(ReleaseDetail {
+            tag: text(rel, "tag_name"),
+            name: text(rel, "name"),
+            published: day(&text(rel, "published_at")),
+            notes: text(rel, "body").chars().take(NOTES_CHARS).collect(),
+            downloads: count(rel),
+            prerelease: rel
+                .get("prerelease")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            url: if html_url.starts_with("https://github.com/") {
+                html_url
+            } else {
+                String::new()
+            },
+        });
+    }
     Ok(d)
 }
 
@@ -170,9 +206,9 @@ mod tests {
     #[test]
     fn downloads_add_up_every_release_file_and_skip_drafts() {
         let d = parse_downloads(
-            br#"[{"tag_name":"v2","body":"New things","assets":[{"download_count":10},{"download_count":5}]},
+            br#"[{"tag_name":"v2","name":"Release 2.0","published_at":"2026-10-01T12:00:00Z","prerelease":false,"html_url":"https://github.com/o/r/releases/tag/v2","body":"New things","assets":[{"download_count":10},{"download_count":5}]},
                  {"tag_name":"v1.1","draft":true,"assets":[{"download_count":1000}]},
-                 {"tag_name":"v1","assets":[{"download_count":30},{"name":"no count"}]}]"#,
+                 {"tag_name":"v1","name":"Initial beta","published_at":"2026-08-01T00:00:00Z","prerelease":true,"html_url":"http://evil.example/v1","body":"First release","assets":[{"download_count":30},{"name":"no count"}]}]"#,
         )
         .unwrap();
         assert_eq!(
@@ -182,6 +218,15 @@ mod tests {
         assert_eq!(
             (d.newest_tag.as_str(), d.notes.as_str()),
             ("v2", "New things")
+        );
+        assert_eq!(d.history.len(), 2);
+        assert_eq!(
+            (&d.history[0].tag, &d.history[0].name, &d.history[0].published, d.history[0].downloads, d.history[0].prerelease, &d.history[0].url),
+            (&"v2".into(), &"Release 2.0".into(), &"2026-10-01".into(), 15, false, &"https://github.com/o/r/releases/tag/v2".into())
+        );
+        assert_eq!(
+            (&d.history[1].tag, &d.history[1].notes, d.history[1].prerelease, &d.history[1].url),
+            (&"v1".into(), &"First release".into(), true, &"".into())
         );
     }
 

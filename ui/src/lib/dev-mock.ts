@@ -451,8 +451,51 @@ const handlers: Record<string, (args: any) => unknown> = {
     const g = globalThis as { __mkt?: string; __repo?: string };
     if (g.__repo === 'offline') throw { code: 'E_IO', message: 'Could not reach the server. Are you offline?' };
     if (g.__repo === 'partial') return { info: { description: 'Mock description for ' + a.coreId, homepage: '', license: 'MIT', stars: 4, topics: ['openfpga'], pushed: '2026-11-14' }, downloads: null, fetched: 1 };
+    const coreId = String(a.coreId || '');
+    const isSnes = coreId === 'agg23.SNES';
+    const history = isSnes
+      ? [
+          {
+            tag: 'v1.4.0',
+            name: '1.4.0 — SA-1 & MSU-1 audio polish',
+            published: '2026-09-02',
+            notes: '• Improved MSU-1 CD audio mixing accuracy.\n• Fixed SA-1 IRQ edge timing regression in Super Mario RPG.\n• Added display mode presets for CRT aperture simulation.',
+            downloads: 8420,
+            prerelease: false,
+            url: 'https://github.com/agg23/openfpga-SNES/releases/tag/v1.4.0',
+          },
+          {
+            tag: '0.9.0',
+            name: '0.9.0 — Early public release',
+            published: '2025-05-01',
+            notes: '• Initial LoROM / HiROM mapper support.\n• Known issue: SuperFX audio crackling in Star Fox.',
+            downloads: 3925,
+            prerelease: false,
+            url: 'https://github.com/agg23/openfpga-SNES/releases/tag/0.9.0',
+          },
+        ]
+      : [
+          {
+            tag: 'v1.0.0',
+            name: '1.0.0',
+            published: '2026-09-26',
+            notes: 'Fixed the menu.\nAdded a new option.',
+            downloads: 678,
+            prerelease: false,
+            url: 'https://github.com/mock/core/releases/tag/v1.0.0',
+          },
+          {
+            tag: '0.9.0',
+            name: '0.9.0',
+            published: '2025-05-01',
+            notes: 'Initial release.',
+            downloads: 410,
+            prerelease: false,
+            url: 'https://github.com/mock/core/releases/tag/0.9.0',
+          },
+        ];
     return { info: { description: 'A mock description of ' + a.coreId + '. It shows what the core is, in the author\'s words.', homepage: 'https://example.com/core', license: 'MIT', stars: 12, topics: ['analogue-pocket', 'openfpga'], pushed: '2026-11-14' },
-      downloads: { total: 12345, newest: 678, newest_tag: 'v1.0.0', releases: 4, complete: true, notes: 'Fixed the menu.\nAdded a new option.' }, fetched: 1 };
+      downloads: { total: 12345, newest: history[0].downloads, newest_tag: history[0].tag, releases: history.length, complete: true, notes: history[0].notes, history }, fetched: 1 };
   },
   card_detect_device: () => {
     const mode = (globalThis as { __device?: string }).__device;

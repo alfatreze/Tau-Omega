@@ -300,7 +300,8 @@ export type ArtKind = 'Icon' | 'Banner';
 export type CoreStatusKind = 'UpToDate' | 'UpdateAvailable' | 'NewerThanCatalog' | 'Unknown' | 'NotInCatalog' | 'Excluded' | { ReplacedBy: string };
 export type CoreStatus = { id: string; installed_version: string; latest_version: string; release_date: string; status: CoreStatusKind; manual_url?: string | null };
 export type RepoInfo = { description: string; homepage: string; license: string; stars: number; topics: string[]; pushed: string };
-export type RepoDownloads = { total: number; newest: number; newest_tag: string; releases: number; complete: boolean; notes: string };
+export type RepoReleaseDetail = { tag: string; name: string; published: string; notes: string; downloads: number; prerelease: boolean; url: string };
+export type RepoDownloads = { total: number; newest: number; newest_tag: string; releases: number; complete: boolean; notes: string; history?: RepoReleaseDetail[] };
 /** What GitHub says about a core's repository; either part is null when its request failed. */
 export type RepoDetails = { info: RepoInfo | null; downloads: RepoDownloads | null; fetched: number };
 /** The meters on a card. `uses`: which list the Pocket uses for a core. */
