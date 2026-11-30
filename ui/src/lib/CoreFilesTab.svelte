@@ -294,13 +294,42 @@
         : []),
     ]}
     <section class="cf-folder" class:hot={hot === zid} data-drop-zone={zid} aria-label={f.folder.label}>
-      <header>
-        <div>
-          <h3>{f.folder.label}</h3>
-          <p class="cf-path">
-            {#if f.folder.rel_path}<code>{f.folder.rel_path}</code> · {/if}{plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
-          </p>
-        </div>
+      <header class="cf-head">
+        <h3>{f.folder.label}</h3>
+        <span class="cf-meta">
+          {#if f.folder.rel_path}<code>{f.folder.rel_path}</code> · {/if}{plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
+        </span>
+      </header>
+
+      <div class="cf-tools">
+        {#if f.entries.length}
+          <label class="cf-search">
+            <span class="sr">Search {f.folder.label}</span>
+            <Input type="search" placeholder="Search these files" bind:value={query[zid]} />
+          </label>
+          {#if genres.length}
+            <label class="cf-select">
+              <span class="sr">Filter by category</span>
+              <Select ariaLabel="Filter by category" bind:value={catFilter[zid]}>
+                <option value="">All categories</option>
+                {#each genres as g (g.name)}
+                  <option value={g.name}>
+                    {g.name === '__other__' ? 'Other' : g.name} ({g.count})
+                  </option>
+                {/each}
+              </Select>
+            </label>
+          {/if}
+          <label class="cf-select">
+            <span class="sr">Sort</span>
+            <Select bind:value={sortBy[zid]}>
+              <option value="name">Name</option>
+              <option value="size">Largest</option>
+              <option value="date">Newest</option>
+            </Select>
+          </label>
+          <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
+        {/if}
         <span class="cf-actions">
           {#if selectMode && f.entries.length}
             <Button variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
@@ -314,37 +343,9 @@
             <OverflowMenu label={`More options for ${f.folder.label}`} items={menuItems} />
           {/if}
         </span>
-      </header>
+      </div>
 
       {#if f.entries.length}
-        <div class="cf-tools">
-          <label>
-            <span class="sr">Search {f.folder.label}</span>
-            <Input type="search" placeholder="Search these files" bind:value={query[zid]} />
-          </label>
-          {#if genres.length}
-            <label>
-              <span class="sr">Filter by category</span>
-              <Select ariaLabel="Filter by category" bind:value={catFilter[zid]}>
-                <option value="">All categories</option>
-                {#each genres as g (g.name)}
-                  <option value={g.name}>
-                    {g.name === '__other__' ? 'Other' : g.name} ({g.count})
-                  </option>
-                {/each}
-              </Select>
-            </label>
-          {/if}
-          <label>
-            <span class="sr">Sort</span>
-            <Select bind:value={sortBy[zid]}>
-              <option value="name">Name</option>
-              <option value="size">Largest</option>
-              <option value="date">Newest</option>
-            </Select>
-          </label>
-          <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
-        </div>
 
         {#if selectMode}
           <div class="cf-selbar" role="region" aria-label="Selection actions">
@@ -601,9 +602,12 @@
   .cf-folder{position:relative;background:transparent;border:0;border-radius:0;padding:0}
   .cf-folder + .cf-folder{padding-top:20px;border-top:1px solid var(--border-subtle)}
   .cf-folder.hot{outline:2px dashed var(--accent);outline-offset:8px;border-radius:12px}
-  .cf-folder header{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}.cf-folder h3{margin:0 0 2px;font-size:15px}
-  .cf-path{margin:0;font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}.cf-actions{display:flex;align-items:center;gap:8px;flex:none}
-  .cf-tools{display:flex;gap:8px;margin:10px 0 14px;align-items:center;flex-wrap:wrap}.cf-tools label:first-child{flex:1;min-width:160px}
+  .cf-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 10px}.cf-head h3{margin:0;font-size:14.5px}
+  .cf-meta{font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}
+  .cf-tools{display:flex;gap:8px;margin:0 0 14px;align-items:center;flex-wrap:nowrap}
+  .cf-search{display:flex;flex:1 1 0%;min-width:140px}
+  .cf-select{display:inline-flex;flex:none}
+  .cf-actions{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
   .cf-selbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:9px;background:var(--bg-app);border:1px solid var(--border);font-size:12.5px;color:var(--text)}
   .cf-sel-btns{display:flex;gap:6px;align-items:center}
   .cf-list{display:flex;flex-direction:column;border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;background:var(--bg-card)}
@@ -639,5 +643,6 @@
   .cf-folder.hot .cf-hint{background:color-mix(in srgb,var(--accent-soft-bg) 92%,transparent)}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
+  @media(max-width:760px){.cf-tools{flex-wrap:wrap}}
   @media(max-width:720px){.cf-date{display:none}}
 </style>

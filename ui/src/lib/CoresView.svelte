@@ -984,7 +984,7 @@
   .pv-list li.pv-disabled{background:color-mix(in srgb,var(--warn-bg) 40%,transparent);box-shadow:inset 3px 0 0 var(--warn-border)}
   .pv-list li.pv-disabled .core-icon{opacity:.55;filter:grayscale(.6)}
   .pv-list li.pv-disabled .pv-main strong{color:var(--text-secondary)}
-  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-search{display:block;flex:1 1 260px;min-width:0}
+  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-search{display:flex;flex:1 1 260px;min-width:0}
   .ov-select{display:block;flex:0 1 auto;max-width:100%}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .ov-tags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}

@@ -529,7 +529,7 @@
   .mk-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:0;z-index:5;background:var(--info-bg);border:1px solid var(--border-strong);border-radius:10px;padding:8px 14px;margin:0 0 10px;font-size:13px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .mk-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 8px}
-  .mk-search{flex:1 1 280px}
+  .mk-search{display:flex;flex:1 1 280px;min-width:180px}
   .mk-filters .chip.toggle{height:var(--ctrl-h-sm);padding:0 12px;display:inline-flex;align-items:center}
   .chip.toggle{cursor:pointer;border:1px solid transparent;padding:8px 12px;font-size:12px}
   .chip.toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--accent-soft-text);background:var(--info-bg)}

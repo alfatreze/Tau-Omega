@@ -45,9 +45,14 @@
 
 <style>
   input.ui-input {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
     width: 100%;
     box-sizing: border-box;
     margin: 0;
+    appearance: none;
+    -webkit-appearance: none;
     font: inherit;
     line-height: 1.2;
     color: var(--text);
