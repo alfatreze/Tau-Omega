@@ -487,62 +487,49 @@
   </div>
 {:else}
   <div class="gb-main">
-    <div class="gb-hero-shell">
-      <div class="gb-head-card">
-        <div class="gb-hero-info">
-          <div class="gb-hero-top">
-            <span class="gb-head-logo" aria-hidden="true">
-              {(info.core.name || coreId).slice(0, 2).toUpperCase()}
-            </span>
-            <div class="gb-head-id">
-              <div class="gb-chips">
-                <span class="gb-plat-chip">Game Bub</span>
-                {#if info.core.version}
-                  <span class="chip">v{info.core.version}</span>
-                {/if}
-              </div>
-              <h1 id="cores-title">{info.core.name || coreId}</h1>
-              <p class="lede">
-                {info.core.author ? `${info.core.author} · ` : ''}{coreId}
-              </p>
-            </div>
-          </div>
-          {#if info.core.description}
-            <p class="gb-hero-desc">{info.core.description}</p>
-          {/if}
-        </div>
-        <div class="gb-head-art">
-          <img
-            src={overrideBanner ||
-              platformFallbackArt({
-                id: inferredPlatform || coreId,
-                name: info.core.name || coreId,
-                category: 'Handheld',
-                manufacturer: info.core.author || 'Game Bub',
-              })}
-            alt=""
-          />
-          <button type="button" class="gb-head-art-edit" on:click={() => (showArtPicker = true)}>
-            Change image
-          </button>
-        </div>
+    <div class="gb-head-card">
+      <div class="gb-head-art" aria-hidden="true">
+        <img
+          src={overrideBanner ||
+            platformFallbackArt({
+              id: inferredPlatform || coreId,
+              name: info.core.name || coreId,
+              category: 'Handheld',
+              manufacturer: info.core.author || 'Game Bub',
+            })}
+          alt=""
+        />
       </div>
 
-      <div class="tabs" role="tablist" aria-label="Core sections">
-        <button id="gb-tab-files" role="tab" class:current={tab === 'files'} aria-selected={tab === 'files'} on:click={() => (tab = 'files')}>
-          Files{#if filesView?.roms.length}<span class="gb-tab-n">{filesView.roms.length}</span>{/if}
-          {#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
-        </button>
-        <button id="gb-tab-saves" role="tab" class:current={tab === 'saves'} aria-selected={tab === 'saves'} on:click={() => (tab = 'saves')}>
-          Saves{#if filesView?.saves.length}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
-        </button>
-        <button id="gb-tab-settings" role="tab" class:current={tab === 'settings'} aria-selected={tab === 'settings'} on:click={() => (tab = 'settings')}>
-          Settings{#if info.settings.length}<span class="gb-tab-n">{info.settings.length}</span>{/if}
-        </button>
-        <button id="gb-tab-core" role="tab" class:current={tab === 'core'} aria-selected={tab === 'core'} on:click={() => (tab = 'core')}>
-          Core
-        </button>
+      <div class="gb-hero-info">
+        <p class="gb-platform">Game Bub</p>
+        <div class="gb-title-row">
+          <h1 id="cores-title">{info.core.name || coreId}</h1>
+        </div>
+        {#if info.core.author}
+          <p class="gb-creator">by <strong>{info.core.author}</strong></p>
+        {/if}
       </div>
+
+      <button type="button" class="gb-head-art-edit" on:click={() => (showArtPicker = true)}>
+        Change image
+      </button>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Core sections">
+      <button id="gb-tab-files" role="tab" class:current={tab === 'files'} aria-selected={tab === 'files'} on:click={() => (tab = 'files')}>
+        Files{#if filesView?.roms.length}<span class="gb-tab-n">{filesView.roms.length}</span>{/if}
+        {#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
+      </button>
+      <button id="gb-tab-saves" role="tab" class:current={tab === 'saves'} aria-selected={tab === 'saves'} on:click={() => (tab = 'saves')}>
+        Saves{#if filesView?.saves.length}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
+      </button>
+      <button id="gb-tab-settings" role="tab" class:current={tab === 'settings'} aria-selected={tab === 'settings'} on:click={() => (tab = 'settings')}>
+        Settings{#if info.settings.length}<span class="gb-tab-n">{info.settings.length}</span>{/if}
+      </button>
+      <button id="gb-tab-core" role="tab" class:current={tab === 'core'} aria-selected={tab === 'core'} on:click={() => (tab = 'core')}>
+        Core
+      </button>
     </div>
 
     <div class="gb-scroll" role="tabpanel">
@@ -1053,23 +1040,19 @@
 {/if}
 
 <style>
-  .gb-head{flex:none;display:block;margin-bottom:6px}
-  .gb-hero-shell{flex:none;border:1px solid var(--border-subtle);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--bg-surface) 45%,var(--bg-card)) 0%,var(--bg-card) 100%);margin-bottom:14px;overflow:hidden}
-  .gb-head-card{display:flex;align-items:center;justify-content:space-between;gap:22px;padding:18px 22px 16px}
-  .gb-hero-info{flex:1 1 320px;min-width:0;display:grid;gap:10px}
-  .gb-hero-top{display:flex;align-items:center;gap:16px;min-width:0}
-  .gb-head-art{position:relative;flex:none;width:clamp(260px,36%,400px);aspect-ratio:521/165;border-radius:12px;overflow:hidden;background:var(--bg-sidebar);border:1px solid var(--border-subtle)}
-  .gb-head-art img{display:block;width:100%;height:100%;object-fit:cover}
-  .gb-head-art-edit{position:absolute;right:8px;bottom:8px;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
-  .gb-head-art:hover .gb-head-art-edit,.gb-head-art:focus-within .gb-head-art-edit{opacity:1}
+  .gb-head{flex:none;display:block;margin-bottom:2px}
+  .gb-head-card{position:relative;flex:none;display:flex;align-items:center;min-height:112px;padding:14px 0 18px}
+  .gb-head-art{position:absolute;top:0;right:0;bottom:0;width:clamp(280px,54%,600px);pointer-events:none;display:flex;align-items:center;justify-content:flex-end}
+  .gb-head-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:right center;opacity:.36;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
+  .gb-head-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
+  .gb-head-card:hover .gb-head-art-edit,.gb-head-card:focus-within .gb-head-art-edit{opacity:1}
   .gb-head-art-edit:hover{border-color:var(--accent);color:var(--accent)}
-  .gb-head-logo{flex:none;width:56px;height:56px;border-radius:13px;display:grid;place-items:center;background:var(--bg-elevated);border:1px solid var(--border-subtle);color:var(--accent);font-size:18px;font-weight:700}
-  .gb-head-id{flex:1;min-width:0}
-  .gb-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:5px}
-  .gb-plat-chip{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-soft-text);background:var(--accent-soft-bg);border:1px solid var(--accent-soft-border);border-radius:999px;padding:2px 9px}
-  .gb-head-id h1{margin:0;font-size:clamp(24px,2.7vw,34px);line-height:1.1}
-  .gb-head-id .lede{margin:4px 0 0;overflow-wrap:anywhere}
-  .gb-hero-desc{margin:0;font-size:13px;color:var(--text-secondary);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .gb-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:4px}
+  .gb-platform{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+  .gb-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+  .gb-title-row h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
+  .gb-creator{margin:2px 0 0;font-size:13.5px;color:var(--text-muted)}
+  .gb-creator strong{font-weight:600;color:var(--text-secondary)}
   .gb-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
   .gb-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
   .gb-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
@@ -1090,7 +1073,7 @@
   .gb-check{display:flex !important;flex-direction:row !important;align-items:center;gap:6px;cursor:pointer}
   .gb-rm-btns{display:flex;gap:8px;margin-top:4px}
   .gb-main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
-  .gb-hero-shell .tabs{border-top:1px solid var(--border-subtle);border-bottom:0;margin:0;padding:0 18px}
+  .gb-main .tabs{flex:none;border-top:0;border-bottom:1px solid var(--border);margin:0 0 16px;padding:0}
   .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{flex:none;position:relative;padding:11px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0;display:inline-flex;align-items:center;gap:7px}
   .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
@@ -1180,6 +1163,6 @@
   .gb-targets{list-style:none;margin:0;padding:0;display:grid;gap:6px}
   .gb-targets li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--bg-app);border:1px solid var(--bg-hover);font-size:12.5px}
   .gb-targets small{display:block;font-size:11px;color:var(--text-muted)}
-  @media(max-width:820px){.gb-head-card{flex-direction:column-reverse;align-items:stretch}.gb-head-art{width:100%;max-width:none}}
+  @media(max-width:820px){.gb-head-art{width:68%}.gb-head-art img{opacity:.22}.gb-hero-info{max-width:100%}}
   @media(max-width:720px){.gb-rom-date{display:none}}
 </style>

@@ -432,71 +432,55 @@
     {:else}
       {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
       <div class="cores-main">
-        <div class="cp-hero-shell">
-          <div class="cp-head-card">
-            <div class="cp-hero-info">
-              <div class="cp-hero-top">
-                <span class="cp-logo" aria-hidden="true">
-                  {#if coreIcon}
-                    <img src={coreIcon} alt="" width="40" height="40" />
-                  {:else}
-                    {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
-                  {/if}
-                </span>
-                <div class="cp-id">
-                  <div class="cp-chips">
-                    {#if corePrimaryPlatform}
-                      <span class="cp-plat-chip">{corePrimaryPlatform.name}</span>
-                    {/if}
-                    {#if corePrimaryPlatform?.year}
-                      <span class="chip">{corePrimaryPlatform.year}</span>
-                    {/if}
-                    {#if detail?.version}
-                      <span class="chip">v{detail.version}</span>
-                    {/if}
-                  </div>
-                  <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
-                  <p class="lede">
-                    {detail?.author || row?.author || ''}{detail?.author || row?.author ? ' · ' : ''}{$coresSelection.core}
-                  </p>
-                </div>
-              </div>
-              {#if detail?.description || catalogMatch?.description}
-                <p class="cp-desc">{detail?.description || catalogMatch?.description}</p>
-              {/if}
-              {#if hasCoreUpdate && catalogMatch}
-                <div class="cp-actions">
-                  <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
-                    Update to {newestCoreVersion}…
-                  </button>
-                </div>
-              {/if}
-            </div>
+        <div class="cp-head-card">
+          <div class="cp-art" class:is-pocket-art={!!coreBanner} aria-hidden="true">
+            <img
+              src={coreBanner ||
+                platformFallbackArt({
+                  id: corePrimaryPlatform?.id ?? detail?.id ?? $coresSelection.core,
+                  name: corePrimaryPlatform?.name ?? row?.shortname ?? detail?.shortname ?? $coresSelection.core,
+                  category: corePrimaryPlatform?.category,
+                  manufacturer: corePrimaryPlatform?.manufacturer,
+                })}
+              alt=""
+            />
+          </div>
 
-            <div class="cp-art" class:is-pocket-art={!!coreBanner}>
-              <img
-                src={coreBanner ||
-                  platformFallbackArt({
-                    id: corePrimaryPlatform?.id ?? detail?.id ?? $coresSelection.core,
-                    name: corePrimaryPlatform?.name ?? row?.shortname ?? detail?.shortname ?? $coresSelection.core,
-                    category: corePrimaryPlatform?.category,
-                    manufacturer: corePrimaryPlatform?.manufacturer,
-                  })}
-                alt=""
-              />
-              {#if coreBannerPlatform}
-                <button type="button" class="cp-art-edit" on:click={() => (showCoreArtPicker = true)}>
-                  Change image
+          <div class="cp-hero-info">
+            {#if corePrimaryPlatform}
+              <p class="cp-platform">{corePrimaryPlatform.name}</p>
+            {/if}
+            <div class="cp-title-row">
+              <span class="cp-logo" class:has-img={!!coreIcon} aria-hidden="true">
+                {#if coreIcon}
+                  <img src={coreIcon} alt="" width="34" height="34" />
+                {:else}
+                  {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
+                {/if}
+              </span>
+              <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
+              {#if hasCoreUpdate && catalogMatch}
+                <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
+                  Update to {newestCoreVersion}…
                 </button>
               {/if}
             </div>
+            {#if detail?.author || row?.author}
+              <p class="cp-creator">by <strong>{detail?.author || row?.author}</strong></p>
+            {/if}
           </div>
 
-          <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
-            {#each visibleTabs as [id, label]}
-              <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</button>
-            {/each}
-          </div>
+          {#if coreBannerPlatform}
+            <button type="button" class="cp-art-edit" on:click={() => (showCoreArtPicker = true)}>
+              Change image
+            </button>
+          {/if}
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
+          {#each visibleTabs as [id, label]}
+            <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</button>
+          {/each}
         </div>
         <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
           {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={activeVariantRel} onSelectGame={openGameDetails} changed={reload} />
@@ -806,28 +790,25 @@
 {/if}
 <style>
   .cores-note{font-size:13px;color:var(--text-muted)}
-  .cp-head{flex:none;display:block;margin-bottom:6px}
-  .cp-hero-shell{flex:none;border:1px solid var(--border-subtle);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--bg-surface) 45%,var(--bg-card)) 0%,var(--bg-card) 100%);margin-bottom:14px;overflow:hidden}
-  .cp-head-card{display:flex;align-items:center;justify-content:space-between;gap:22px;padding:18px 22px 16px}
-  .cp-hero-info{flex:1 1 320px;min-width:0;display:grid;gap:10px}
-  .cp-hero-top{display:flex;align-items:center;gap:16px;min-width:0}
-  .cp-art{position:relative;flex:none;width:clamp(270px,38%,420px);aspect-ratio:521/165;border-radius:12px;overflow:hidden;background:#000;border:1px solid var(--border-subtle)}
-  .cp-art.is-pocket-art{background:var(--pocket-art-bg)}
-  .cp-art img{display:block;width:100%;height:100%;object-fit:contain}
-  .cp-art.is-pocket-art img{filter:var(--pocket-art-filter)}
-  .cp-art-edit{position:absolute;right:8px;bottom:8px;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
-  .cp-art:hover .cp-art-edit,.cp-art:focus-within .cp-art-edit{opacity:1}
+  .cp-head{flex:none;display:block;margin-bottom:2px}
+  .cp-head-card{position:relative;flex:none;display:flex;align-items:center;min-height:112px;padding:14px 0 18px}
+  .cp-art{position:absolute;top:0;right:0;bottom:0;width:clamp(300px,56%,620px);pointer-events:none;display:flex;align-items:center;justify-content:flex-end}
+  .cp-art img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
+  .cp-art.is-pocket-art img{filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend);opacity:.78}
+  .cp-art:not(.is-pocket-art) img{object-fit:cover;object-position:right center;opacity:.34}
+  .cp-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
+  .cp-head-card:hover .cp-art-edit,.cp-head-card:focus-within .cp-art-edit{opacity:1}
   .cp-art-edit:hover{border-color:var(--accent);color:var(--accent)}
-  .cp-logo{flex:none;width:56px;height:56px;border-radius:13px;display:grid;place-items:center;background:var(--bg-elevated);border:1px solid var(--border-subtle);color:var(--accent);font-size:18px;font-weight:700}
-  .cp-logo img{width:40px;height:40px;image-rendering:pixelated;filter:var(--pocket-art-filter)}
-  .cp-id{flex:1;min-width:0}
-  .cp-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:5px}
-  .cp-plat-chip{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-soft-text);background:var(--accent-soft-bg);border:1px solid var(--accent-soft-border);border-radius:999px;padding:2px 9px}
-  .cp-id h1{margin:0;font-size:clamp(24px,2.7vw,34px);line-height:1.1}
-  .cp-id .lede{margin:4px 0 0;overflow-wrap:anywhere}
-  .cp-desc{margin:0;font-size:13px;color:var(--text-secondary);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .cp-actions{display:flex;align-items:center;gap:10px;flex:none}
-  .cp-upd-btn{white-space:nowrap}
+  .cp-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:4px}
+  .cp-platform{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+  .cp-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+  .cp-logo{flex:none;display:grid;place-items:center;color:var(--text-muted);font-size:13px;font-weight:700;letter-spacing:.04em}
+  .cp-logo.has-img{width:34px;height:34px;background:transparent;border:0;border-radius:0}
+  .cp-logo img{width:32px;height:32px;image-rendering:pixelated;filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend)}
+  .cp-title-row h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
+  .cp-upd-btn{margin-left:6px;padding:6px 12px;font-size:12.5px;white-space:nowrap}
+  .cp-creator{margin:2px 0 0;font-size:13.5px;color:var(--text-muted)}
+  .cp-creator strong{font-weight:600;color:var(--text-secondary)}
   .cp-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);backdrop-filter:blur(4px);z-index:65}
   .cp-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 32px));max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:66;overflow:hidden}
   .cp-upd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
@@ -845,7 +826,7 @@
   .cores-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 36px 0}
   .cores-game-scroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 0 0}
   .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 4px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
-  .cores-main .tabs{flex:none;border-top:1px solid var(--border-subtle);border-bottom:0;margin:0;padding:0 18px}
+  .cores-main .tabs{flex:none;border-top:0;border-bottom:1px solid var(--border);margin:0 0 16px;padding:0}
   .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{flex:none;position:relative;padding:11px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}
   .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
@@ -895,5 +876,5 @@
   .ov-card.all-disabled .ov-title-row strong{color:var(--text-secondary)}
   .ov-dis-txt{color:var(--warn-text);font-weight:600}
   @media(max-width:1100px){.cores.has-core{overflow:visible}.cores-scroll{overflow:visible}}
-  @media(max-width:820px){.cp-head-card{flex-direction:column-reverse;align-items:stretch}.cp-art{width:100%;max-width:none}}
+  @media(max-width:820px){.cp-art{width:68%}.cp-art.is-pocket-art img,.cp-art:not(.is-pocket-art) img{opacity:.25}.cp-hero-info{max-width:100%}}
 </style>

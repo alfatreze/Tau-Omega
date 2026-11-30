@@ -131,6 +131,7 @@
   --scroll-thumb: var(--scroll-thumb-light);
   --pocket-art-bg: var(--pocket-art-bg-light);
   --pocket-art-filter: invert(1);
+  --pocket-art-blend: multiply;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -174,6 +175,7 @@
     --scroll-thumb: var(--scroll-thumb-dark);
     --pocket-art-bg: var(--pocket-art-bg-dark);
     --pocket-art-filter: none;
+    --pocket-art-blend: screen;
   }
 }
 
@@ -218,6 +220,7 @@
   --scroll-thumb: var(--scroll-thumb-dark);
   --pocket-art-bg: var(--pocket-art-bg-dark);
   --pocket-art-filter: none;
+  --pocket-art-blend: screen;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
@@ -261,6 +264,7 @@
   --scroll-thumb: var(--scroll-thumb-light);
   --pocket-art-bg: var(--pocket-art-bg-light);
   --pocket-art-filter: invert(1);
+  --pocket-art-blend: multiply;
 }
 
 @supports (color: light-dark(white, black)) {
