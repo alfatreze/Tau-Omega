@@ -87,8 +87,28 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await gv.waitFor({ state: 'visible', timeout: 3000 });
   assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
   assert.equal(await gv.locator('.gv-cf-slide').count(), 6);
+  assert.equal(await gv.locator('.gv-cf-caption').count(), 0);
+  assert.equal(await gv.locator('.gv-cf-reflect').count(), 6);
+  assert.equal(await gv.locator('.gv-cf-slide.is-active').evaluate((el) => getComputedStyle(el).transform), 'none');
+  assert.equal(await gv.locator('.gv-header button').count(), 0);
+  assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Change artwork/ }).count(), 1);
+  assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Add variation|Remove/ }).count(), 0);
   assert.match(await gv.locator('.gv-panel').innerText(), /About & Metadata[\s\S]*Kojima Productions[\s\S]*Nintendo/i);
-  ok('Clicking a game opens full-page GameView with Coverflow and Overview + Metadata');
+  ok('Clicking a game opens full-page GameView with crisp titleless Coverflow, Overview action placement, and Metadata');
+
+  // Dragging horizontally across the coverflow track scrolls and snaps to another game
+  const trackBox = await gv.locator('.gv-cf-track').boundingBox();
+  assert.ok(trackBox, 'Expected coverflow track bounding box');
+  await p.mouse.move(trackBox.x + trackBox.width * 0.65, trackBox.y + trackBox.height * 0.45);
+  await p.mouse.down();
+  await p.mouse.move(trackBox.x + trackBox.width * 0.65 - 180, trackBox.y + trackBox.height * 0.45, { steps: 10 });
+  await p.mouse.up();
+  await p.waitForTimeout(450);
+  assert.doesNotMatch(await gv.locator('.gv-title').innerText(), /Boktai 2/);
+  await gv.locator('.gv-cf-card[aria-label*="Boktai 2"]').click();
+  await p.waitForTimeout(400);
+  assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
+  ok('Dragging across Coverflow switches games and clicking restores Boktai 2');
 
   // Media tab shows cached artwork + filtered Pocket screenshots (only Boktai 2's 5 shots, not all 24)
   await gv.getByRole('tab', { name: /Media/ }).click();
@@ -161,6 +181,8 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await gv.getByRole('tab', { name: /Files 3/ }).click();
   await p.waitForTimeout(200);
   const filesVarText = await gv.locator('.gv-panel').innerText();
+  assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Add variation/ }).count(), 1);
+  assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Remove/ }).count(), 3);
   assert.match(filesVarText, /3 variations/i);
   assert.match(filesVarText, /Rev 1/i);
   assert.match(filesVarText, /v1\.1/i);

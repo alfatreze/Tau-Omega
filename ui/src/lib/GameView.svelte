@@ -62,11 +62,13 @@
   let lightboxItems: { src: string; alt: string }[] = [];
   let lightboxIndex: number | null = null;
 
-  // Coverflow scroll & announcement state
+  // Coverflow scroll, drag & announcement state
   let cfTrack: HTMLDivElement | undefined;
   let cfStatus = '';
   let cfScrollTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressScrollUntil = 0;
+  let suppressClickUntil = 0;
+  let cfDragging = false;
 
   $: activeIndexRaw = games.findIndex((g) => g.key === activeKey);
   $: activeIndex = activeIndexRaw >= 0 ? activeIndexRaw : 0;
@@ -295,10 +297,10 @@
     }
   }
 
-  function handleTrackSettle() {
-    if (!cfTrack || Date.now() < suppressScrollUntil) return;
+  function nearestIndexFromScroll(): number {
+    if (!cfTrack) return activeIndex;
     const slides = [...cfTrack.querySelectorAll<HTMLElement>('.gv-cf-slide')];
-    if (!slides.length) return;
+    if (!slides.length) return activeIndex;
     const centerX = cfTrack.scrollLeft + cfTrack.clientWidth / 2;
     let bestIdx = activeIndex;
     let bestDist = Infinity;
@@ -310,6 +312,12 @@
         bestIdx = i;
       }
     }
+    return bestIdx;
+  }
+
+  function handleTrackSettle() {
+    if (!cfTrack || cfDragging || Date.now() < suppressScrollUntil) return;
+    const bestIdx = nearestIndexFromScroll();
     if (bestIdx !== activeIndex && games[bestIdx]) {
       onSelectGame(games[bestIdx].key);
       cfStatus = `${games[bestIdx].title}, ${bestIdx + 1} of ${games.length}`;
@@ -317,9 +325,66 @@
   }
 
   function onTrackScroll() {
-    if (Date.now() < suppressScrollUntil) return;
+    if (cfDragging || Date.now() < suppressScrollUntil) return;
     if (cfScrollTimer) clearTimeout(cfScrollTimer);
     cfScrollTimer = setTimeout(handleTrackSettle, 140);
+  }
+
+  function dragTrack(node: HTMLElement) {
+    let pointerId: number | null = null;
+    let startX = 0;
+    let startScroll = 0;
+    let moved = false;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startScroll = node.scrollLeft;
+      moved = false;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (pointerId !== e.pointerId) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) > 5) {
+        moved = true;
+        cfDragging = true;
+        try { node.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (moved) {
+        node.scrollLeft = startScroll - dx;
+      }
+    };
+
+    const finish = (e: PointerEvent) => {
+      if (pointerId !== e.pointerId) return;
+      const wasMoved = moved;
+      pointerId = null;
+      moved = false;
+      if (cfDragging) {
+        cfDragging = false;
+        try { node.releasePointerCapture(e.pointerId); } catch {}
+      }
+      if (wasMoved) {
+        suppressClickUntil = Date.now() + 250;
+        const bestIdx = nearestIndexFromScroll();
+        tick().then(() => selectGameAt(bestIdx, true));
+      }
+    };
+
+    node.addEventListener('pointerdown', onDown);
+    node.addEventListener('pointermove', onMove);
+    node.addEventListener('pointerup', finish);
+    node.addEventListener('pointercancel', finish);
+    return {
+      destroy() {
+        node.removeEventListener('pointerdown', onDown);
+        node.removeEventListener('pointermove', onMove);
+        node.removeEventListener('pointerup', finish);
+        node.removeEventListener('pointercancel', finish);
+      },
+    };
   }
 
   $: if (cfTrack && games.length && activeIndex >= 0) {
@@ -410,7 +475,9 @@
 
         <div
           class="gv-cf-track"
+          class:is-dragging={cfDragging}
           bind:this={cfTrack}
+          use:dragTrack
           role="group"
           aria-label="Game covers"
           on:scroll={onTrackScroll}
@@ -433,23 +500,32 @@
                 class="gv-cf-card"
                 aria-current={i === activeIndex ? 'true' : undefined}
                 aria-label={`${g.title}${g.variants.length > 1 ? ` (${g.variants.length} variations)` : ''}`}
-                on:click={() => selectGameAt(i, true)}
+                title={g.title}
+                on:click={() => {
+                  if (Date.now() < suppressClickUntil) return;
+                  selectGameAt(i, true);
+                }}
                 on:keydown={coverflowKey}
               >
                 <span class="gv-cf-art">
                   {#if art?.data_url}
-                    <img src={art.data_url} alt="" />
+                    <img src={art.data_url} alt="" draggable="false" />
                   {:else}
                     <span class="gv-cf-fallback">
                       <Icon name="game-controller" size={28} />
-                      <small>{g.title}</small>
                     </span>
                   {/if}
                   {#if g.variants.length > 1}
                     <span class="gv-cf-var">{g.variants.length}</span>
                   {/if}
                 </span>
-                <span class="gv-cf-caption">{g.title}</span>
+                <span class="gv-cf-reflect" aria-hidden="true">
+                  {#if art?.data_url}
+                    <img src={art.data_url} alt="" draggable="false" />
+                  {:else}
+                    <span class="gv-cf-reflect-fill"></span>
+                  {/if}
+                </span>
               </button>
             </div>
           {/each}
@@ -469,7 +545,7 @@
         <p class="sr" role="status" aria-live="polite">{cfStatus}</p>
       </section>
 
-      <!-- RomM-inspired game title + metadata + real actions -->
+      <!-- RomM-inspired game title + metadata -->
       <header class="gv-header">
         <div class="gv-title-block">
           <div class="gv-eyebrow-row">
@@ -490,26 +566,6 @@
           <h1 class="gv-title">{activeGame.title}</h1>
           {#if activeGame.variants.length > 1}
             <p class="gv-active-file">Showing details for <code>{activeVariant.name}</code></p>
-          {/if}
-        </div>
-
-        <div class="gv-actions">
-          <button
-            type="button"
-            class="primary"
-            on:click={() => onOpenArtwork(activeVariant.platformId, activeVariant.platformName, activeVariant.name)}
-          >
-            {details?.has_override ? 'Change custom artwork…' : 'Change artwork…'}
-          </button>
-          {#if canAddVariation}
-            <button type="button" class="quiet" on:click={() => onAddVariation(activeVariant)}>
-              Add variation…
-            </button>
-          {/if}
-          {#if canRemove}
-            <button type="button" class="danger-quiet" on:click={() => onRemoveFiles([activeVariant.relPath])}>
-              Remove…
-            </button>
           {/if}
         </div>
       </header>
@@ -549,7 +605,16 @@
         <div class="gv-overview-grid">
           <div class="gv-ov-main">
             <section class="gv-card">
-              <h2>Overview</h2>
+              <div class="gv-card-head">
+                <h2>Overview</h2>
+                <button
+                  type="button"
+                  class="quiet"
+                  on:click={() => onOpenArtwork(activeVariant.platformId, activeVariant.platformName, activeVariant.name)}
+                >
+                  {details?.has_override ? 'Change custom artwork…' : 'Change artwork…'}
+                </button>
+              </div>
               <p class="gv-desc">{overviewDescription}</p>
               {#if notes.length}
                 <div class="gv-note-snippet">
@@ -1163,15 +1228,22 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: center;
-    gap: 12px;
+    align-items: flex-start;
+    gap: 14px;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
-    touch-action: manipulation;
-    padding: 12px calc(50% - 76px);
+    touch-action: pan-y;
+    padding: 10px calc(50% - 76px) 2px;
     scrollbar-width: none;
-    perspective: 900px;
+    cursor: grab;
+    user-select: none;
+  }
+
+  .gv-cf-track.is-dragging {
+    scroll-snap-type: none;
+    scroll-behavior: auto;
+    cursor: grabbing;
   }
 
   .gv-cf-track::-webkit-scrollbar {
@@ -1179,66 +1251,65 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .gv-cf-track {
+    .gv-cf-track:not(.is-dragging) {
       scroll-behavior: smooth;
     }
   }
 
   .gv-cf-slide {
     flex: 0 0 auto;
-    width: 148px;
+    width: 152px;
     scroll-snap-align: center;
     transform-origin: center center;
-    transition: transform 0.24s ease, opacity 0.24s ease;
-    opacity: calc(1 - min(0.52, var(--cf-abs, 0) * 0.16));
-    transform: scale(calc(1 - min(0.22, var(--cf-abs, 0) * 0.07)));
+    transition: transform 0.22s ease, opacity 0.22s ease;
+    opacity: calc(1 - min(0.45, var(--cf-abs, 0) * 0.14));
+    transform: scale(calc(1 - min(0.16, var(--cf-abs, 0) * 0.06)));
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .gv-cf-slide:not(.is-active) {
-      transform: perspective(900px)
-        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -14deg))
-        scale(calc(1 - min(0.22, var(--cf-abs, 0) * 0.07)));
+      transform: perspective(1000px)
+        rotateY(calc(clamp(-1, var(--cf-offset, 0), 1) * -10deg))
+        scale(calc(1 - min(0.16, var(--cf-abs, 0) * 0.06)));
     }
   }
 
   .gv-cf-slide.is-active {
     opacity: 1;
-    transform: scale(1.03);
+    transform: none;
     z-index: 2;
   }
 
   .gv-cf-card {
     width: 100%;
     padding: 0;
-    border: 2px solid transparent;
-    border-radius: 12px;
+    border: 0;
     background: transparent;
     color: inherit;
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    cursor: pointer;
-    text-align: center;
-  }
-
-  .gv-cf-card[aria-current="true"] {
-    border-color: var(--accent);
-    padding: 3px;
-    background: color-mix(in srgb, var(--bg-surface) 85%, transparent);
-    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
+    gap: 0;
+    cursor: inherit;
+    user-select: none;
+    -webkit-user-drag: none;
   }
 
   .gv-cf-art {
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    border-radius: 9px;
+    border-radius: 10px;
     overflow: hidden;
     background: var(--bg-surface);
-    border: 1px solid var(--border);
+    border: 1.5px solid var(--border);
     display: grid;
     place-items: center;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+  }
+
+  .gv-cf-card[aria-current="true"] .gv-cf-art {
+    border: 2px solid var(--accent);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.24);
   }
 
   .gv-cf-art img {
@@ -1246,24 +1317,48 @@
     height: 100%;
     object-fit: cover;
     display: block;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  .gv-cf-reflect {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 32px;
+    margin-top: 3px;
+    border-radius: 0 0 10px 10px;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.32;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7) 0%, transparent 88%);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7) 0%, transparent 88%);
+  }
+
+  .gv-cf-slide.is-active .gv-cf-reflect {
+    opacity: 0.44;
+  }
+
+  .gv-cf-reflect img,
+  .gv-cf-reflect-fill {
+    display: block;
+    width: 100%;
+    height: 152px;
+    object-fit: cover;
+    transform: scaleY(-1);
+    transform-origin: center 16px;
+    filter: blur(5px);
+  }
+
+  .gv-cf-reflect-fill {
+    background: linear-gradient(to bottom, var(--border-strong), transparent);
   }
 
   .gv-cf-fallback {
     display: grid;
     place-items: center;
-    gap: 6px;
     padding: 10px;
     color: var(--text-muted);
-  }
-
-  .gv-cf-fallback small {
-    font-size: 11px;
-    line-height: 1.25;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
 
   .gv-cf-var {
@@ -1280,20 +1375,6 @@
     font-weight: 700;
     display: inline-grid;
     place-items: center;
-  }
-
-  .gv-cf-caption {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 0 4px 2px;
-  }
-
-  .gv-cf-card[aria-current="true"] .gv-cf-caption {
-    color: var(--text-strong);
   }
 
   /* Header */
@@ -1348,13 +1429,6 @@
     margin: 6px 0 0;
     font-size: 12.5px;
     color: var(--text-muted);
-  }
-
-  .gv-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
   }
 
   .gv :global(.danger-quiet) {
