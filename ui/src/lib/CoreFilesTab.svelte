@@ -9,8 +9,10 @@
   import OverflowMenu from './OverflowMenu.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import UiButton from './UiButton.svelte';
+  import UserDirTransferSheet from './UserDirTransferSheet.svelte';
   import ViewToggle from './ViewToggle.svelte';
   import VirtualList from './VirtualList.svelte';
+  import { defaultCapabilitiesFor, joinFolderRel } from './coreAdapter';
   import { KIND_LABEL, day, plural, size } from './coresFormat';
   import { onFileDrop, zoneAt } from './dropTarget';
   import {
@@ -23,11 +25,18 @@
     requestGameGenres,
   } from './gameArtStore';
   import { fileIcon } from './iconFor';
-  import type { AddDestination, CoreDetail, CoreFiles, FileEntry, FolderListing } from './types';
+  import type { AddDestination, CoreCapabilities, CoreDetail, CoreFiles, DeviceKind, FileEntry, FolderListing } from './types';
 
   export let card: string;
+  export let device: DeviceKind = 'analogue_pocket';
+  export let capabilities: CoreCapabilities = defaultCapabilitiesFor(device);
   export let detail: CoreDetail;
   export let files: CoreFiles;
+  export let pinnedFolder: string | null = null;
+  export let romExtensions: string[] = [];
+  export let missingBitstreams: string[] = [];
+  export let onPinFolder: (() => void) | null = null;
+  export let onClearPin: (() => void) | null = null;
   /** Called after files were added so the page reloads the listing. */
   export let changed: () => void;
   export let selectedGameRel = '';
@@ -37,6 +46,10 @@
   let hot = '';
   let sheet: { sources: string[]; destination: AddDestination; platform: string } | null = null;
   let removing: string[] | null = null;
+  let userTransfer:
+    | { mode: 'add'; sources: string[]; destFolder: string }
+    | { mode: 'remove'; relPaths: string[] }
+    | null = null;
   let selectMode = false;
   let picked: Record<string, string[]> = {};
   let artTarget: { platformId: string; platformName: string; romName: string } | null = null;
@@ -162,7 +175,7 @@
   }
 
   const off = onFileDrop((e) => {
-    if (sheet) return;
+    if (sheet || capabilities.rom_transfer_mode !== 'fixed_platform_dir') return;
     if (e.type === 'leave') {
       dragging = false;
       hot = '';
@@ -180,12 +193,23 @@
   onDestroy(off);
 
   async function choose(f: FolderListing, folder: boolean) {
+    const useUserDir = capabilities.rom_transfer_mode === 'user_chosen_dir';
     const r = await pick({
       multiple: !folder,
       directory: folder,
       title: folder ? 'Add a folder' : 'Add files',
+      filters: !folder && useUserDir && romExtensions.length ? [{ name: 'Compatible ROMs', extensions: romExtensions }] : undefined,
     });
     const paths = r == null ? [] : Array.isArray(r) ? r : [r as string];
+    if (!paths.length) return;
+    if (useUserDir) {
+      userTransfer = {
+        mode: 'add',
+        sources: paths,
+        destFolder: pinnedFolder || f.folder.rel_path || detail.shortname || 'ROMs',
+      };
+      return;
+    }
     begin(paths, zoneId(f));
   }
 
@@ -197,10 +221,18 @@
 </script>
 
 <div class="cf" class:dragging>
-  {#if files.missing.length}
+  {#if files.missing.length || missingBitstreams.length}
     <section class="cf-need" aria-labelledby="cf-need-t">
       <h3 id="cf-need-t">Needs attention</h3>
       <ul>
+        {#each missingBitstreams as bs}
+          <li>
+            <span>
+              <strong>{bs}</strong>
+              <span class="cf-sub">Missing bitstream in <code>/cores/{detail.id}/</code>.</span>
+            </span>
+          </li>
+        {/each}
         {#each files.missing as m}
           <li>
             <span>
@@ -209,9 +241,11 @@
                 ({m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}) is missing. Put it in <code>{m.folder_rel}</code>.
               </span>
             </span>
-            <UiButton variant="secondary" size="sm" on:click={() => chooseFor(m.folder_rel)}>
-              Add {m.filename}…
-            </UiButton>
+            {#if capabilities.rom_transfer_mode === 'fixed_platform_dir'}
+              <UiButton variant="secondary" size="sm" on:click={() => chooseFor(m.folder_rel)}>
+                Add {m.filename}…
+              </UiButton>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -223,12 +257,51 @@
     {@const genres = folderGenres(f, $gameMetaMap)}
     {@const list = entries(f, query[zid], catFilter[zid], sortBy[zid], $gameMetaMap)}
     {@const zonePicked = picked[zid] ?? []}
+    {@const menuItems = [
+      ...(f.entries.length
+        ? [
+            {
+              id: 'select',
+              label: selectMode ? 'Exit selection' : 'Select files',
+              active: selectMode,
+              onSelect: toggleSelectMode,
+            },
+          ]
+        : []),
+      ...(capabilities.rom_transfer_mode === 'fixed_platform_dir'
+        ? [
+            {
+              id: 'add-folder',
+              label: 'Add folder…',
+              onSelect: () => choose(f, true),
+            },
+          ]
+        : []),
+      ...(capabilities.rom_transfer_mode === 'user_chosen_dir' && onPinFolder
+        ? [
+            {
+              id: 'pin-folder',
+              label: 'Pin folder…',
+              onSelect: onPinFolder,
+            },
+            ...(pinnedFolder && onClearPin
+              ? [
+                  {
+                    id: 'clear-pin',
+                    label: 'Clear pinned folder',
+                    onSelect: onClearPin,
+                  },
+                ]
+              : []),
+          ]
+        : []),
+    ]}
     <section class="cf-folder" class:hot={hot === zid} data-drop-zone={zid} aria-label={f.folder.label}>
       <header>
         <div>
           <h3>{f.folder.label}</h3>
           <p class="cf-path">
-            <code>{f.folder.rel_path}</code> · {plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
+            {#if f.folder.rel_path}<code>{f.folder.rel_path}</code> · {/if}{plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
           </p>
         </div>
         <span class="cf-actions">
@@ -240,26 +313,9 @@
           <UiButton variant="secondary" size="sm" on:click={() => choose(f, false)}>
             Add files…
           </UiButton>
-          <OverflowMenu
-            label={`More options for ${f.folder.label}`}
-            items={[
-              ...(f.entries.length
-                ? [
-                    {
-                      id: 'select',
-                      label: selectMode ? 'Exit selection' : 'Select files',
-                      active: selectMode,
-                      onSelect: toggleSelectMode,
-                    },
-                  ]
-                : []),
-              {
-                id: 'add-folder',
-                label: 'Add folder…',
-                onSelect: () => choose(f, true),
-              },
-            ]}
-          />
+          {#if menuItems.length}
+            <OverflowMenu label={`More options for ${f.folder.label}`} items={menuItems} />
+          {/if}
         </span>
       </header>
 
@@ -306,7 +362,14 @@
                 <UiButton
                   variant="danger"
                   size="sm"
-                  on:click={() => (removing = zonePicked.map((r) => `${f.folder.rel_path}/${r}`))}
+                  on:click={() => {
+                    const rels = zonePicked.map((r) => joinFolderRel(f.folder.rel_path, r));
+                    if (capabilities.rom_transfer_mode === 'user_chosen_dir') {
+                      userTransfer = { mode: 'remove', relPaths: rels };
+                    } else {
+                      removing = rels;
+                    }
+                  }}
                 >
                   Remove {zonePicked.length} selected…
                 </UiButton>
@@ -322,7 +385,7 @@
                 {@const artPlat = isGameEntry(item) ? f.folder.platform : ''}
                 {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
-                {@const fullRel = `${f.folder.rel_path}/${item.rel_path}`}
+                {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
                 <article
                   class="cf-card"
                   class:selected={isPicked(zid, item.rel_path)}
@@ -388,7 +451,7 @@
                 {@const artPlat = isGameEntry(item) ? f.folder.platform : ''}
                 {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
-                {@const fullRel = `${f.folder.rel_path}/${item.rel_path}`}
+                {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
                 <div
                   class="cf-row"
                   class:active-game={!selectMode && selectedGameRel === fullRel}
@@ -455,8 +518,15 @@
       {:else}
         <div class="cf-drop">
           <p>
-            <strong>{f.folder.role === 'AssetsShared' ? 'No files yet.' : 'Nothing only for this core.'}</strong>
-            Drop ROMs, disks or tapes here{f.folder.role === 'AssetsShared' ? ` and every ${platformName(f.folder.platform)} core can use them` : ' and only this core will see them'}.
+            {#if capabilities.rom_transfer_mode === 'user_chosen_dir'}
+              <strong>No files found.</strong>
+              {romExtensions.length
+                ? `No files matching ${romExtensions.map((e) => `.${e}`).join(', ')} were found${pinnedFolder ? ` under /${pinnedFolder}` : ' on this card'}.`
+                : 'Use Add files… or Pin folder… from the options menu.'}
+            {:else}
+              <strong>{f.folder.role === 'AssetsShared' ? 'No files yet.' : 'Nothing only for this core.'}</strong>
+              Drop ROMs, disks or tapes here{f.folder.role === 'AssetsShared' ? ` and every ${platformName(f.folder.platform)} core can use them` : ' and only this core will see them'}.
+            {/if}
           </p>
         </div>
       {/if}
@@ -464,10 +534,29 @@
     </section>
   {/each}
 
-  {#if assets.some((f) => f.folder.role === 'AssetsShared' && f.entries.length)}
+  {#if capabilities.rom_transfer_mode === 'fixed_platform_dir' && assets.some((f) => f.folder.role === 'AssetsShared' && f.entries.length)}
     <p class="cf-sub">Tip: drop files anywhere on this page to add them to the shared folder.</p>
   {/if}
 </div>
+
+{#if userTransfer}
+  <UserDirTransferSheet
+    {card}
+    coreId={detail.id}
+    coreName={detail.shortname}
+    mode={userTransfer.mode}
+    sources={userTransfer.mode === 'add' ? userTransfer.sources : []}
+    destFolder={userTransfer.mode === 'add' ? userTransfer.destFolder : 'ROMs'}
+    relPaths={userTransfer.mode === 'remove' ? userTransfer.relPaths : []}
+    on:close={() => (userTransfer = null)}
+    on:done={() => {
+      userTransfer = null;
+      picked = {};
+      selectMode = false;
+      changed();
+    }}
+  />
+{/if}
 
 {#if removing}
   <RemoveFilesSheet

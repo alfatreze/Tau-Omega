@@ -12,14 +12,15 @@
   import CoreSettingsTab from './CoreSettingsTab.svelte';
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
-  import GameBubCoreView from './GameBubCoreView.svelte';
   import GameView from './GameView.svelte';
   import ArtworkPickerSheet from './ArtworkPickerSheet.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
+  import UserDirTransferSheet from './UserDirTransferSheet.svelte';
+  import { joinFolderRel, loadUnifiedCore, refreshUnifiedFiles, type UnifiedCoreData } from './coreAdapter';
   import { gameGroupKeyFor, groupGameEntries, type GameSaveItem, type GameVariantFile, type GameVariantInput } from './gameVariants';
   import { extensionsForCore, extensionsForPlatform } from './coreExtensions';
   import { errorMessage } from './backend';
-  import { coreDetail, coreFiles, coreKeep, marketplaceCatalog, readCoreIcon, readPlatformImage } from './tau-api';
+  import { artworkReadOverride, coreKeep, gamebubSetRomFolder, readPlatformImage } from './tau-api';
   import { gameArtCacheKey, gameArtMap } from './gameArtStore';
   import { disabledList, refreshDisabled, setCoresEnabled } from './coreStateStore';
   import CoreUpdates from './CoreUpdates.svelte';
@@ -34,40 +35,67 @@
   import { plural } from './coresFormat';
   import { platformFallbackArt } from './platformArt';
   import { showToast } from './toastStore';
-  import type { CatalogCore, Core, CoreDetail, CoreFiles, FileEntry, FolderListing, PlatformNode } from './types';
+  import type { Core, DeviceKind, FileEntry, FolderListing, PlatformNode } from './types';
   export let card = '';
   /** The card-level core records (library facts) and what to do with them. */
   export let cores: Core[] = []; export let openLibrary: (c: Core) => void = () => {}; export let reloadCard: () => void = () => {};
 
-  type BaseTab = 'files' | 'saves' | 'screens' | 'settings' | 'core';
-  const BASE_TABS: [string, string][] = [['files', 'Files'], ['saves', 'Saves'], ['screens', 'Screenshots'], ['settings', 'Settings'], ['core', 'Core']];
   let tab = 'files';
   let platTab = 'cores';
   let platTabFor = '';
-  let detail: CoreDetail | null = null; let files: CoreFiles | null = null; let error = ''; let loadedFor = '';
-  let filesTab: CoreFilesTab | undefined; let banner: string | null = null; let bannerFor = ''; let showPlatArtPicker = false;
-  let coreIcon: string | null = null; let coreBanner: string | null = null; let catalogMatch: CatalogCore | null = null;
-  let showCoreArtPicker = false; let showHeaderUpdateSheet = false;
-  let coreMetaFor = '';
+  let unified: UnifiedCoreData | null = null;
+  let error = '';
+  let loadedFor = '';
+  let filesTab: CoreFilesTab | undefined;
+  let banner: string | null = null;
+  let bannerFor = '';
+  let showPlatArtPicker = false;
+  let showCoreArtPicker = false;
+  let showHeaderUpdateSheet = false;
   let activeGameKey = '';
   let activeVariantRel = '';
   let gameArtTarget: { platformId: string; platformName: string; romName: string } | null = null;
   let addVariationTarget: { sources: string[]; destination: 'Shared' | 'CoreOnly'; platform: string; platformName: string } | null = null;
   let removeSingleGame: string[] | null = null;
+  let userGameTransfer:
+    | { mode: 'add'; sources: string[]; destFolder: string }
+    | { mode: 'remove'; relPaths: string[] }
+    | null = null;
+
+  $: detail = unified?.detail ?? null;
+  $: files = unified?.files ?? null;
+  $: capabilities = unified?.capabilities ?? null;
+  $: coreIcon = unified?.icon ?? null;
+  $: coreBanner = unified?.banner ?? null;
+  $: catalogMatch = unified?.catalogMatch ?? null;
 
   function openGameDetails(item: FileEntry, folder: FolderListing) {
     if (item.support) return;
     if (item.kind !== 'Rom' && item.kind !== 'Disk' && item.kind !== 'Tape') return;
     activeGameKey = gameGroupKeyFor(folder.folder.platform, item.name);
-    activeVariantRel = `${folder.folder.rel_path}/${item.rel_path}`;
+    activeVariantRel = joinFolderRel(folder.folder.rel_path, item.rel_path);
   }
 
   async function addVariationFor(variant: GameVariantFile) {
     if (!detail) return;
-    const picked = await pickFiles({ multiple: true });
+    const picked = await pickFiles({
+      multiple: true,
+      filters:
+        capabilities?.rom_transfer_mode === 'user_chosen_dir' && unified?.romExtensions.length
+          ? [{ name: 'Compatible ROMs', extensions: unified.romExtensions }]
+          : undefined,
+    });
     if (!picked) return;
     const sources = Array.isArray(picked) ? picked : [picked];
     if (!sources.length) return;
+    if (capabilities?.rom_transfer_mode === 'user_chosen_dir') {
+      userGameTransfer = {
+        mode: 'add',
+        sources,
+        destFolder: variant.folderRel || unified?.pinnedFolder || detail.shortname || 'ROMs',
+      };
+      return;
+    }
     addVariationTarget = {
       sources,
       destination: variant.folderRole === 'AssetsCore' ? 'CoreOnly' : 'Shared',
@@ -87,7 +115,7 @@
         if (e.kind !== 'Rom' && e.kind !== 'Disk' && e.kind !== 'Tape') continue;
         inputs.push({
           name: e.name,
-          relPath: `${f.folder.rel_path}/${e.rel_path}`,
+          relPath: joinFolderRel(f.folder.rel_path, e.rel_path),
           folderRel: f.folder.rel_path,
           folderRole: f.folder.role,
           bytes: e.bytes,
@@ -122,21 +150,29 @@
   })();
 
   $: node = $coresTreeStore.find((n) => n.platform.id === $coresSelection.platform);
-  $: platExts = node ? extensionsForPlatform('analogue_pocket', node.platform.id) : [];
-  $: coreExts = detail ? extensionsForCore({ device: 'analogue_pocket', coreId: detail.id, platformIds: detail.platforms.map((p) => p.id) }) : [];
-  $: visibleTabs = [...BASE_TABS, ...coreExts.map((ext): [string, string] => [ext.id, ext.label])];
+  $: activeDevice = ($coresSelection.platform === 'gamebub' ? 'game_bub' : 'analogue_pocket') as DeviceKind;
+  $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id) : [];
+  $: coreExts = detail ? extensionsForCore({ device: activeDevice, coreId: detail.id, platformIds: detail.platforms.map((p) => p.id) }) : [];
+  $: visibleTabs = [
+    ['files', 'Files'],
+    ['saves', 'Saves'],
+    ...(capabilities?.has_screenshots ? [['screens', 'Screenshots']] : []),
+    ...(capabilities && (capabilities.has_settings_files || capabilities.has_declared_settings || capabilities.can_toggle_visibility)
+      ? [['settings', 'Settings']]
+      : []),
+    ['core', 'Core'],
+    ...coreExts.map((ext): [string, string] => [ext.id, ext.label]),
+  ] as [string, string][];
   $: if (node && platTabFor !== node.platform.id) { platTabFor = node.platform.id; platTab = 'cores'; }
   $: row = $coresSelection.core ? findCore($coresTreeStore, $coresSelection.core)?.core : undefined;
-  $: isGameBubCore = $coresSelection.platform === 'gamebub';
-  $: if (card && $coresSelection.core && !isGameBubCore && `${card}|${$coresSelection.core}` !== loadedFor) void load($coresSelection.core);
-  $: if (!$coresSelection.core || isGameBubCore) { detail = null; files = null; loadedFor = ''; }
-  $: if (card && node && bannerFor !== `${card}|${node.platform.id}`) {
+  $: if (card && $coresSelection.core && `${card}|${activeDevice}|${$coresSelection.core}` !== loadedFor) void load(activeDevice, $coresSelection.core);
+  $: if (!$coresSelection.core) { unified = null; loadedFor = ''; error = ''; }
+  $: if (card && node && node.platform.id !== 'gamebub' && bannerFor !== `${card}|${node.platform.id}`) {
     bannerFor = `${card}|${node.platform.id}`;
     banner = null;
     readPlatformImage(card, node.platform.id).then((u) => (banner = u)).catch(() => (banner = null));
-  } else if (!node && bannerFor) { bannerFor = ''; banner = null; }
+  } else if ((!node || node.platform.id === 'gamebub') && bannerFor) { bannerFor = ''; banner = null; }
   $: corePrimaryPlatform = detail?.platforms[0] ?? null;
-  $: coreBannerPlatform = detail?.platforms.find((p) => p.has_image)?.id ?? corePrimaryPlatform?.id ?? '';
 
   function cmpSemver(a: string, b: string): number {
     const pa = a.replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -156,40 +192,31 @@
         .reduce((n, f) => n + f.total_files, 0)
     : 0;
 
-  async function loadCoreMeta(c: string, d: CoreDetail) {
-    const key = `${c}|${d.id}`;
-    coreMetaFor = key;
-    coreIcon = null;
-    coreBanner = null;
-    catalogMatch = null;
-    const platId = d.platforms.find((p) => p.has_image)?.id ?? d.platforms[0]?.id ?? '';
-    const [ic, bn, cat] = await Promise.all([
-      readCoreIcon(c, d.id).catch(() => null),
-      platId ? readPlatformImage(c, platId).catch(() => null) : Promise.resolve(null),
-      marketplaceCatalog(false).catch(() => null),
-    ]);
-    if (coreMetaFor !== key) return;
-    coreIcon = ic;
-    coreBanner = bn;
-    catalogMatch = cat?.catalog.cores.find((x) => x.id.toLowerCase() === d.id.toLowerCase()) ?? null;
-  }
-
-  $: if (card && detail && `${card}|${detail.id}` !== coreMetaFor) {
-    void loadCoreMeta(card, detail);
-  } else if (!detail && coreMetaFor) {
-    coreMetaFor = '';
-    coreIcon = null;
-    coreBanner = null;
-    catalogMatch = null;
-  }
-
   function onArtworkChanged(e: Event) {
     const pid = (e as CustomEvent<{ platformId?: string }>).detail?.platformId;
-    if (card && node && (!pid || pid === node.platform.id)) {
+    if (card && node && node.platform.id !== 'gamebub' && (!pid || pid === node.platform.id)) {
       readPlatformImage(card, node.platform.id).then((u) => (banner = u)).catch(() => (banner = null));
     }
-    if (card && coreBannerPlatform && (!pid || pid === coreBannerPlatform)) {
-      readPlatformImage(card, coreBannerPlatform).then((u) => (coreBanner = u)).catch(() => (coreBanner = null));
+    if (card && unified && unified.device === 'analogue_pocket' && unified.artworkTarget.platformId && (!pid || pid === unified.artworkTarget.platformId)) {
+      const targetPlat = unified.artworkTarget.platformId;
+      readPlatformImage(card, targetPlat)
+        .then((u) => {
+          if (unified) unified = { ...unified, banner: u, isPocketBanner: !!u };
+        })
+        .catch(() => {});
+    } else if (unified && unified.device === 'game_bub' && unified.artworkTarget.overrideKey) {
+      artworkReadOverride(unified.artworkTarget.overrideKey)
+        .then((u) => {
+          if (unified) {
+            unified = {
+              ...unified,
+              banner: u,
+              isPocketBanner: false,
+              artworkTarget: { ...unified.artworkTarget, hasOverride: !!u },
+            };
+          }
+        })
+        .catch(() => {});
     }
     if (pid) {
       if (ovBannerRequested.has(pid)) loadOvBanner(pid, true);
@@ -199,10 +226,15 @@
   }
   if (typeof window !== 'undefined') window.addEventListener('tau-artwork-changed', onArtworkChanged);
 
-  async function load(id: string) {
-    loadedFor = `${card}|${id}`; error = ''; detail = null; files = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null; showHeaderUpdateSheet = false; showCoreArtPicker = false;
-    try { [detail, files] = await Promise.all([coreDetail(card, id), coreFiles(card, id)]); }
-    catch (e) { error = errorMessage(e); }
+  async function load(device: DeviceKind, id: string) {
+    const key = `${card}|${device}|${id}`;
+    loadedFor = key; error = ''; unified = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null; userGameTransfer = null; showHeaderUpdateSheet = false; showCoreArtPicker = false;
+    try {
+      const res = await loadUnifiedCore(card, device, id);
+      if (loadedFor === key) unified = res;
+    } catch (e) {
+      if (loadedFor === key) error = errorMessage(e);
+    }
   }
   // Hiding from the Pocket: the switch in Settings, and the Disabled section on the overview.
   $: if (card) void refreshDisabled(card);
@@ -229,7 +261,42 @@
     finally { stateBusy = false; }
   }
   const when = (t: number) => (t ? new Date(t * 1000).toLocaleDateString() : 'unknown date');
-  async function reload() { if (!$coresSelection.core) return; try { files = await coreFiles(card, $coresSelection.core); void refreshCores(card); } catch (e) { error = errorMessage(e); } }
+  async function reload() {
+    if (!$coresSelection.core || !unified) return;
+    try {
+      unified = await refreshUnifiedFiles(card, unified.device, $coresSelection.core, unified);
+      void refreshCores(card);
+    } catch (e) { error = errorMessage(e); }
+  }
+  async function pinCoreFolder() {
+    if (!card || !detail) return;
+    const picked = await pickFiles({ directory: true, defaultPath: card });
+    if (!picked || Array.isArray(picked)) return;
+    const normCard = card.replace(/\/+$/, '');
+    const normPicked = picked.replace(/\/+$/, '');
+    if (normPicked !== normCard && !normPicked.startsWith(`${normCard}/`)) {
+      showToast('Choose a folder inside the open card.', 'error');
+      return;
+    }
+    const rel = normPicked === normCard ? null : normPicked.slice(normCard.length + 1);
+    try {
+      await gamebubSetRomFolder(card, detail.id, rel);
+      await reload();
+      showToast(rel ? `Pinned ROM scan to /${rel}.` : 'Scanning entire card.', 'info');
+    } catch (e) {
+      showToast(errorMessage(e), 'error');
+    }
+  }
+  async function clearCoreFolderPin() {
+    if (!card || !detail) return;
+    try {
+      await gamebubSetRomFolder(card, detail.id, null);
+      await reload();
+      showToast('Scanning entire card by file extension.', 'info');
+    } catch (e) {
+      showToast(errorMessage(e), 'error');
+    }
+  }
   async function addMissing(folderRel: string) { tab = 'files'; await tick(); await filesTab?.chooseFor(folderRel); }
 
   function tabKey(e: KeyboardEvent) {
@@ -397,13 +464,11 @@
 <section class="page cores" class:has-core={!!$coresSelection.core && !!card} aria-labelledby="cores-title">
   {#if !card}
     <header><div><p class="eyebrow">CORES</p><h1 id="cores-title">Cores</h1><p class="lede">Open a card to see the cores on it, organised by platform.</p></div></header>
-  {:else if $coresSelection.core && isGameBubCore}
-    <GameBubCoreView {card} coreId={$coresSelection.core} {reloadCard} />
   {:else if $coresSelection.core}
     <header class="cp-head">
       <nav class="crumbs" aria-label="Where you are">
         <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
-        {#if node && node.cores.length > 1}<span aria-hidden="true">›</span><button class="quiet" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</button>{/if}
+        {#if node && node.cores.length > 1 && node.platform.id !== 'gamebub'}<span aria-hidden="true">›</span><button class="quiet" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</button>{/if}
         {#if activeGameGroup}
           <span aria-hidden="true">›</span>
           <button class="quiet" on:click={() => { activeGameKey = ''; activeVariantRel = ''; }}>{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</button>
@@ -412,10 +477,10 @@
         {/if}
       </nav>
     </header>
-    {#if isDisabled && detail}<p class="dis-banner" role="status"><button class="primary dis-on" disabled={stateBusy} on:click={() => setVisible(detail?.id ?? '', true)}>Enable on the Pocket</button><span><strong>Disabled on the Pocket.</strong> The Pocket does not list this core. {files && files.missing.length ? `It still needs ${files.missing.map((m) => m.filename).join(', ')}: add ${files.missing.length === 1 ? 'it' : 'them'} in Files, then open Settings and switch “Visible on the Pocket” on.` : 'Open Settings and switch “Visible on the Pocket” on to bring it back.'}</span></p>{/if}
-    {#if confirmEnable && files && tab !== 'settings'}<p class="dis-warn" role="alert">It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway? <button class="quiet" on:click={() => setVisible(detail?.id ?? '', true)}>Enable anyway</button><button class="quiet" on:click={() => (confirmEnable = false)}>Cancel</button></p>{/if}
-    {#if error}<div class="empty"><h2>This core could not be read</h2><p>{error}</p><button class="primary" on:click={() => load($coresSelection.core)}>Try again</button></div>
-    {:else if !detail || !files}<p class="cores-note" role="status">Reading the card…</p>
+    {#if capabilities?.can_toggle_visibility && isDisabled && detail}<p class="dis-banner" role="status"><button class="primary dis-on" disabled={stateBusy} on:click={() => setVisible(detail?.id ?? '', true)}>Enable on the Pocket</button><span><strong>Disabled on the Pocket.</strong> The Pocket does not list this core. {files && files.missing.length ? `It still needs ${files.missing.map((m) => m.filename).join(', ')}: add ${files.missing.length === 1 ? 'it' : 'them'} in Files, then open Settings and switch “Visible on the Pocket” on.` : 'Open Settings and switch “Visible on the Pocket” on to bring it back.'}</span></p>{/if}
+    {#if capabilities?.can_toggle_visibility && confirmEnable && files && tab !== 'settings'}<p class="dis-warn" role="alert">It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway? <button class="quiet" on:click={() => setVisible(detail?.id ?? '', true)}>Enable anyway</button><button class="quiet" on:click={() => (confirmEnable = false)}>Cancel</button></p>{/if}
+    {#if error}<div class="empty"><h2>This core could not be read</h2><p>{error}</p><button class="primary" on:click={() => load(activeDevice, $coresSelection.core)}>Try again</button></div>
+    {:else if !unified || !detail || !files || !capabilities}<p class="cores-note" role="status">Reading the card…</p>
     {:else if activeGameGroup}
       <div class="cores-game-scroll">
         <GameView
@@ -425,21 +490,27 @@
           activeKey={activeGameGroup.key}
           initialVariantRel={activeVariantRel}
           allSaves={coreAllSaves}
-          supportsCardScreenshots={true}
+          supportsCardScreenshots={capabilities.has_screenshots}
           canAddVariation={true}
           canRemove={true}
           onSelectGame={(k) => { activeGameKey = k; activeVariantRel = ''; }}
           onBack={() => { activeGameKey = ''; activeVariantRel = ''; }}
           onOpenArtwork={(platformId, platformName, romName) => { gameArtTarget = { platformId, platformName, romName }; }}
           onAddVariation={(variant) => { void addVariationFor(variant); }}
-          onRemoveFiles={(relPaths) => { removeSingleGame = relPaths; }}
+          onRemoveFiles={(relPaths) => {
+            if (capabilities?.rom_transfer_mode === 'user_chosen_dir') {
+              userGameTransfer = { mode: 'remove', relPaths };
+            } else {
+              removeSingleGame = relPaths;
+            }
+          }}
         />
       </div>
     {:else}
       {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
       <div class="cores-main">
         <div class="cp-head-card">
-          <div class="cp-art" class:is-pocket-art={!!coreBanner} aria-hidden="true">
+          <div class="cp-art" class:is-pocket-art={!!unified?.isPocketBanner} aria-hidden="true">
             <img
               src={coreBanner ||
                 platformFallbackArt({
@@ -454,18 +525,22 @@
 
           <div class="cp-hero-info">
             <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
-            <div class="cp-creator-row">
-              <span class="cp-logo" class:has-img={!!coreIcon} aria-hidden="true">
+            {#if coreIcon || detail?.author || row?.author}
+              <div class="cp-creator-row">
                 {#if coreIcon}
-                  <img src={coreIcon} alt="" width="20" height="20" />
+                  <span class="cp-logo has-img" aria-hidden="true">
+                    <img src={coreIcon} alt="" width="20" height="20" />
+                  </span>
                 {:else}
-                  {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
+                  <span class="cp-logo" aria-hidden="true">
+                    {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
+                  </span>
                 {/if}
-              </span>
-              {#if detail?.author || row?.author}
-                <span class="cp-creator-name">{detail?.author || row?.author}</span>
-              {/if}
-            </div>
+                {#if detail?.author || row?.author}
+                  <span class="cp-creator-name">{detail?.author || row?.author}</span>
+                {/if}
+              </div>
+            {/if}
             {#if detail?.platforms.length || (hasCoreUpdate && catalogMatch)}
               <div class="cp-tags">
                 {#each detail?.platforms ?? [] as p (p.id)}
@@ -480,7 +555,7 @@
             {/if}
           </div>
 
-          {#if coreBannerPlatform}
+          {#if unified?.artworkTarget.platformId}
             <span class="cp-art-edit">
               <UiButton variant="secondary" size="sm" on:click={() => (showCoreArtPicker = true)}>
                 Change image
@@ -492,23 +567,64 @@
         <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
           {#each visibleTabs as [id, label]}
             <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>
-              {label}{#if id === 'saves' && savesCount}{' '}<span class="tab-n">{savesCount}</span>{/if}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
+              {label}{#if id === 'saves' && savesCount}{' '}<span class="tab-n">{savesCount}</span>{/if}{#if id === 'files' && (files.missing.length || unified.missingBitstreams.length)}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
             </button>
           {/each}
         </div>
         <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
-          {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={activeVariantRel} onSelectGame={openGameDetails} changed={reload} />
-          {:else if tab === 'saves'}<CoreSavesTab {files} />
-          {:else if tab === 'screens'}{#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
-          {:else if tab === 'settings'}{#key detail.id}<CoreSettingsTab {card} {detail} {files} {isDisabled} {stateBusy} {confirmEnable} setVisible={(on) => setVisible(detail?.id ?? '', on)} cancelEnable={() => (confirmEnable = false)} {addMissing} changed={reload} />{/key}
+          {#if tab === 'files'}
+            <CoreFilesTab
+              bind:this={filesTab}
+              {card}
+              device={unified.device}
+              {capabilities}
+              {detail}
+              {files}
+              pinnedFolder={unified.pinnedFolder}
+              romExtensions={unified.romExtensions}
+              missingBitstreams={unified.missingBitstreams}
+              onPinFolder={pinCoreFolder}
+              onClearPin={clearCoreFolderPin}
+              selectedGameRel={activeVariantRel}
+              onSelectGame={openGameDetails}
+              changed={reload}
+            />
+          {:else if tab === 'saves'}
+            <CoreSavesTab {files} unmatchedSaves={unified.unmatchedSaves} emptyHint={unified.savesEmptyHint} />
+          {:else if tab === 'screens' && capabilities.has_screenshots}
+            {#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
+          {:else if tab === 'settings'}
+            {#key detail.id}
+              <CoreSettingsTab
+                {card}
+                {capabilities}
+                {detail}
+                {files}
+                declaredSettings={unified.declaredSettings}
+                missingBitstreams={unified.missingBitstreams}
+                {isDisabled}
+                {stateBusy}
+                {confirmEnable}
+                setVisible={(on) => setVisible(detail?.id ?? '', on)}
+                cancelEnable={() => (confirmEnable = false)}
+                {addMissing}
+                changed={reload}
+              />
+            {/key}
           {:else if tab === 'core'}
             <CoreDetailsTab
               {card}
+              device={unified.device}
+              {capabilities}
               {detail}
               lib={matchedLib && isMusicCoreAllowed(matchedLib, $musicFeatures) ? matchedLib : null}
               icon={coreIcon}
               banner={coreBanner}
+              isPocketBanner={unified.isPocketBanner}
               {catalogMatch}
+              hardwareTargets={unified.hardwareTargets}
+              extraFacts={unified.extraFacts}
+              license={unified.license}
               {openLibrary}
               libraryChanged={reloadCard}
               onOpenArtwork={() => (showCoreArtPicker = true)}
@@ -518,7 +634,7 @@
               }}
               onCoreUpdated={() => {
                 reloadCard();
-                void load(detail?.id ?? $coresSelection.core);
+                if (unified) void load(unified.device, detail?.id ?? $coresSelection.core);
               }}
             />
           {:else}
@@ -733,6 +849,22 @@
     }}
   />
 {/if}
+{#if userGameTransfer && detail}
+  <UserDirTransferSheet
+    {card}
+    coreId={detail.id}
+    coreName={detail.shortname}
+    mode={userGameTransfer.mode}
+    sources={userGameTransfer.mode === 'add' ? userGameTransfer.sources : []}
+    destFolder={userGameTransfer.mode === 'add' ? userGameTransfer.destFolder : 'ROMs'}
+    relPaths={userGameTransfer.mode === 'remove' ? userGameTransfer.relPaths : []}
+    on:close={() => (userGameTransfer = null)}
+    on:done={() => {
+      userGameTransfer = null;
+      void reload();
+    }}
+  />
+{/if}
 {#if gameArtTarget}
   <GameArtworkPickerSheet
     platformId={gameArtTarget.platformId}
@@ -754,19 +886,30 @@
     close={() => (showPlatArtPicker = false)}
   />
 {/if}
-{#if showCoreArtPicker && coreBannerPlatform && detail}
+{#if showCoreArtPicker && unified && detail}
   <ArtworkPickerSheet
     {card}
-    device="analogue_pocket"
+    device={unified.artworkTarget.device}
     title={`Artwork — ${corePrimaryPlatform?.name || detail.shortname}`}
-    platformId={coreBannerPlatform}
-    targetId={coreBannerPlatform}
+    platformId={unified.artworkTarget.platformId}
+    targetId={unified.artworkTarget.targetId}
+    overrideKey={unified.artworkTarget.overrideKey}
+    hasOverride={unified.artworkTarget.hasOverride}
     currentUrl={coreBanner}
-    onApplied={(u) => { if (u) coreBanner = u; }}
+    onApplied={(u) => {
+      if (unified) {
+        unified = {
+          ...unified,
+          banner: u,
+          isPocketBanner: unified.device === 'analogue_pocket' && !!u,
+          artworkTarget: { ...unified.artworkTarget, hasOverride: !!u },
+        };
+      }
+    }}
     close={() => (showCoreArtPicker = false)}
   />
 {/if}
-{#if showHeaderUpdateSheet && catalogMatch && detail}
+{#if showHeaderUpdateSheet && catalogMatch && detail && unified}
   <div class="cp-upd-backdrop" role="presentation" on:click={() => (showHeaderUpdateSheet = false)}></div>
   <div
     class="cp-upd-sheet"
@@ -795,7 +938,7 @@
             showHeaderUpdateSheet = false;
             showToast(`Updated ${detail?.shortname || detail?.id} to ${newestCoreVersion}.`);
             reloadCard();
-            void load(detail?.id ?? $coresSelection.core);
+            void load(unified?.device ?? activeDevice, detail?.id ?? $coresSelection.core);
           }}
         />
       {/key}

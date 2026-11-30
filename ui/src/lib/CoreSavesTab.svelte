@@ -2,9 +2,15 @@
   // Saves and save states of one core, read from the card. Read-only: Pocket Sync (or a copy of the card) is the right tool to back them up;
   // its backup zips sit in Saves/ and are counted here, never listed as saves.
   import Icon from './Icon.svelte';
+  import UiButton from './UiButton.svelte';
+  import type { UnmatchedSaveItem } from './coreAdapter';
   import { day, plural, size } from './coresFormat';
   import type { CoreFiles, FileEntry, FolderListing } from './types';
   export let files: CoreFiles;
+  export let unmatchedSaves: UnmatchedSaveItem[] = [];
+  export let emptyHint = '';
+
+  let showUnmatched = false;
 
   $: saves = files.folders.filter((f) => f.folder.role === 'SavesShared' || f.folder.role === 'SavesCore');
   $: states = files.folders.find((f) => f.folder.role === 'SaveStates');
@@ -13,7 +19,7 @@
 </script>
 <div class="cs">
   {#if nothing}
-    <div class="empty"><h2>No saves yet</h2><p>Play this core and save in the game (or make a save state from the Pocket's menu) and they will show up here.</p></div>
+    <div class="empty"><h2>No saves yet</h2><p>{emptyHint || 'Play this core and save in the game (or make a save state from the Pocket\'s menu) and they will show up here.'}</p></div>
   {/if}
   {#each saves.filter((f) => f.entries.length) as f (f.folder.rel_path)}
     <section class="cs-sec" aria-labelledby={`cs-${f.folder.role}`}>
@@ -40,9 +46,30 @@
   {#if files.save_backups.length}
     <p class="cs-note" role="note">{plural(files.save_backups.length, 'Pocket Sync save backup')} ({size(files.save_backups.reduce((a, b) => a + b.bytes, 0))}) {files.save_backups.length === 1 ? 'is' : 'are'} in <code>Saves/</code>. They are backups of every core's saves together, so they are not listed here.</p>
   {/if}
+  {#if unmatchedSaves.length}
+    <div class="cs-unmatched">
+      <UiButton variant="ghost" size="sm" on:click={() => (showUnmatched = !showUnmatched)}>
+        {showUnmatched ? 'Hide' : 'Show'} {plural(unmatchedSaves.length, 'unmatched save file')}
+      </UiButton>
+      {#if showUnmatched}
+        <ul class="cs-list" aria-label="Unmatched save files">
+          {#each unmatchedSaves as s (s.rel_path)}
+            <li>
+              <span class="cs-fi" aria-hidden="true"><Icon name="memory" size={16} /></span>
+              <span class="cs-name" title={s.rel_path}>{s.name} <small><code>/{s.rel_path}</code></small></span>
+              <span class="cs-size">{size(s.bytes)}</span>
+              <span class="cs-date">{day(s.modified)}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
 </div>
 <style>
   .cs{display:grid;gap:18px}
+  .cs-unmatched{display:grid;gap:8px;justify-items:stretch}
+  .cs-unmatched :global(button){justify-self:start}
   .cs-sec{background:transparent;border:0;border-radius:0;padding:0}.cs-sec + .cs-sec{padding-top:18px;border-top:1px solid var(--border-subtle)}.cs-sec h3{margin:0 0 2px;font-size:15px}
   .cs-sub{margin:0 0 10px;font-size:12px;color:var(--text-muted)}
   .cs-list{list-style:none;margin:0;padding:0;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-card)}

@@ -62,7 +62,19 @@ let mockRole = 'real'; const mockNotes: { id: string; card: string; stamp: strin
 const mockValidate = (t: string): string | null => { if (!t.trim()) return 'The template is empty.'; const toks = [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]); if (toks.some((x) => !['series', 'n', 'major', 'minor', 'patch', 'pre', 'any'].includes(x))) return 'A token is not known.'; if (/\}\{/.test(t)) return 'Two tokens touch. Put some text between them so Omega knows where one ends.'; if (!toks.some((x) => ['n', 'major', 'minor', 'patch', 'pre'].includes(x))) return 'Nothing here orders the builds. Add {n}, a SemVer token or {pre}.'; return null; };
 const mockDisabled: { id: string; shortname: string; version: string; disabled_at: number; reasons: string[] }[] = [];
 const mockRemovedCores = new Set<string>();
-const coresTreeMock = () => coresTreeAll().map((n) => ({ ...n, cores: n.cores.filter((c) => !mockRemovedCores.has(c.id)).map((c) => ({ ...c, disabled: mockDisabled.some((d) => d.id === c.id) })) }));
+const coresTreeMock = () => {
+  if ((globalThis as { __device?: string }).__device === 'game_bub') {
+    return [
+      {
+        platform: { id: 'gamebub', name: 'Game Bub', category: 'Handheld', manufacturer: 'Game Bub', year: 0, has_image: false },
+        cores: [
+          { id: 'elipsitz.SNES', shortname: 'SNES', author: 'elipsitz', version: '0.5.0', platform: 'gamebub', platforms: ['snes'], missing: 0, disabled: false },
+        ],
+      },
+    ];
+  }
+  return coresTreeAll().map((n) => ({ ...n, cores: n.cores.filter((c) => !mockRemovedCores.has(c.id)).map((c) => ({ ...c, disabled: mockDisabled.some((d) => d.id === c.id) })) }));
+};
 let mockNewCores: ReturnType<typeof crow>[] = [];
 const coresTreeAll = () => [
   { platform: PLAT.snes, cores: [crow('agg23.SNES', 'snes', '0.4.4'), ...mockNewCores] },
@@ -650,7 +662,41 @@ const handlers: Record<string, (args: any) => unknown> = {
   plan_core_add: (a) => addPlanFor(a),
   plan_core_remove: (a) => { const files = (a.files as string[]) ?? []; return { id: 'rm' + files.join('|'), core_id: a.coreId, items: files.map((f) => ({ rel_path: f, bytes: 8 * MB, shared_with: f.includes('/common/') ? ['other.GBAlt'] : [], needed_by: f.endsWith('gba_bios.bin') ? 'BIOS' : null })), total_bytes: files.length * 8 * MB, warnings: files.some((f) => f.endsWith('gba_bios.bin')) ? ['gba_bios.bin is a file this core needs to start.'] : [], blocked: files.length ? null : 'Nothing is selected.' }; },
   gb_palettes_list: () => [...mockGbPalettes],
-  gamebub_inspect_card: () => ({ cores: [], bios: [] }),
+  gamebub_inspect_card: () => {
+    if ((globalThis as { __device?: string }).__device === 'game_bub') {
+      return {
+        cores: [
+          {
+            folder: 'elipsitz.SNES',
+            core: {
+              id: 'elipsitz.SNES',
+              name: 'SNES',
+              author: 'elipsitz',
+              description: 'FPGA Super Nintendo core for Game Bub.',
+              version: '0.5.0',
+              release_date: '2026-10-18',
+              url: 'https://github.com/elipsitz/gamebub-snes',
+              license: 'MIT',
+              min_firmware: '1.0.3',
+              bitstreams: [{ target: 'Game Bub rev4', filename: 'snes-rev4.bit' }],
+              hardware: { cartridge_enable: 'auto', cartridge_selectable: true },
+            },
+            missing_bitstreams: [],
+            files: [
+              { id: 0, label: 'Game ROM', filename: null, user_selected: true, dependent_on_0: false, extensions: ['sfc', 'smc'], optional: false, read_only: true },
+            ],
+            missing_required_files: [],
+            settings: [
+              { id: 1, label: 'Video Aspect', kind: 'list' },
+              { id: 2, label: 'Audio Boost', kind: 'toggle' },
+            ],
+          },
+        ],
+        bios: [],
+      };
+    }
+    return { cores: [], bios: [] };
+  },
   gb_palettes_plan_install: (a) => {
     const items = (a.items as { rel_path: string; hex: string }[]) ?? [];
     const new_files: string[] = []; const updated_files: string[] = []; const backup_files: string[] = [];
@@ -695,16 +741,16 @@ const handlers: Record<string, (args: any) => unknown> = {
     device: a.device,
     id: String(a.coreId),
     name: String(a.coreId),
-    author: '',
+    author: a.device === 'game_bub' ? 'elipsitz' : '',
     description: '',
-    version: '',
+    version: a.device === 'game_bub' ? '0.5.0' : '',
     release_date: '',
     url: '',
-    license: '',
-    platform_ids: [],
+    license: a.device === 'game_bub' ? 'MIT' : '',
+    platform_ids: a.device === 'game_bub' ? ['snes'] : [],
     capabilities: { can_toggle_visibility: a.device === 'analogue_pocket', has_managed_saves: a.device === 'analogue_pocket', has_screenshots: a.device === 'analogue_pocket', has_settings_files: a.device === 'analogue_pocket', has_declared_settings: a.device === 'game_bub', can_remove: true, rom_transfer_mode: a.device === 'game_bub' ? 'user_chosen_dir' : 'fixed_platform_dir', artwork_mode: a.device === 'game_bub' ? 'app_override_only' : 'pocket_platform_bin' },
-    facts: [],
-    targets: [],
+    facts: a.device === 'game_bub' ? [{ label: 'Cartridge slot', value: 'Mode: auto · selectable' }] : [],
+    targets: a.device === 'game_bub' ? [{ label: 'Game Bub rev4', filename: 'snes-rev4.bit', present: true }] : [],
     rom_destination: null,
     artwork_target: { mode: 'app_override_only', banner_rel: null, icon_rel: null, override_key: `${a.device}:core:${a.coreId}` },
     missing_items: [],

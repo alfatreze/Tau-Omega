@@ -14,27 +14,41 @@
   import RefreshLibrary from './RefreshLibrary.svelte';
   import {
     executeRemoveCore,
+    gamebubExecuteRemove,
+    gamebubPlanRemove,
     marketplaceGallery,
     marketplaceOpenRepo,
     marketplaceRepoDetails,
     planRemoveCore,
   } from './tau-api';
+  import { defaultCapabilitiesFor } from './coreAdapter';
   import { showToast } from './toastStore';
   import type {
     CatalogCore,
     Core,
+    CoreCapabilities,
     CoreDetail,
+    CoreFact,
+    CoreTarget,
+    DeviceKind,
     GalleryItem,
+    GameBubRemovePlan,
     RemovePlan,
     RepoDetails,
   } from './types';
 
   export let card: string;
+  export let device: DeviceKind = 'analogue_pocket';
+  export let capabilities: CoreCapabilities = defaultCapabilitiesFor(device);
   export let detail: CoreDetail;
   export let lib: Core | null = null;
   export let icon: string | null = null;
   export let banner: string | null = null;
+  export let isPocketBanner = true;
   export let catalogMatch: CatalogCore | null = null;
+  export let hardwareTargets: CoreTarget[] = [];
+  export let extraFacts: CoreFact[] = [];
+  export let license = '';
   export let openLibrary: (c: Core) => void = () => {};
   export let libraryChanged: () => void = () => {};
   export let onOpenArtwork: () => void = () => {};
@@ -52,6 +66,7 @@
   let marketLoadedFor = '';
 
   let removePlan: RemovePlan | null = null;
+  let gbRemovePlan: GameBubRemovePlan | null = null;
   let removeMedia = false;
   let removeBusy = false;
   let removeError = '';
@@ -62,6 +77,7 @@
   $: if (detail.id !== lastDetailId) {
     lastDetailId = detail.id;
     removePlan = null;
+    gbRemovePlan = null;
     removeMedia = false;
     removeError = '';
     showVersionSheet = false;
@@ -175,10 +191,17 @@
     removeBusy = true;
     removeError = '';
     try {
-      removePlan = await planRemoveCore(card, detail.id, !alsoRemoveMedia);
+      if (device === 'game_bub') {
+        gbRemovePlan = await gamebubPlanRemove(card, detail.id);
+        removePlan = null;
+      } else {
+        removePlan = await planRemoveCore(card, detail.id, !alsoRemoveMedia);
+        gbRemovePlan = null;
+      }
     } catch (e) {
       removeError = errorMessage(e);
       removePlan = null;
+      gbRemovePlan = null;
     } finally {
       removeBusy = false;
     }
@@ -190,6 +213,25 @@
   }
 
   async function confirmRemove() {
+    if (device === 'game_bub') {
+      if (!gbRemovePlan) return;
+      removeBusy = true;
+      removeError = '';
+      const removedName = detail.shortname || detail.id;
+      try {
+        const rep = await gamebubExecuteRemove(card, detail.id, gbRemovePlan.id);
+        gbRemovePlan = null;
+        await refreshCores(card);
+        showToast(`Removed ${removedName} (${plural(rep.files_removed, 'file')}, backed up outside card).`);
+        onCoreRemoved();
+      } catch (e) {
+        removeError = errorMessage(e);
+        showToast(removeError, 'error');
+      } finally {
+        removeBusy = false;
+      }
+      return;
+    }
     if (!removePlan) return;
     removeBusy = true;
     removeError = '';
@@ -278,10 +320,10 @@
             </dd>
           </div>
         {/if}
-        {#if repoDetails?.info?.license || catalogMatch?.license}
+        {#if repoDetails?.info?.license || catalogMatch?.license || license}
           <div>
             <dt>Licence</dt>
-            <dd>{repoDetails?.info?.license || catalogMatch?.license}</dd>
+            <dd>{repoDetails?.info?.license || catalogMatch?.license || license}</dd>
           </div>
         {/if}
         {#if detail.url}
@@ -442,7 +484,7 @@
 
   <div class="cd-side">
     <section class="cd-card cd-art-card" aria-label="Platform artwork">
-      <div class="art-wrap" class:is-pocket-art={!!banner}>
+      <div class="art-wrap" class:is-pocket-art={isPocketBanner}>
         <img
           class="cd-banner"
           src={banner ||
@@ -467,9 +509,15 @@
       <h2 id="cd-req-h">Requirements &amp; hardware</h2>
       <dl class="cd-facts">
         <div>
-          <dt>Pocket firmware</dt>
+          <dt>{device === 'analogue_pocket' ? 'Pocket firmware' : 'Min firmware'}</dt>
           <dd>{detail.firmware_required ? `${detail.firmware_required} or newer` : 'Not stated'}</dd>
         </div>
+        {#each extraFacts as fact (fact.label)}
+          <div>
+            <dt>{fact.label}</dt>
+            <dd>{fact.value}</dd>
+          </div>
+        {/each}
         {#if detail.platforms.length > 1}
           <div>
             <dt>Platforms</dt>
@@ -489,67 +537,102 @@
           </div>
         {/if}
       </dl>
-      <div class="cd-caps" aria-label="Supported features">
-        <span class="chip" class:capable={detail.dock_supported === true}>
-          Dock: {detail.dock_supported === true ? 'Yes' : detail.dock_supported === false ? 'No' : '—'}
-        </span>
-        <span class="chip" class:capable={detail.link_port === true}>
-          Link port: {detail.link_port === true ? 'Yes' : detail.link_port === false ? 'No' : '—'}
-        </span>
-        <span class="chip" class:capable={detail.sleep_supported === true}>
-          Sleep: {detail.sleep_supported === true ? 'Yes' : detail.sleep_supported === false ? 'No' : '—'}
-        </span>
-      </div>
-    </section>
-
-    <section class="cd-card cd-danger-card" aria-labelledby="cd-rm-h">
-      <h2 id="cd-rm-h">Remove from card</h2>
-      <p class="cd-muted">Everything removed is backed up outside the card first.</p>
-      {#if removeError}<p class="cd-err" role="alert">{removeError}</p>{/if}
-      {#if removePlan}
-        <div class="cd-rm-plan" role="region" aria-label="Remove core review">
-          <strong>Remove {detail.shortname || detail.id}?</strong>
-          <p>
-            Removes {plural(removePlan.files_to_remove, 'file')} ({size(removePlan.bytes_to_remove)}).
-          </p>
-          {#if !removePlan.platform_shared && removePlan.platform}
-            <label class="cd-rm-opt">
-              <input
-                type="checkbox"
-                checked={removeMedia}
-                disabled={removeBusy}
-                on:change={toggleRemoveMedia}
-              />
-              <span>
-                This is the last {primaryPlatform?.name || removePlan.platform} core on this card. Also remove ROMs and files in <code>Assets/{removePlan.platform}/common</code>.
-              </span>
-            </label>
-          {/if}
-          <div class="cd-rm-btns">
-            <button type="button" class="primary danger" disabled={removeBusy} on:click={confirmRemove}>
-              {removeBusy ? 'Removing…' : 'Remove core'}
-            </button>
-            <button
-              type="button"
-              class="quiet"
-              disabled={removeBusy}
-              on:click={() => {
-                removePlan = null;
-                removeMedia = false;
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      {:else}
-        <div>
-          <button type="button" class="danger-quiet" disabled={removeBusy} on:click={() => startRemove(false)}>
-            {removeBusy ? 'Planning…' : 'Remove core…'}
-          </button>
+      {#if detail.dock_supported !== null || detail.link_port !== null || detail.sleep_supported !== null}
+        <div class="cd-caps" aria-label="Supported features">
+          <span class="chip" class:capable={detail.dock_supported === true}>
+            Dock: {detail.dock_supported === true ? 'Yes' : detail.dock_supported === false ? 'No' : '—'}
+          </span>
+          <span class="chip" class:capable={detail.link_port === true}>
+            Link port: {detail.link_port === true ? 'Yes' : detail.link_port === false ? 'No' : '—'}
+          </span>
+          <span class="chip" class:capable={detail.sleep_supported === true}>
+            Sleep: {detail.sleep_supported === true ? 'Yes' : detail.sleep_supported === false ? 'No' : '—'}
+          </span>
         </div>
       {/if}
+      {#if hardwareTargets.length}
+        <h3 class="cd-subh">Hardware targets</h3>
+        <ul class="cd-targets" aria-label="Hardware targets">
+          {#each hardwareTargets as target (`${target.label}:${target.filename}`)}
+            <li>
+              <span>
+                <strong>{target.label}</strong>
+                <small><code>{target.filename}</code></small>
+              </span>
+              <span class="chip" class:capable={target.present} class:warn={!target.present}>
+                {target.present ? 'Ready' : 'Missing'}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
+
+    {#if capabilities.can_remove}
+      <section class="cd-card cd-danger-card" aria-labelledby="cd-rm-h">
+        <h2 id="cd-rm-h">Remove from card</h2>
+        <p class="cd-muted">Everything removed is backed up outside the card first.</p>
+        {#if removeError}<p class="cd-err" role="alert">{removeError}</p>{/if}
+        {#if gbRemovePlan}
+          <div class="cd-rm-plan" role="region" aria-label="Remove core review">
+            <strong>Remove {detail.shortname || detail.id}?</strong>
+            <p>
+              Removes {plural(gbRemovePlan.files_to_remove.length, 'core file')} from <code>/cores/{detail.id}</code>. Saves and ROMs elsewhere are left untouched.
+            </p>
+            <div class="cd-rm-btns">
+              <button type="button" class="primary danger" disabled={removeBusy} on:click={confirmRemove}>
+                {removeBusy ? 'Removing…' : 'Remove core'}
+              </button>
+              <button type="button" class="quiet" disabled={removeBusy} on:click={() => (gbRemovePlan = null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        {:else if removePlan}
+          <div class="cd-rm-plan" role="region" aria-label="Remove core review">
+            <strong>Remove {detail.shortname || detail.id}?</strong>
+            <p>
+              Removes {plural(removePlan.files_to_remove, 'file')} ({size(removePlan.bytes_to_remove)}).
+            </p>
+            {#if !removePlan.platform_shared && removePlan.platform}
+              <label class="cd-rm-opt">
+                <input
+                  type="checkbox"
+                  checked={removeMedia}
+                  disabled={removeBusy}
+                  on:change={toggleRemoveMedia}
+                />
+                <span>
+                  This is the last {primaryPlatform?.name || removePlan.platform} core on this card. Also remove ROMs and files in <code>Assets/{removePlan.platform}/common</code>.
+                </span>
+              </label>
+            {/if}
+            <div class="cd-rm-btns">
+              <button type="button" class="primary danger" disabled={removeBusy} on:click={confirmRemove}>
+                {removeBusy ? 'Removing…' : 'Remove core'}
+              </button>
+              <button
+                type="button"
+                class="quiet"
+                disabled={removeBusy}
+                on:click={() => {
+                  removePlan = null;
+                  removeMedia = false;
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        {:else}
+          <div>
+            <button type="button" class="danger-quiet" disabled={removeBusy} on:click={() => startRemove(false)}>
+              {removeBusy ? 'Planning…' : 'Remove core…'}
+            </button>
+          </div>
+        {/if}
+      </section>
+    {/if}
   </div>
 </div>
 
@@ -838,6 +921,40 @@
   .cd-rm-btns {
     display: flex;
     gap: 8px;
+  }
+  .cd-subh {
+    margin: 4px 0 0;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .cd-targets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .cd-targets li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--bg-app);
+    border: 1px solid var(--bg-hover);
+    font-size: 12.5px;
+  }
+  .cd-targets small {
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .chip.warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
   }
   .danger-quiet {
     background: none;

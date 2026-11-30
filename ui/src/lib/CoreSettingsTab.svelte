@@ -7,9 +7,13 @@
   import { day, plural, size } from './coresFormat';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import Icon from './Icon.svelte';
+  import { defaultCapabilitiesFor, type DeclaredSettingItem } from './coreAdapter';
   import { GROUP_ICON, fileIcon } from './iconFor';
-  import type { CoreDetail, CoreFiles, CoreSettings } from './types';
+  import type { CoreCapabilities, CoreDetail, CoreFiles, CoreSettings } from './types';
   export let card: string; export let detail: CoreDetail; export let files: CoreFiles;
+  export let capabilities: CoreCapabilities = defaultCapabilitiesFor('analogue_pocket');
+  export let declaredSettings: DeclaredSettingItem[] = [];
+  export let missingBitstreams: string[] = [];
   /** The missing-file rows can open the Files tab's picker. */
   export let addMissing: (folderRel: string) => void;
   /** Called after files were removed so the page reloads the listing. */
@@ -30,88 +34,116 @@
   const toggle = (rel: string) => (picked = picked.includes(rel) ? picked.filter((r) => r !== rel) : [...picked, rel]);
   $: picked = picked.filter((r) => support.some((s) => s.rel === r));
 
-  let st: CoreSettings | null = null; let error = ''; let loading = true;
+  let st: CoreSettings | null = null; let error = ''; let loading = capabilities.has_settings_files;
   onMount(async () => {
+    if (!capabilities.has_settings_files) { loading = false; return; }
     try { st = await coreSettings(card, detail.id); } catch (e) { error = errorMessage(e); } finally { loading = false; }
   });
   const GROUP: Record<string, string> = { Interact: 'Core menu', Input: 'Controls', Video: 'Video' };
   const where = (s: { core_specific: boolean; platform: string }) => (s.core_specific ? `Only this core (Assets/${s.platform}/${detail.id})` : `Shared (Assets/${s.platform}/common)`);
 </script>
 <div class="cg">
-  <section class="cg-sec cg-vis-sec" aria-labelledby="cg-vis">
-    <div class="cg-vis-row">
-      <div>
-        <h3 id="cg-vis">Pocket visibility</h3>
-        <p class="cg-note">Turn off to hide this core from the Pocket’s menu. Its files stay on the card so you can fix or enable it again anytime.</p>
+  {#if capabilities.can_toggle_visibility}
+    <section class="cg-sec cg-vis-sec" aria-labelledby="cg-vis">
+      <div class="cg-vis-row">
+        <div>
+          <h3 id="cg-vis">Pocket visibility</h3>
+          <p class="cg-note">Turn off to hide this core from the Pocket’s menu. Its files stay on the card so you can fix or enable it again anytime.</p>
+        </div>
+        <button
+          type="button"
+          class="cg-vis"
+          class:off={isDisabled}
+          role="switch"
+          aria-checked={!isDisabled}
+          disabled={stateBusy}
+          on:click={() => setVisible(isDisabled)}
+        >
+          <span class="cg-vis-knob" aria-hidden="true"></span>
+          <span>Visible on the Pocket</span>
+        </button>
       </div>
-      <button
-        type="button"
-        class="cg-vis"
-        class:off={isDisabled}
-        role="switch"
-        aria-checked={!isDisabled}
-        disabled={stateBusy}
-        on:click={() => setVisible(isDisabled)}
-      >
-        <span class="cg-vis-knob" aria-hidden="true"></span>
-        <span>Visible on the Pocket</span>
-      </button>
-    </div>
-    {#if confirmEnable && files.missing.length}
-      <p class="cg-warn" role="alert">
-        It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway?
-        <button type="button" class="quiet" on:click={() => setVisible(true)}>Enable anyway</button>
-        <button type="button" class="quiet" on:click={cancelEnable}>Cancel</button>
-      </p>
-    {/if}
-  </section>
+      {#if confirmEnable && files.missing.length}
+        <p class="cg-warn" role="alert">
+          It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway?
+          <button type="button" class="quiet" on:click={() => setVisible(true)}>Enable anyway</button>
+          <button type="button" class="quiet" on:click={cancelEnable}>Cancel</button>
+        </p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="cg-sec" aria-labelledby="cg-need">
     <h3 id="cg-need">Needs attention</h3>
-    {#if files.missing.length}
-      <ul class="cg-list">{#each files.missing as m}
-        <li class="warn"><span><strong>{m.filename}</strong> <small>{m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}: put it in <code>{m.folder_rel}</code></small></span><button class="quiet" on:click={() => addMissing(m.folder_rel)}>Add {m.filename}…</button></li>
-      {/each}</ul>
+    {#if files.missing.length || missingBitstreams.length}
+      <ul class="cg-list">
+        {#each missingBitstreams as bs}
+          <li class="warn"><span><strong>{bs}</strong> <small>Bitstream is missing in <code>/cores/{detail.id}/</code></small></span></li>
+        {/each}
+        {#each files.missing as m}
+          <li class="warn"><span><strong>{m.filename}</strong> <small>{m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}: put it in <code>{m.folder_rel}</code></small></span>{#if capabilities.rom_transfer_mode === 'fixed_platform_dir'}<button class="quiet" on:click={() => addMissing(m.folder_rel)}>Add {m.filename}…</button>{/if}</li>
+        {/each}
+      </ul>
     {:else}<p class="cg-ok">Nothing is missing. Every required file with a fixed name is on the card.</p>{/if}
   </section>
 
-  <section class="cg-sec" aria-labelledby="cg-support">
-    <div class="cg-head"><h3 id="cg-support">Required and configuration files</h3>
-      {#if picked.length}<button class="danger-quiet" on:click={() => (removing = picked)}>Remove {picked.length} selected…</button>{/if}</div>
-    {#if support.length}
-      {#each supportGroups as g (g.name)}
-        <h4 class="cg-group"><span class="cg-gi"><Icon name={GROUP_ICON[g.name] ?? 'package'} size={16} /></span>{g.name} <small>{g.items.length}</small></h4>
-        <ul class="cg-list cg-files" aria-label={g.name}>{#each g.items as s (s.rel)}
-          <li><input type="checkbox" class="cg-pick" aria-label={`Select ${s.name}`} checked={picked.includes(s.rel)} on:change={() => toggle(s.rel)} />
-            <span class="cg-fi" aria-hidden="true"><Icon name={fileIcon(s.name, s.group)} size={17} /></span>
-            <span class="cg-fmain"><strong title={s.rel}>{s.name}</strong>{#if s.purpose}<small>{s.purpose}</small>{/if}
-              <span class="cg-meta">{#if s.slot}<span class="chip">{s.slot}</span>{/if}<span class="chip" title="Where the explanation comes from">{SOURCE[s.source] ?? s.source}</span><span class="cg-where">{s.shared ? 'shared by every core of the platform' : 'only this core'}</span></span></span>
-            <span class="cg-d">{size(s.bytes)} · {day(s.modified)}</span></li>
-        {/each}</ul>
-      {/each}
-    {:else}<p class="cg-note">None on the card. Files a core needs in order to start (a BIOS, palettes, configuration) are listed here once they are added.</p>{/if}
-  </section>
+  {#if capabilities.has_settings_files || support.length}
+    <section class="cg-sec" aria-labelledby="cg-support">
+      <div class="cg-head"><h3 id="cg-support">Required and configuration files</h3>
+        {#if picked.length}<button class="danger-quiet" on:click={() => (removing = picked)}>Remove {picked.length} selected…</button>{/if}</div>
+      {#if support.length}
+        {#each supportGroups as g (g.name)}
+          <h4 class="cg-group"><span class="cg-gi"><Icon name={GROUP_ICON[g.name] ?? 'package'} size={16} /></span>{g.name} <small>{g.items.length}</small></h4>
+          <ul class="cg-list cg-files" aria-label={g.name}>{#each g.items as s (s.rel)}
+            <li><input type="checkbox" class="cg-pick" aria-label={`Select ${s.name}`} checked={picked.includes(s.rel)} on:change={() => toggle(s.rel)} />
+              <span class="cg-fi" aria-hidden="true"><Icon name={fileIcon(s.name, s.group)} size={17} /></span>
+              <span class="cg-fmain"><strong title={s.rel}>{s.name}</strong>{#if s.purpose}<small>{s.purpose}</small>{/if}
+                <span class="cg-meta">{#if s.slot}<span class="chip">{s.slot}</span>{/if}<span class="chip" title="Where the explanation comes from">{SOURCE[s.source] ?? s.source}</span><span class="cg-where">{s.shared ? 'shared by every core of the platform' : 'only this core'}</span></span></span>
+              <span class="cg-d">{size(s.bytes)} · {day(s.modified)}</span></li>
+          {/each}</ul>
+        {/each}
+      {:else}<p class="cg-note">None on the card. Files a core needs in order to start (a BIOS, palettes, configuration) are listed here once they are added.</p>{/if}
+    </section>
+  {/if}
 
-  <section class="cg-sec" aria-labelledby="cg-saved">
-    <h3 id="cg-saved">Saved settings</h3>
-    {#if loading}<p class="cg-note" role="status">Reading the saved settings…</p>
-    {:else if error}<p class="cg-err" role="alert">{error}</p>
-    {:else if st}
-      {#if st.unreadable}<p class="cg-err" role="alert">{st.unreadable}.</p>{/if}
-      {#if st.values.length}
-        <ul class="cg-list" aria-label="Saved settings">{#each st.values as v (v.id)}
-          <li><span class="cg-k">{v.name}</span><span class="cg-v">{v.display}{#if v.display !== v.default_display && v.default_display}<small class="cg-def">(default {v.default_display})</small>{/if}</span>{#if !v.known}<span class="chip" title="This core's menu no longer has this setting">unknown</span>{/if}</li>
-        {/each}</ul>
-      {:else}<p class="cg-note">Nothing saved yet. Change a setting in the core's menu on the Pocket and it appears here.</p>{/if}
-      {#if st.files.length}
-        <h4>Saved files</h4>
-        <ul class="cg-list" aria-label="Saved settings files">{#each st.files as f (f.rel_path)}
-          <li><span class="cg-k">{GROUP[f.group] ?? f.group}</span><span class="cg-v"><code>{f.rel_path.split('/').slice(-1)[0]}</code> · {size(f.bytes)}</span><span class="cg-d">{day(f.modified)}</span></li>
-        {/each}</ul>
+  {#if capabilities.has_declared_settings}
+    <section class="cg-sec" aria-labelledby="cg-decl">
+      <h3 id="cg-decl">Declared settings</h3>
+      {#if declaredSettings.length}
+        <p class="cg-note">Change these in the core’s menu directly on the handheld.</p>
+        <ul class="cg-list" aria-label="Declared settings">
+          {#each declaredSettings as ds (ds.id)}
+            <li><span class="cg-v"><strong>{ds.label}</strong></span><span class="chip">{ds.kind || 'option'}</span></li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="cg-note">No configurable settings declared by this core.</p>
       {/if}
-      <p class="cg-note">{st.presets ? `${plural(st.presets, 'per-game preset')} in ` : 'No per-game presets in '}<code>{st.presets_folder}</code>.</p>
-    {/if}
-  </section>
+    </section>
+  {/if}
+
+  {#if capabilities.has_settings_files}
+    <section class="cg-sec" aria-labelledby="cg-saved">
+      <h3 id="cg-saved">Saved settings</h3>
+      {#if loading}<p class="cg-note" role="status">Reading the saved settings…</p>
+      {:else if error}<p class="cg-err" role="alert">{error}</p>
+      {:else if st}
+        {#if st.unreadable}<p class="cg-err" role="alert">{st.unreadable}.</p>{/if}
+        {#if st.values.length}
+          <ul class="cg-list" aria-label="Saved settings">{#each st.values as v (v.id)}
+            <li><span class="cg-k">{v.name}</span><span class="cg-v">{v.display}{#if v.display !== v.default_display && v.default_display}<small class="cg-def">(default {v.default_display})</small>{/if}</span>{#if !v.known}<span class="chip" title="This core's menu no longer has this setting">unknown</span>{/if}</li>
+          {/each}</ul>
+        {:else}<p class="cg-note">Nothing saved yet. Change a setting in the core's menu on the Pocket and it appears here.</p>{/if}
+        {#if st.files.length}
+          <h4>Saved files</h4>
+          <ul class="cg-list" aria-label="Saved settings files">{#each st.files as f (f.rel_path)}
+            <li><span class="cg-k">{GROUP[f.group] ?? f.group}</span><span class="cg-v"><code>{f.rel_path.split('/').slice(-1)[0]}</code> · {size(f.bytes)}</span><span class="cg-d">{day(f.modified)}</span></li>
+          {/each}</ul>
+        {/if}
+        <p class="cg-note">{st.presets ? `${plural(st.presets, 'per-game preset')} in ` : 'No per-game presets in '}<code>{st.presets_folder}</code>.</p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="cg-sec" aria-labelledby="cg-slots">
     <h3 id="cg-slots">What this core reads</h3>
