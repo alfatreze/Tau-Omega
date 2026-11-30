@@ -297,8 +297,9 @@
       <header class="cf-head">
         <h3>{f.folder.label}</h3>
         <span class="cf-meta">
-          {#if f.folder.rel_path}<code>{f.folder.rel_path}</code> · {/if}{plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
+          {plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
         </span>
+        {#if f.folder.rel_path}<code class="cf-path-pill">{f.folder.rel_path}</code>{/if}
       </header>
 
       <div class="cf-tools">
@@ -602,10 +603,12 @@
   .cf-folder{position:relative;background:transparent;border:0;border-radius:0;padding:0}
   .cf-folder + .cf-folder{padding-top:20px;border-top:1px solid var(--border-subtle)}
   .cf-folder.hot{outline:2px dashed var(--accent);outline-offset:8px;border-radius:12px}
-  .cf-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 10px}.cf-head h3{margin:0;font-size:14.5px}
-  .cf-meta{font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}
+  .cf-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 12px}.cf-head h3{margin:0;font-size:15px}
+  .cf-meta{font-size:12.5px;color:var(--text-muted)}
+  .cf-path-pill{font-size:11.5px;color:var(--text-secondary);background:var(--bg-input);border-radius:6px;padding:2px 7px}
+  .cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}
   .cf-tools{display:flex;gap:8px;margin:0 0 14px;align-items:center;flex-wrap:nowrap}
-  .cf-search{display:flex;flex:1 1 0%;min-width:140px}
+  .cf-search{display:flex;flex:1 1 260px;max-width:380px;min-width:140px}
   .cf-select{display:inline-flex;flex:none}
   .cf-actions{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
   .cf-selbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:9px;background:var(--bg-app);border:1px solid var(--border);font-size:12.5px;color:var(--text)}
