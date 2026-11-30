@@ -214,9 +214,16 @@ function contrastRatio(rgb1, rgb2) {
   await p.getByRole('group', { name: 'View mode' }).getByRole('button', { name: 'List' }).click();
   await p.waitForTimeout(150);
   await p.getByRole('tabpanel').locator('.cf-row').first().locator('.cf-row-main').click();
-  await p.waitForTimeout(250);
-  assert.match(await p.locator('#core-details').innerText(), /About this game/i);
-  ok('Cores Grid has no double scrollbar and Game Details renders cleanly in Light mode');
+  await p.waitForTimeout(300);
+  assert.match(await p.locator('.gv').innerText(), /About & Metadata/i);
+  const gvHeadingContrast = await p.evaluate(() => {
+    const h = document.querySelector('.gv-title');
+    return { bg: getComputedStyle(document.body).backgroundColor, fg: h ? getComputedStyle(h).color : '' };
+  });
+  assert.ok(contrastRatio(parseRgb(gvHeadingContrast.bg), parseRgb(gvHeadingContrast.fg)) >= 4.5, `GameView title contrast too low in light mode: ${JSON.stringify(gvHeadingContrast)}`);
+  await p.locator('.gv').getByRole('button', { name: /Back to Files/ }).click();
+  await p.waitForTimeout(200);
+  ok('Cores Grid has no double scrollbar and GameView renders cleanly in Light mode');
 
   // 9b. Verify Pocket banners invert cleanly in Light mode and stay uninverted in Dark mode
   await p.locator('nav .nav-group', { hasText: 'Cores' }).click();

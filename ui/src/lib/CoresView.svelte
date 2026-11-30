@@ -2,20 +2,24 @@
   // The Cores page. Three views, chosen by the side-menu tree: all platforms (overview), one platform (its cores), one core (tabs + details).
   // A core opens on Files; the right-hand details panel can be hidden and the choice is remembered.
   import { onDestroy, tick } from 'svelte';
+  import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import CoreFilesTab from './CoreFilesTab.svelte';
   import CoreInspector from './CoreInspector.svelte';
   import CoreSavesTab from './CoreSavesTab.svelte';
   import CoreScreenshotsTab from './CoreScreenshotsTab.svelte';
   import CoreSettingsTab from './CoreSettingsTab.svelte';
+  import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
   import GameBubCoreView from './GameBubCoreView.svelte';
-  import GameDetailsInspector from './GameDetailsInspector.svelte';
+  import GameView from './GameView.svelte';
   import ArtworkPickerSheet from './ArtworkPickerSheet.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
+  import { gameGroupKeyFor, groupGameEntries, type GameSaveItem, type GameVariantFile, type GameVariantInput } from './gameVariants';
   import { extensionsForCore, extensionsForPlatform } from './coreExtensions';
   import { errorMessage } from './backend';
-  import { displayGameTitle, gameArtCacheKey, gameArtMap } from './gameArtStore';
-  import { coreDetail, coreFiles, coreKeep, readPlatformImage } from './tau-api';
+  import { readPlatformImage } from './tau-api';
+  import { coreDetail, coreFiles, coreKeep } from './tau-api';
+  import { gameArtCacheKey, gameArtMap } from './gameArtStore';
   import { disabledList, refreshDisabled, setCoresEnabled } from './coreStateStore';
   import CoreUpdates from './CoreUpdates.svelte';
   import { onFileDrop } from './dropTarget';
@@ -40,43 +44,73 @@
   let platTabFor = '';
   let detail: CoreDetail | null = null; let files: CoreFiles | null = null; let error = ''; let loadedFor = '';
   let filesTab: CoreFilesTab | undefined; let banner: string | null = null; let bannerFor = ''; let showPlatArtPicker = false;
-  type SelectedGame = { platformId: string; platformName: string; romName: string; relPath: string; bytes: number; modified: number };
-  let selectedGame: SelectedGame | null = null;
-  let sideMode: 'core' | 'game' = 'core';
+  let activeGameKey = '';
+  let activeVariantRel = '';
   let gameArtTarget: { platformId: string; platformName: string; romName: string } | null = null;
+  let addVariationTarget: { sources: string[]; destination: 'Shared' | 'CoreOnly'; platform: string; platformName: string } | null = null;
   let removeSingleGame: string[] | null = null;
 
   function openGameDetails(item: FileEntry, folder: FolderListing) {
-    const platName = detail?.platforms.find((p) => p.id === folder.folder.platform)?.name ?? folder.folder.platform;
-    selectedGame = {
-      platformId: folder.folder.platform,
-      platformName: platName,
-      romName: item.name,
-      relPath: `${folder.folder.rel_path}/${item.rel_path}`,
-      bytes: item.bytes,
-      modified: item.modified,
-    };
-    sideMode = 'game';
-    inspectorOpen.set(true);
+    if (item.support) return;
+    if (item.kind !== 'Rom' && item.kind !== 'Disk' && item.kind !== 'Tape') return;
+    activeGameKey = gameGroupKeyFor(folder.folder.platform, item.name);
+    activeVariantRel = `${folder.folder.rel_path}/${item.rel_path}`;
   }
 
-  $: selectedGameSaves = (() => {
-    if (!selectedGame || !files) return [];
-    const targetTitle = displayGameTitle(selectedGame.romName).toLowerCase();
-    const out: { name: string; label: string; kind: 'save' | 'state'; bytes: number; modified: number }[] = [];
+  async function addVariationFor(variant: GameVariantFile) {
+    if (!detail) return;
+    const picked = await pickFiles({ multiple: true });
+    if (!picked) return;
+    const sources = Array.isArray(picked) ? picked : [picked];
+    if (!sources.length) return;
+    addVariationTarget = {
+      sources,
+      destination: variant.folderRole === 'AssetsCore' ? 'CoreOnly' : 'Shared',
+      platform: variant.platformId,
+      platformName: variant.platformName,
+    };
+  }
+
+  $: gameGroups = (() => {
+    if (!files) return [];
+    const inputs: GameVariantInput[] = [];
+    for (const f of files.folders) {
+      if (f.folder.role !== 'AssetsShared' && f.folder.role !== 'AssetsCore') continue;
+      const platName = detail?.platforms.find((p) => p.id === f.folder.platform)?.name ?? f.folder.platform;
+      for (const e of f.entries) {
+        if (e.support) continue;
+        if (e.kind !== 'Rom' && e.kind !== 'Disk' && e.kind !== 'Tape') continue;
+        inputs.push({
+          name: e.name,
+          relPath: `${f.folder.rel_path}/${e.rel_path}`,
+          folderRel: f.folder.rel_path,
+          folderRole: f.folder.role,
+          bytes: e.bytes,
+          modified: e.modified,
+          platformId: f.folder.platform,
+          platformName: platName,
+        });
+      }
+    }
+    return groupGameEntries(inputs);
+  })();
+
+  $: activeGameGroup = activeGameKey ? (gameGroups.find((g) => g.key === activeGameKey) ?? null) : null;
+
+  $: coreAllSaves = (() => {
+    if (!files) return [] as GameSaveItem[];
+    const out: GameSaveItem[] = [];
     for (const f of files.folders) {
       if (f.folder.role !== 'SavesShared' && f.folder.role !== 'SavesCore' && f.folder.role !== 'SaveStates') continue;
       for (const e of f.entries) {
-        const gStem = (e.game || displayGameTitle(e.name)).trim().toLowerCase();
-        if (gStem === targetTitle || (targetTitle && gStem.includes(targetTitle))) {
-          out.push({
-            name: e.name,
-            label: f.folder.role === 'SaveStates' ? (e.taken ? `Save state · ${e.taken}` : 'Save state') : (e.slot || 'Save RAM'),
-            kind: f.folder.role === 'SaveStates' ? 'state' : 'save',
-            bytes: e.bytes,
-            modified: e.modified,
-          });
-        }
+        out.push({
+          name: e.name,
+          label: f.folder.role === 'SaveStates' ? (e.taken ? `Save state · ${e.taken}` : 'Save state') : (e.slot || 'Save RAM'),
+          kind: f.folder.role === 'SaveStates' ? 'state' : 'save',
+          bytes: e.bytes,
+          modified: e.modified,
+          gameHint: e.game || e.name,
+        });
       }
     }
     return out;
@@ -110,7 +144,7 @@
   if (typeof window !== 'undefined') window.addEventListener('tau-artwork-changed', onArtworkChanged);
 
   async function load(id: string) {
-    loadedFor = `${card}|${id}`; error = ''; detail = null; files = null; tab = 'files'; selectedGame = null; sideMode = 'core';
+    loadedFor = `${card}|${id}`; error = ''; detail = null; files = null; tab = 'files'; activeGameKey = ''; activeVariantRel = ''; addVariationTarget = null;
     try { [detail, files] = await Promise.all([coreDetail(card, id), coreFiles(card, id)]); }
     catch (e) { error = errorMessage(e); }
   }
@@ -317,12 +351,23 @@
   {:else if $coresSelection.core}
     <header class="cp-head">
       <div>
-        <nav class="crumbs" aria-label="Where you are"><button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</button>{#if node && node.cores.length > 1}<span aria-hidden="true">›</span><button class="quiet" on:click={() => pickPlatform($coresSelection.platform)}>{node.platform.name}</button>{/if}</nav>
-        <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
-        <p class="lede">{$coresSelection.core}{detail?.version ? ` · version ${detail.version}` : ''}</p>
+        <nav class="crumbs" aria-label="Where you are">
+          <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
+          {#if node && node.cores.length > 1}<span aria-hidden="true">›</span><button class="quiet" on:click={() => { activeGameKey = ''; pickPlatform($coresSelection.platform); }}>{node.platform.name}</button>{/if}
+          {#if activeGameGroup}
+            <span aria-hidden="true">›</span>
+            <button class="quiet" on:click={() => { activeGameKey = ''; activeVariantRel = ''; }}>{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</button>
+            <span aria-hidden="true">›</span>
+            <span class="crumb-cur">{activeGameGroup.title}</span>
+          {/if}
+        </nav>
+        {#if !activeGameGroup}
+          <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
+          <p class="lede">{$coresSelection.core}{detail?.version ? ` · version ${detail.version}` : ''}</p>
+        {/if}
       </div>
       <div class="cp-actions">
-      {#if detail}
+      {#if detail && !activeGameGroup}
         <button
           type="button"
           class="cp-side-btn"
@@ -345,6 +390,25 @@
     {#if confirmEnable && files && tab !== 'settings'}<p class="dis-warn" role="alert">It still lacks {files.missing.map((m) => m.filename).join(', ')}, so it may not start. Enable it anyway? <button class="quiet" on:click={() => setVisible(detail?.id ?? '', true)}>Enable anyway</button><button class="quiet" on:click={() => (confirmEnable = false)}>Cancel</button></p>{/if}
     {#if error}<div class="empty"><h2>This core could not be read</h2><p>{error}</p><button class="primary" on:click={() => load($coresSelection.core)}>Try again</button></div>
     {:else if !detail || !files}<p class="cores-note" role="status">Reading the card…</p>
+    {:else if activeGameGroup}
+      <div class="cores-game-scroll">
+        <GameView
+          {card}
+          coreId={detail.id}
+          games={gameGroups}
+          activeKey={activeGameGroup.key}
+          initialVariantRel={activeVariantRel}
+          allSaves={coreAllSaves}
+          supportsCardScreenshots={true}
+          canAddVariation={true}
+          canRemove={true}
+          onSelectGame={(k) => { activeGameKey = k; activeVariantRel = ''; }}
+          onBack={() => { activeGameKey = ''; activeVariantRel = ''; }}
+          onOpenArtwork={(platformId, platformName, romName) => { gameArtTarget = { platformId, platformName, romName }; }}
+          onAddVariation={(variant) => { void addVariationFor(variant); }}
+          onRemoveFiles={(relPaths) => { removeSingleGame = relPaths; }}
+        />
+      </div>
     {:else}
       <div class="cores-grid" class:no-inspector={!$inspectorOpen}>
         <div class="cores-main">
@@ -354,7 +418,7 @@
             {/each}
           </div>
           <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
-            {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={selectedGame?.relPath ?? ''} onSelectGame={openGameDetails} changed={reload} />
+            {#if tab === 'files'}<CoreFilesTab bind:this={filesTab} {card} {detail} {files} selectedGameRel={activeVariantRel} onSelectGame={openGameDetails} changed={reload} />
             {:else if tab === 'saves'}<CoreSavesTab {files} />
             {:else if tab === 'screens'}{#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
             {:else if tab === 'settings'}{#key detail.id}<CoreSettingsTab {card} {detail} {files} {isDisabled} {stateBusy} {confirmEnable} setVisible={(on) => setVisible(detail?.id ?? '', on)} cancelEnable={() => (confirmEnable = false)} {addMissing} changed={reload} />{/key}
@@ -366,49 +430,24 @@
           </div>
         </div>
         {#if $inspectorOpen}
+          {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
           <div id="core-details" class="cores-side">
-            {#if selectedGame}
-              <div class="side-mode-bar" role="group" aria-label="Details view">
-                <button type="button" class:active={sideMode === 'core'} aria-pressed={sideMode === 'core'} on:click={() => (sideMode = 'core')}>Core details</button>
-                <button type="button" class:active={sideMode === 'game'} aria-pressed={sideMode === 'game'} on:click={() => (sideMode = 'game')}>Game details</button>
-                <button type="button" class="side-mode-clear" aria-label="Clear selected game" title="Back to core details" on:click={() => { selectedGame = null; sideMode = 'core'; }}>✕</button>
-              </div>
-            {/if}
-            {#if sideMode === 'game' && selectedGame}
-              <GameDetailsInspector
-                platformId={selectedGame.platformId}
-                platformName={selectedGame.platformName}
-                romName={selectedGame.romName}
-                relPath={selectedGame.relPath}
-                bytes={selectedGame.bytes}
-                modified={selectedGame.modified}
-                saves={selectedGameSaves}
-                onOpenArtwork={() => {
-                  if (selectedGame) gameArtTarget = { platformId: selectedGame.platformId, platformName: selectedGame.platformName, romName: selectedGame.romName };
-                }}
-                onRemove={() => {
-                  if (selectedGame) removeSingleGame = [selectedGame.relPath];
-                }}
-              />
-            {:else}
-              {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
-              <CoreInspector
-                {card}
-                {detail}
-                {files}
-                lib={matchedLib && isMusicCoreAllowed(matchedLib, $musicFeatures) ? matchedLib : null}
-                {openLibrary}
-                libraryChanged={reloadCard}
-                onCoreRemoved={() => {
-                  reloadCard();
-                  coresSelection.set({ platform: '', core: '' });
-                }}
-                onCoreUpdated={() => {
-                  reloadCard();
-                  void load(detail?.id ?? $coresSelection.core);
-                }}
-              />
-            {/if}
+            <CoreInspector
+              {card}
+              {detail}
+              {files}
+              lib={matchedLib && isMusicCoreAllowed(matchedLib, $musicFeatures) ? matchedLib : null}
+              {openLibrary}
+              libraryChanged={reloadCard}
+              onCoreRemoved={() => {
+                reloadCard();
+                coresSelection.set({ platform: '', core: '' });
+              }}
+              onCoreUpdated={() => {
+                reloadCard();
+                void load(detail?.id ?? $coresSelection.core);
+              }}
+            />
           </div>
         {/if}
       </div>
@@ -597,8 +636,22 @@
     on:close={() => (removeSingleGame = null)}
     on:done={() => {
       removeSingleGame = null;
-      selectedGame = null;
-      sideMode = 'core';
+      void reload();
+    }}
+  />
+{/if}
+{#if addVariationTarget && detail}
+  <AddFilesSheet
+    {card}
+    coreId={detail.id}
+    coreName={detail.shortname}
+    platform={addVariationTarget.platform}
+    platformName={addVariationTarget.platformName}
+    destination={addVariationTarget.destination}
+    sources={addVariationTarget.sources}
+    on:close={() => (addVariationTarget = null)}
+    on:done={() => {
+      addVariationTarget = null;
       void reload();
     }}
   />
@@ -630,11 +683,6 @@
   .cp-side-btn{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border-radius:9px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);cursor:pointer}
   .cp-side-btn:hover{color:var(--text);border-color:var(--border-strong)}
   .cp-side-btn.active{color:var(--accent);border-color:var(--accent-soft-border);background:var(--accent-soft-bg)}
-  .side-mode-bar{display:flex;align-items:center;gap:4px;margin:0 0 8px;padding:3px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px}
-  .side-mode-bar button:not(.side-mode-clear){flex:1;padding:5px 8px;font-size:12px;border-radius:7px;background:transparent;color:var(--text-muted)}
-  .side-mode-bar button:not(.side-mode-clear).active{background:var(--bg-card);color:var(--accent)}
-  .side-mode-clear{padding:4px 8px;font-size:11.5px;background:transparent;color:var(--text-muted);border-radius:6px}
-  .side-mode-clear:hover{color:var(--text);background:var(--bg-card)}
   .dis-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:13px;line-height:1.5}.dis-bar-btns{display:flex;gap:8px}
   .dis-banner{display:flex;gap:14px;align-items:center}.dis-banner .dis-on{flex:none}
   .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}.pv-en{flex:none;white-space:nowrap}
@@ -646,8 +694,9 @@
   .cp-head{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
   .cores-main{display:flex;flex-direction:column;min-height:0;min-width:0}.cores-main .tabs{flex:none}
   .cores-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 36px 0}
+  .cores-game-scroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 0 0}
   .cores-side{min-height:0;overflow:auto;padding:2px 2px 24px 0}
-  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}
+  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
   .cores-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:24px;align-items:stretch}.cores-grid.no-inspector{grid-template-columns:minmax(0,1fr)}
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{position:relative;padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}

@@ -5,7 +5,8 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import ArtworkPickerSheet from './ArtworkPickerSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
-  import GameDetailsInspector from './GameDetailsInspector.svelte';
+  import GameView from './GameView.svelte';
+  import { gameGroupKeyFor, groupGameEntries, type GameSaveItem } from './gameVariants';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
   import { coresSelection, inspectorOpen, refreshCores } from './coresStore';
@@ -63,8 +64,8 @@
   let romCategory = '';
   let selectMode = false;
   let selectedRoms: string[] = [];
-  let selectedGame: GameBubRomEntry | null = null;
-  let sideMode: 'core' | 'game' = 'core';
+  let activeGameKey = '';
+  let activeVariantRel = '';
   let showUnmatched = false;
   let fileError = '';
   let fileBusy = false;
@@ -100,8 +101,8 @@
     selectedRoms = [];
     selectMode = false;
     romCategory = '';
-    selectedGame = null;
-    sideMode = 'core';
+    activeGameKey = '';
+    activeVariantRel = '';
     addPlan = null;
     deletePlan = null;
     fileError = '';
@@ -191,19 +192,34 @@
   $: saveStates = (filesView?.saves ?? []).filter((s) => s.kind !== 'save');
   $: unmatched = filesView?.unmatched_saves ?? [];
 
-  $: selectedGameSaves = (() => {
-    if (!selectedGame || !filesView) return [];
-    const stem = selectedGame.stem.toLowerCase();
-    return filesView.saves
-      .filter((s) => s.matched_rom === selectedGame?.rel_path || s.game_stem.toLowerCase() === stem)
-      .map((s) => ({
-        name: s.name,
-        label: s.slot_label || (s.kind === 'save' ? 'Save' : 'Save state'),
-        kind: (s.kind === 'save' ? 'save' : 'state') as 'save' | 'state',
-        bytes: s.bytes,
-        modified: s.modified,
-      }));
-  })();
+  $: gbPlatId = inferredPlatform || coreId;
+  $: gbPlatName = info?.core.name || info?.core.id || coreId;
+  $: gameGroups = filesView?.roms.length
+    ? groupGameEntries(
+        filesView.roms.map((r) => ({
+          name: r.name,
+          relPath: r.rel_path,
+          folderRel: r.folder_rel,
+          bytes: r.bytes,
+          modified: r.modified,
+          platformId: gbPlatId,
+          platformName: gbPlatName,
+        })),
+      )
+    : [];
+  $: activeGameGroup = activeGameKey ? (gameGroups.find((g) => g.key === activeGameKey) ?? null) : null;
+
+  $: gbAllSaves = (filesView?.saves ?? []).map(
+    (s): GameSaveItem => ({
+      name: s.name,
+      label: s.slot_label || (s.kind === 'save' ? 'Save' : 'Save state'),
+      kind: s.kind === 'save' ? 'save' : 'state',
+      bytes: s.bytes,
+      modified: s.modified,
+      gameHint: s.game_stem || s.name,
+      matchedRom: s.matched_rom,
+    }),
+  );
 
   function toggleSelectMode() {
     selectMode = !selectMode;
@@ -214,13 +230,14 @@
   }
 
   function openRomDetails(rom: GameBubRomEntry) {
-    selectedGame = rom;
-    sideMode = 'game';
-    inspectorOpen.set(true);
+    activeGameKey = gameGroupKeyFor(gbPlatId, rom.name);
+    activeVariantRel = rom.rel_path;
   }
 
   async function removeSingleRom(relPath: string) {
     if (!card || !info) return;
+    activeGameKey = '';
+    activeVariantRel = '';
     selectedRoms = [relPath];
     selectMode = true;
     tab = 'files';
@@ -364,9 +381,8 @@
         deletePlan.id,
       );
       showToast(`Removed ${plural(rep.removed, 'file')}. Backed up outside the card.`);
-      if (selectedGame && deletePlan.rel_paths.includes(selectedGame.rel_path)) {
-        selectedGame = null;
-        sideMode = 'core';
+      if (activeVariantRel && deletePlan.rel_paths.includes(activeVariantRel)) {
+        activeVariantRel = '';
       }
       deletePlan = null;
       selectedRoms = [];
@@ -415,12 +431,20 @@
 <header class="gb-head">
   <div>
     <nav class="crumbs" aria-label="Where you are">
-      <button class="quiet" on:click={() => coresSelection.set({ platform: '', core: '' })}>Cores</button>
+      <button class="quiet" on:click={() => { activeGameKey = ''; coresSelection.set({ platform: '', core: '' }); }}>Cores</button>
+      {#if activeGameGroup}
+        <span aria-hidden="true">›</span>
+        <button class="quiet" on:click={() => { activeGameKey = ''; activeVariantRel = ''; }}>{info?.core.name || coreId}</button>
+        <span aria-hidden="true">›</span>
+        <span class="crumb-cur">{activeGameGroup.title}</span>
+      {/if}
     </nav>
-    <h1 id="cores-title">{info?.core.name || coreId}</h1>
-    <p class="lede">{coreId}{info?.core.version ? ` · version ${info.core.version}` : ''} · Game Bub</p>
+    {#if !activeGameGroup}
+      <h1 id="cores-title">{info?.core.name || coreId}</h1>
+      <p class="lede">{coreId}{info?.core.version ? ` · version ${info.core.version}` : ''} · Game Bub</p>
+    {/if}
   </div>
-  {#if info}
+  {#if info && !activeGameGroup}
     <div class="gb-actions">
       <button
         type="button"
@@ -467,6 +491,25 @@
   </div>
 {:else if loading || !info}
   <p class="gb-note" role="status">Reading core metadata…</p>
+{:else if activeGameGroup}
+  <div class="gb-game-scroll">
+    <GameView
+      {card}
+      {coreId}
+      games={gameGroups}
+      activeKey={activeGameGroup.key}
+      initialVariantRel={activeVariantRel}
+      allSaves={gbAllSaves}
+      supportsCardScreenshots={false}
+      canAddVariation={true}
+      canRemove={true}
+      onSelectGame={(k) => { activeGameKey = k; activeVariantRel = ''; }}
+      onBack={() => { activeGameKey = ''; activeVariantRel = ''; }}
+      onOpenArtwork={(platformId, platformName, romName) => { gameArtTarget = { platformId, platformName, romName }; }}
+      onAddVariation={() => { activeGameKey = ''; void chooseAddRoms(); }}
+      onRemoveFiles={(relPaths) => { if (relPaths[0]) void removeSingleRom(relPaths[0]); }}
+    />
+  </div>
 {:else}
   <div class="gb-grid" class:no-inspector={!$inspectorOpen}>
     <div class="gb-main">
@@ -646,7 +689,7 @@
                       <article
                         class="gb-rom-card"
                         class:selected={selectedRoms.includes(rom.rel_path)}
-                        class:active-game={!selectMode && selectedGame?.rel_path === rom.rel_path}
+                        class:active-game={!selectMode && activeVariantRel === rom.rel_path}
                         role="listitem"
                         use:lazyGameArt={{ platformId: inferredPlatform, romName: rom.name }}
                       >
@@ -700,7 +743,7 @@
                       {@const g = romGenre(rom, inferredPlatform, $gameMetaMap)}
                       <li
                         class="gb-rom-row"
-                        class:active-game={!selectMode && selectedGame?.rel_path === rom.rel_path}
+                        class:active-game={!selectMode && activeVariantRel === rom.rel_path}
                         use:lazyGameArt={{ platformId: inferredPlatform, romName: rom.name }}
                       >
                         {#if selectMode}
@@ -906,31 +949,6 @@
 
     {#if $inspectorOpen}
       <div id="gb-details-side" class="gb-side-shell">
-        {#if selectedGame}
-          <div class="gb-mode-bar" role="group" aria-label="Details view">
-            <button type="button" class:active={sideMode === 'core'} aria-pressed={sideMode === 'core'} on:click={() => (sideMode = 'core')}>Core details</button>
-            <button type="button" class:active={sideMode === 'game'} aria-pressed={sideMode === 'game'} on:click={() => (sideMode = 'game')}>Game details</button>
-            <button type="button" class="gb-mode-clear" aria-label="Clear selected game" title="Back to core details" on:click={() => { selectedGame = null; sideMode = 'core'; }}>✕</button>
-          </div>
-        {/if}
-
-        {#if sideMode === 'game' && selectedGame}
-          <GameDetailsInspector
-            platformId={inferredPlatform}
-            platformName={info.core.name || info.core.id}
-            romName={selectedGame.name}
-            relPath={selectedGame.rel_path}
-            bytes={selectedGame.bytes}
-            modified={selectedGame.modified}
-            saves={selectedGameSaves}
-            onOpenArtwork={() => {
-              if (selectedGame) gameArtTarget = { platformId: inferredPlatform, platformName: info?.core.name || '', romName: selectedGame.name };
-            }}
-            onRemove={() => {
-              if (selectedGame) void removeSingleRom(selectedGame.rel_path);
-            }}
-          />
-        {:else}
           <aside class="gb-side" aria-label={info.core.name || info.core.id}>
             <div class="gb-art-wrap">
               <img class="gb-banner" src={overrideBanner || platformFallbackArt({ id: inferredPlatform || info.core.id, name: info.core.name || info.core.id, category: 'Handheld', manufacturer: info.core.author || 'Game Bub' })} alt="" />
@@ -989,7 +1007,6 @@
               </div>
             </div>
           </aside>
-        {/if}
       </div>
     {/if}
   </div>
@@ -1019,7 +1036,8 @@
 
 <style>
   .gb-head{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-right:52px}
-  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}
+  .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
+  .gb-game-scroll{flex:1;min-height:0;overflow:auto;padding-top:4px}
   .gb-actions{display:flex;gap:8px;flex:none}
   .gb-err{margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-text);font-size:13px}
   .gb-note{font-size:13px;color:var(--text-muted)}
@@ -1037,11 +1055,6 @@
   .gb-side-btn:hover{color:var(--text);border-color:var(--border-strong)}
   .gb-side-btn.active{color:var(--accent);border-color:var(--accent-soft-border);background:var(--accent-soft-bg)}
   .gb-side-shell{display:grid;gap:8px;align-content:start}
-  .gb-mode-bar{display:flex;align-items:center;gap:4px;padding:3px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px}
-  .gb-mode-bar button:not(.gb-mode-clear){flex:1;padding:5px 8px;font-size:12px;border-radius:7px;background:transparent;color:var(--text-muted)}
-  .gb-mode-bar button:not(.gb-mode-clear).active{background:var(--bg-card);color:var(--accent)}
-  .gb-mode-clear{padding:4px 8px;font-size:11.5px;background:transparent;color:var(--text-muted);border-radius:6px}
-  .gb-mode-clear:hover{color:var(--text);background:var(--bg-card)}
   .gb-main{display:flex;flex-direction:column;min-height:0;min-width:0}
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 16px}
   .tabs [role=tab]{position:relative;padding:10px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0;display:inline-flex;align-items:center;gap:7px}

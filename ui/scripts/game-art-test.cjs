@@ -2,7 +2,7 @@
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/game-art-test.cjs
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const url = process.env.URL || 'http://localhost:5173';
+const url = process.env.UI || process.env.URL || 'http://localhost:5173';
 let passed = 0;
 const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
@@ -79,16 +79,105 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => localStorage.getItem('tau.coreFiles.viewMode')), 'list');
   ok('List toggle restores compact rows and persists preference');
 
-  // Clicking a game opens Game Details in the right sidebar
+  // Clicking a game opens the full-page RomM-inspired GameView with coverflow, Overview+Metadata,
+  // Files (variations), Media, Notes, Save data (filtered), and Patcher preview.
   await panel().locator('.cf-row', { hasText: 'Boktai 2' }).locator('.cf-row-main').click();
+  await p.waitForTimeout(500);
+  const gv = p.locator('.gv');
+  await gv.waitFor({ state: 'visible', timeout: 3000 });
+  assert.match(await gv.locator('.gv-title').innerText(), /Boktai 2/);
+  assert.equal(await gv.locator('.gv-cf-slide').count(), 6);
+  assert.match(await gv.locator('.gv-panel').innerText(), /About & Metadata[\s\S]*Kojima Productions[\s\S]*Nintendo/i);
+  ok('Clicking a game opens full-page GameView with Coverflow and Overview + Metadata');
+
+  // Media tab shows cached artwork + filtered Pocket screenshots (only Boktai 2's 5 shots, not all 24)
+  await gv.getByRole('tab', { name: /Media/ }).click();
   await p.waitForTimeout(400);
-  const side = p.locator('#core-details');
-  assert.match(await side.innerText(), /About this game[\s\S]*Developer[\s\S]*Images \(3\)/i);
-  ok('Clicking a game opens Game Details with metadata and 3 gallery images in the right sidebar');
-  await side.getByRole('button', { name: 'Core details' }).click();
+  const mediaText = await gv.locator('.gv-panel').innerText();
+  assert.match(mediaText, /Boxart[\s\S]*Title screen[\s\S]*Screenshot/i);
+  assert.match(mediaText, /Card screenshots \(5\)/i);
+  ok('Media tab shows game artwork and filters Pocket card screenshots to this game');
+
+  // Save data tab filters the core saves to only Boktai 2 (1 RAM save + 1 state, excluding Mother 3)
+  await gv.getByRole('tab', { name: /Save data/ }).click();
   await p.waitForTimeout(200);
-  assert.equal(await side.getByRole('button', { name: /Remove core/ }).count(), 1);
-  ok('Sidebar switches cleanly back to Core details with Remove core');
+  const savesText = await gv.locator('.gv-panel').innerText();
+  assert.match(savesText, /Boktai 2 \(USA\)\.sav[\s\S]*\.sta/i);
+  assert.ok(!/Mother 3/i.test(savesText), 'Expected Mother 3 save to be excluded from Boktai 2 Save data');
+  ok('Save data tab filters saves & save states to only the selected game');
+
+  // Notes tab creates, edits, persists in localStorage, and deletes cleanly
+  await gv.getByRole('tab', { name: /Notes/ }).click();
+  await p.waitForTimeout(150);
+  await gv.getByRole('button', { name: 'Add a note' }).click();
+  await gv.getByLabel(/Note for Boktai 2/).fill('Use solar sensor outdoors in Chapter 2');
+  await gv.getByRole('button', { name: 'Save note' }).click();
+  await p.waitForTimeout(150);
+  assert.match(await gv.locator('.gv-panel').innerText(), /Use solar sensor outdoors in Chapter 2/);
+  assert.ok((await p.evaluate(() => localStorage.getItem('tau.gameNotes')) || '').includes('solar sensor'));
+  ok('Notes tab adds and persists local host-only notes');
+
+  // Patcher tab shows preview state on known ROM platform (GBA)
+  await gv.getByRole('tab', { name: /Patcher/ }).click();
+  await p.waitForTimeout(150);
+  assert.match(await gv.locator('.gv-panel').innerText(), /Preview[\s\S]*ROM Patcher for Game Boy Advance/i);
+  ok('Patcher tab renders blank preview state for known ROM platforms');
+
+  // Coverflow switches games and updates saves/details cleanly
+  await gv.getByRole('button', { name: 'Next game' }).click();
+  await p.waitForTimeout(350);
+  assert.match(await gv.locator('.gv-title').innerText(), /Golden Sun/);
+  await gv.getByRole('tab', { name: /Save data/ }).click();
+  await p.waitForTimeout(150);
+  assert.match(await gv.locator('.gv-panel').innerText(), /No save data for this game yet/i);
+  ok('Coverflow navigation switches games and updates Save data cleanly');
+
+  // Clean up test note on Boktai 2 before testing variations
+  await gv.getByRole('button', { name: 'Previous game' }).click();
+  await p.waitForTimeout(300);
+  await gv.getByRole('tab', { name: /Notes/ }).click();
+  await gv.getByRole('button', { name: 'Delete' }).click();
+  await p.waitForTimeout(150);
+
+  // Return to Files list and confirm Core details inspector with Remove core is back
+  await gv.getByRole('button', { name: /Back to Files/ }).click();
+  await p.waitForTimeout(250);
+  assert.equal(await p.locator('#core-details').getByRole('button', { name: /Remove core/ }).count(), 1);
+  ok('Back to Files restores Files tab and Core details with Remove core');
+
+  // Test variation grouping (regions, 1.* / Rev versions, Patched tags)
+  await p.evaluate(() => {
+    window.__tauMock.addMockRoms([
+      'Boktai 2 (Europe) (En,Fr,De) (Rev 1).gba',
+      'Boktai 2 (Japan) (v1.1) [T-En] [Patched].gba',
+    ]);
+  });
+  await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
+  await p.waitForTimeout(250);
+  await tree.locator('.nt-core .nt-name', { hasText: /^GBA$/ }).click();
+  await p.waitForTimeout(500);
+  await panel().locator('.cf-row', { hasText: 'Boktai 2' }).first().locator('.cf-row-main').click();
+  await p.waitForTimeout(400);
+  await gv.getByRole('tab', { name: /Files 3/ }).click();
+  await p.waitForTimeout(200);
+  const filesVarText = await gv.locator('.gv-panel').innerText();
+  assert.match(filesVarText, /3 variations/i);
+  assert.match(filesVarText, /Rev 1/i);
+  assert.match(filesVarText, /v1\.1/i);
+  assert.match(filesVarText, /Patched/i);
+  assert.match(filesVarText, /Europe/i);
+  await gv.getByRole('button', { name: /Patched \/ Hacks \(1\)/ }).click();
+  await p.waitForTimeout(150);
+  assert.equal(await gv.locator('.gv-var-list li').count(), 1);
+  ok('Files tab groups regions, 1.*/Rev versions, and patched builds as variations with working filters');
+
+  await gv.getByRole('button', { name: /Back to Files/ }).click();
+  await p.waitForTimeout(200);
+  await p.evaluate(() => window.__tauMock.resetMockRoms());
+  await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
+  await p.waitForTimeout(250);
+  await tree.locator('.nt-core .nt-name', { hasText: /^GBA$/ }).click();
+  await p.waitForTimeout(450);
 
   // 3. Open GameArtworkPickerSheet on Boktai 2
   await panel().getByRole('button', { name: 'Change artwork for Boktai 2 (USA).gba' }).click();

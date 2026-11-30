@@ -937,6 +937,8 @@ export function installDevMock() {
     seedHistory,
     addOldEntries: (n: number, daysAgo: number) => { for (let i = 0; i < n; i++) addEntry({ state: 'completed', context: { card: 'Pocket', items: [] } }, nowSecs() - daysAgo * 86400 - i); },
     historyCount: () => history.length,
+    addMockRoms: (names: string[]) => { mockAdded.push(...names); },
+    resetMockRoms: () => { mockAdded.length = 0; mockGone.length = 0; },
   };
   // Test hook: `?connection=card_reader` or `?connection=unknown` in the URL.
   const query = new URLSearchParams(location.search);
