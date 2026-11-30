@@ -502,13 +502,13 @@
       </div>
 
       <div class="gb-hero-info">
-        <p class="gb-platform">Game Bub</p>
-        <div class="gb-title-row">
-          <h1 id="cores-title">{info.core.name || coreId}</h1>
-        </div>
+        <h1 id="cores-title">{info.core.name || coreId}</h1>
         {#if info.core.author}
-          <p class="gb-creator">by <strong>{info.core.author}</strong></p>
+          <p class="gb-creator">{info.core.author}</p>
         {/if}
+        <div class="gb-tags">
+          <span class="gb-tag">Game Bub</span>
+        </div>
       </div>
 
       <button type="button" class="gb-head-art-edit" on:click={() => (showArtPicker = true)}>
@@ -1047,12 +1047,11 @@
   .gb-head-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
   .gb-head-card:hover .gb-head-art-edit,.gb-head-card:focus-within .gb-head-art-edit{opacity:1}
   .gb-head-art-edit:hover{border-color:var(--accent);color:var(--accent)}
-  .gb-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:4px}
-  .gb-platform{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
-  .gb-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-  .gb-title-row h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
-  .gb-creator{margin:2px 0 0;font-size:13.5px;color:var(--text-muted)}
-  .gb-creator strong{font-weight:600;color:var(--text-secondary)}
+  .gb-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:6px}
+  .gb-hero-info h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
+  .gb-creator{margin:1px 0 0;font-size:13.5px;font-weight:500;color:var(--text-secondary)}
+  .gb-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+  .gb-tag{font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary)}
   .gb-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
   .gb-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
   .gb-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}

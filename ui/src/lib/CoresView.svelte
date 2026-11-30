@@ -447,26 +447,30 @@
           </div>
 
           <div class="cp-hero-info">
-            {#if corePrimaryPlatform}
-              <p class="cp-platform">{corePrimaryPlatform.name}</p>
-            {/if}
-            <div class="cp-title-row">
+            <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
+            <div class="cp-creator-row">
               <span class="cp-logo" class:has-img={!!coreIcon} aria-hidden="true">
                 {#if coreIcon}
-                  <img src={coreIcon} alt="" width="34" height="34" />
+                  <img src={coreIcon} alt="" width="20" height="20" />
                 {:else}
                   {(row?.shortname ?? detail?.shortname ?? $coresSelection.core).slice(0, 2).toUpperCase()}
                 {/if}
               </span>
-              <h1 id="cores-title">{row?.shortname ?? detail?.shortname ?? $coresSelection.core}</h1>
-              {#if hasCoreUpdate && catalogMatch}
-                <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
-                  Update to {newestCoreVersion}…
-                </button>
+              {#if detail?.author || row?.author}
+                <span class="cp-creator-name">{detail?.author || row?.author}</span>
               {/if}
             </div>
-            {#if detail?.author || row?.author}
-              <p class="cp-creator">by <strong>{detail?.author || row?.author}</strong></p>
+            {#if detail?.platforms.length || (hasCoreUpdate && catalogMatch)}
+              <div class="cp-tags">
+                {#each detail?.platforms ?? [] as p (p.id)}
+                  <span class="cp-tag">{p.name}</span>
+                {/each}
+                {#if hasCoreUpdate && catalogMatch}
+                  <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
+                    Update to {newestCoreVersion}…
+                  </button>
+                {/if}
+              </div>
             {/if}
           </div>
 
@@ -799,16 +803,16 @@
   .cp-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
   .cp-head-card:hover .cp-art-edit,.cp-head-card:focus-within .cp-art-edit{opacity:1}
   .cp-art-edit:hover{border-color:var(--accent);color:var(--accent)}
-  .cp-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:4px}
-  .cp-platform{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
-  .cp-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-  .cp-logo{flex:none;display:grid;place-items:center;color:var(--text-muted);font-size:13px;font-weight:700;letter-spacing:.04em}
-  .cp-logo.has-img{width:34px;height:34px;background:transparent;border:0;border-radius:0}
-  .cp-logo img{width:32px;height:32px;image-rendering:pixelated;filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend)}
-  .cp-title-row h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
-  .cp-upd-btn{margin-left:6px;padding:6px 12px;font-size:12.5px;white-space:nowrap}
-  .cp-creator{margin:2px 0 0;font-size:13.5px;color:var(--text-muted)}
-  .cp-creator strong{font-weight:600;color:var(--text-secondary)}
+  .cp-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:6px}
+  .cp-hero-info h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
+  .cp-creator-row{display:flex;align-items:center;gap:7px;margin-top:1px}
+  .cp-logo{flex:none;display:grid;place-items:center;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.04em}
+  .cp-logo.has-img{width:20px;height:20px;background:transparent;border:0;border-radius:0}
+  .cp-logo img{width:20px;height:20px;image-rendering:pixelated;filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend)}
+  .cp-creator-name{font-size:13.5px;font-weight:500;color:var(--text-secondary)}
+  .cp-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+  .cp-tag{font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary)}
+  .cp-upd-btn{padding:3px 10px;font-size:11.5px;border-radius:999px;white-space:nowrap}
   .cp-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);backdrop-filter:blur(4px);z-index:65}
   .cp-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 32px));max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:66;overflow:hidden}
   .cp-upd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
