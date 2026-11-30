@@ -140,8 +140,7 @@
   .fb-kind input{position:absolute;opacity:0;inset:0;cursor:pointer}
   .fb-kind.on{border-color:var(--accent);background:var(--info-bg)}.fb-kind:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
   .fb-kind-name{font-size:14px;font-weight:650;color:var(--text)}.fb-kind-hint{font-size:12px;color:var(--text-muted);line-height:1.4}
-  .fb-row{display:grid}.fb-row input[type=text],.fb-row select,.fb-row textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:11px 12px}
-  .fb-row select{max-width:280px}.fb-row textarea{resize:vertical;min-height:140px;line-height:1.55}
+  .fb-row{display:grid}.fb-row input[type=text],.fb-row select{width:100%;box-sizing:border-box;height:var(--ctrl-h-md);font-size:var(--ctrl-font-md)}.fb-row input[type=text]{padding:0 12px}.fb-row select{max-width:280px;padding:0 32px 0 12px}.fb-row textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:var(--ctrl-radius);padding:11px 12px;resize:vertical;min-height:140px;line-height:1.55}
   .fb-row :is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
   .fb-count{justify-self:end;margin-top:5px;font-size:11px;color:var(--text-muted)}
   .fb-attach{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}.fb-attach small{font-size:12px;color:var(--text-muted);line-height:1.5;flex:1 1 260px}

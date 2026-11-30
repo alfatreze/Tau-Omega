@@ -186,7 +186,7 @@
 {/if}
 <style>
   .b-folder{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 8px}.b-in{display:grid;gap:5px;flex:1;min-width:260px;font-size:12px;color:var(--text-secondary)}
-  .b-in input,.b-scheme input,.b-scheme select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:9px 12px;width:100%;box-sizing:border-box}
+  .b-in input,.b-scheme input,.b-scheme select{width:100%}
   .b-card{font-size:12.5px;color:var(--text-secondary);margin:4px 0 12px}.b-err{color:var(--danger-text);font-size:12.5px}.b-ok{color:var(--accent-soft-text);font-size:13px}
   .b-schemes{border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);padding:12px 16px;margin:0 0 18px}.b-schemes summary{cursor:pointer;font-size:14px;font-weight:600}.b-schemes summary small{font-weight:400;color:var(--text-muted);margin-left:8px}
   .b-help{font-size:12.5px;color:var(--text-secondary);line-height:1.6;margin:10px 0}.b-help code,.b-builtin code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}

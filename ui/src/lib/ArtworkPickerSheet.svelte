@@ -503,13 +503,6 @@
   .art-search input {
     flex: 1;
     min-width: 0;
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--bg-input);
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    padding: 8px 12px;
   }
   .sr {
     position: absolute;

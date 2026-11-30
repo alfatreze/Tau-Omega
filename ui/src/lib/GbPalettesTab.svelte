@@ -368,7 +368,7 @@
   .pal-sel-btns{display:flex;gap:8px}
   .pal-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .pal-search{flex:1;min-width:200px}
-  .pal-search input,.pal-select select{width:100%;box-sizing:border-box;font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:8px 12px}
+  .pal-search input,.pal-select select{width:100%}
   .pal-families{display:flex;flex-wrap:wrap;gap:6px}
   .fam-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px;border-radius:999px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text-secondary)}
   .fam-chip:hover{border-color:var(--border-strong);color:var(--text)}

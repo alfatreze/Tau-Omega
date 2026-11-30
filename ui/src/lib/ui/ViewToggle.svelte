@@ -36,12 +36,12 @@
   .vt {
     display: inline-flex;
     align-items: center;
-    height: 32px;
+    height: var(--ctrl-h-sm);
     padding: 2px;
     gap: 2px;
     background: var(--bg-input);
     border: 1px solid var(--border-strong);
-    border-radius: 8px;
+    border-radius: var(--ctrl-radius);
     flex: none;
     box-sizing: border-box;
   }
@@ -49,8 +49,8 @@
   button.vt-btn {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 26px;
+    width: calc(var(--ctrl-h-sm) - 4px);
+    height: calc(var(--ctrl-h-sm) - 6px);
     padding: 0;
     border: 0;
     border-radius: 6px;

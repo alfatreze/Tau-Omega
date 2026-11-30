@@ -53,6 +53,6 @@
   .pp-list{border:1px solid var(--border);border-radius:10px;max-height:40vh;overflow:auto}
   .pp-row{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--bg-hover);cursor:pointer}.pp-row:last-child{border:0}
   .pp-row span{display:flex;flex-direction:column;gap:1px}.pp-row small{color:var(--text-muted);font-size:12px}
-  .pp-name{display:grid;gap:5px;font-size:12.5px;color:var(--text-secondary);margin:12px 0 4px}.pp-name input{font:inherit;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:9px 11px}
+  .pp-name{display:grid;gap:5px;font-size:12.5px;color:var(--text-secondary);margin:12px 0 4px}
   .pp-bad{color:var(--danger-text);font-size:12.5px;margin:6px 0}.pp-note{font-size:12px;color:var(--text-muted);margin:8px 0}
 </style>

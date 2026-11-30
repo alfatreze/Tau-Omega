@@ -5,7 +5,7 @@
   import { open as pick } from '@tauri-apps/plugin-dialog';
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
-  import { Badge, Button, Icon, OverflowMenu, ViewToggle } from '@ui';
+  import { Badge, Button, Icon, Input, OverflowMenu, Select, ViewToggle } from '@ui';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import UserDirTransferSheet from './UserDirTransferSheet.svelte';
   import VirtualList from './VirtualList.svelte';
@@ -320,28 +320,28 @@
         <div class="cf-tools">
           <label>
             <span class="sr">Search {f.folder.label}</span>
-            <input type="search" placeholder="Search these files" bind:value={query[zid]} />
+            <Input type="search" placeholder="Search these files" bind:value={query[zid]} />
           </label>
           {#if genres.length}
             <label>
               <span class="sr">Filter by category</span>
-              <select aria-label="Filter by category" bind:value={catFilter[zid]}>
+              <Select ariaLabel="Filter by category" bind:value={catFilter[zid]}>
                 <option value="">All categories</option>
                 {#each genres as g (g.name)}
                   <option value={g.name}>
                     {g.name === '__other__' ? 'Other' : g.name} ({g.count})
                   </option>
                 {/each}
-              </select>
+              </Select>
             </label>
           {/if}
           <label>
             <span class="sr">Sort</span>
-            <select bind:value={sortBy[zid]}>
+            <Select bind:value={sortBy[zid]}>
               <option value="name">Name</option>
               <option value="size">Largest</option>
               <option value="date">Newest</option>
-            </select>
+            </Select>
           </label>
           <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
         </div>
@@ -603,7 +603,7 @@
   .cf-folder.hot{outline:2px dashed var(--accent);outline-offset:8px;border-radius:12px}
   .cf-folder header{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}.cf-folder h3{margin:0 0 2px;font-size:15px}
   .cf-path{margin:0;font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}.cf-actions{display:flex;align-items:center;gap:8px;flex:none}
-  .cf-tools{display:flex;gap:8px;margin:10px 0 14px;align-items:center;flex-wrap:wrap}.cf-tools input,.cf-tools select{height:32px;box-sizing:border-box;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:0 10px}.cf-tools label:first-child{flex:1;min-width:160px}.cf-tools input{width:100%}
+  .cf-tools{display:flex;gap:8px;margin:10px 0 14px;align-items:center;flex-wrap:wrap}.cf-tools label:first-child{flex:1;min-width:160px}
   .cf-selbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:9px;background:var(--bg-app);border:1px solid var(--border);font-size:12.5px;color:var(--text)}
   .cf-sel-btns{display:flex;gap:6px;align-items:center}
   .cf-list{display:flex;flex-direction:column;border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;background:var(--bg-card)}

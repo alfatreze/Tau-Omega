@@ -581,13 +581,7 @@
   .pb-search-bar input {
     flex: 1;
     min-width: 240px;
-    font: inherit;
-    font-size: 13.5px;
-    color: var(--text);
-    background: var(--bg-sidebar);
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    padding: 8px 13px;
+    background-color: var(--bg-sidebar);
   }
   .pb-scope {
     display: inline-flex;

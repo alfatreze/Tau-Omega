@@ -121,7 +121,7 @@
   .sk-wave{display:block;width:100%;height:110px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;touch-action:none}
   .sk-bar{fill:var(--accent)}.sk-cut{fill:color-mix(in srgb,var(--danger-text) 28%,transparent)}.sk-handle{fill:var(--warn-text);cursor:ew-resize}
   .sk-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}.sk-fields label{display:grid;gap:4px;font-size:12.5px;color:var(--text-secondary)}
-  .sk-fields input{font:inherit;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px}
+  .sk-fields input{min-width:0}
   .sk-check{display:block;font-size:12.5px;margin:8px 0}.sk-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
   .sk-note{font-size:12.5px;color:var(--text-muted);line-height:1.55;margin:6px 0}.sk-note.bad{color:var(--danger-text)}.sk-note.ok{color:var(--accent-soft-text)}.sk-note.you{color:var(--warn-text)}
   @media (max-width:760px){.sk-body{grid-template-columns:1fr}}

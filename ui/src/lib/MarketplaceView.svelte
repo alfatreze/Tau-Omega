@@ -6,7 +6,7 @@
   import CoreInstall from './CoreInstall.svelte';
   import Lightbox from './Lightbox.svelte';
   import MultiInstall from './MultiInstall.svelte';
-  import { Badge, Button, EmptyState, Icon, Tabs } from '@ui';
+  import { Badge, Button, EmptyState, Icon, Input, Select, Tabs } from '@ui';
   import { modal } from './a11y';
   import { errorMessage } from './backend';
   import { platformFallbackArt } from './platformArt';
@@ -251,13 +251,13 @@
 
   <div class="mk-filters" role="search" aria-label="Filter cores">
     <label class="mk-search"><span class="sr">Search cores</span>
-      <input bind:this={searchEl} type="search" placeholder="Search by name, author or system   ( / )" bind:value={filters.query} />
+      <Input bind:el={searchEl} type="search" placeholder="Search by name, author or system   ( / )" bind:value={filters.query} />
     </label>
     <label><span class="sr">Sort</span>
-      <select bind:value={filters.sort}><option value="newest">Newest release</option><option value="name">Name</option></select>
+      <Select bind:value={filters.sort}><option value="newest">Newest release</option><option value="name">Name</option></Select>
     </label>
     {#if sources.length > 1}<label class="mk-default"><span class="sr">Marketplace to check for updates</span><span aria-hidden="true">Updates from</span>
-      <select value={defaultSource} on:change={(e) => setDefaultSource(e.currentTarget.value)} title="The marketplace used when a core is listed by several. A newer version in another one is still offered.">{#each sources as src}<option value={src}>{sourceLabel(src)}</option>{/each}</select></label>{/if}
+      <Select value={defaultSource} on:change={(e) => setDefaultSource(e.currentTarget.value)} title="The marketplace used when a core is listed by several. A newer version in another one is still offered.">{#each sources as src}<option value={src}>{sourceLabel(src)}</option>{/each}</Select></label>{/if}
     <button class="chip toggle" aria-pressed={filters.installedOnly} disabled={!card} title={card ? '' : 'Open a card to filter by what it has'} on:click={() => (filters.installedOnly = !filters.installedOnly)}>On this card</button>
   </div>
   {#if sources.length > 1}
@@ -421,9 +421,9 @@
       {:else}
         {#if opts.length}
           <div class="mk-opts">
-            <label>Channel<select value={optChannel} on:change={(e) => pickChannel(e.currentTarget.value)}>{#each channels as c}<option value={c}>{c}</option>{/each}</select></label>
-            {#if builds.length > 1}<label>Build<select value={optDiag ? 'diag' : 'std'} on:change={(e) => { optDiag = e.currentTarget.value === 'diag'; optVersion = ''; }}><option value="std">Standard</option><option value="diag">Diagnostics</option></select></label>{/if}
-            {#if option && option.history.length}<label>Version<select bind:value={optVersion}>{#each option.history as h, i}<option value={i === 0 ? '' : h.version}>{h.version} · {h.release_date}{i === 0 ? ' (newest)' : ''}</option>{/each}</select></label>{/if}
+            <label>Channel<Select fullWidth value={optChannel} on:change={(e) => pickChannel(e.currentTarget.value)}>{#each channels as c}<option value={c}>{c}</option>{/each}</Select></label>
+            {#if builds.length > 1}<label>Build<Select fullWidth value={optDiag ? 'diag' : 'std'} on:change={(e) => { optDiag = e.currentTarget.value === 'diag'; optVersion = ''; }}><option value="std">Standard</option><option value="diag">Diagnostics</option></Select></label>{/if}
+            {#if option && option.history.length}<label>Version<Select fullWidth bind:value={optVersion}>{#each option.history as h, i}<option value={i === 0 ? '' : h.version}>{h.version} · {h.release_date}{i === 0 ? ' (newest)' : ''}</option>{/each}</Select></label>{/if}
           </div>
         {/if}
         {#if installNote}<p class="mk-small">{installNote}</p>{/if}
@@ -522,15 +522,15 @@
   .mk-skel{pointer-events:none}
   @keyframes sk-sweep{to{transform:translateX(100%)}}
   @media (prefers-reduced-motion:reduce){.sk::after{animation:none;display:none}}
-  .mk-opts{display:grid;gap:10px;margin:6px 0 12px}.mk-opts label{display:grid;gap:4px;font-size:12px;color:var(--text-muted)}.mk-opts select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px}
-  .mk-default{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted)}.mk-default select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px}
+  .mk-opts{display:grid;gap:10px;margin:6px 0 12px}.mk-opts label{display:grid;gap:4px;font-size:12px;color:var(--text-muted)}
+  .mk-default{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted)}
   .mk-listed{display:flex;flex-wrap:wrap;gap:6px}
   .mk-pick{font-size:12px;color:var(--text-secondary);display:inline-flex;gap:5px;align-items:center;margin-right:auto}
   .mk-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:0;z-index:5;background:var(--info-bg);border:1px solid var(--border-strong);border-radius:10px;padding:8px 14px;margin:0 0 10px;font-size:13px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .mk-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 8px}
-  .mk-filters input,.mk-filters select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px}
-  .mk-search{flex:1 1 280px}.mk-search input{width:100%}
+  .mk-search{flex:1 1 280px}
+  .mk-filters .chip.toggle{height:var(--ctrl-h-sm);padding:0 12px;display:inline-flex;align-items:center}
   .chip.toggle{cursor:pointer;border:1px solid transparent;padding:8px 12px;font-size:12px}
   .chip.toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--accent-soft-text);background:var(--info-bg)}
   .chip.toggle:disabled{opacity:.45;cursor:not-allowed}

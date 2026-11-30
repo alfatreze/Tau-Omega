@@ -12,8 +12,10 @@ import {
   Button,
   EmptyState,
   Icon,
+  Input,
   Modal,
   OverflowMenu,
+  Select,
   Tabs,
   ToggleSwitch,
   ViewToggle,
@@ -30,6 +32,8 @@ import {
 | `Tabs` | WAI-ARIA tablist with keyboard navigation, optional counters/badges/dots | `items` (`id`, `label`, `count?`, `badge?`, `dot?`, `disabled?`, `title?`, `testId?`), `value`, `ariaLabel`, `idPrefix`, `variant` (`underline` \| `pill`), `className`, `on:change` |
 | `EmptyState` | Standardized empty/unconfigured/clean state panel (emits `.empty`) | `icon`, `title`, `description`, `compact`, `dashed`, `className`, slots: `media`, default, `actions` |
 | `Icon` | Renders registered SVGs from `ICONS` via `ui/src/lib/icons/phosphor.ts` | `name` (`IconName \| string`), `size` (default `18`), `label`, `className` |
+| `Input` | Standardized single-line `text` / `search` / `url` / `number` input | `value`, `type`, `size` (`xs` \| `sm` \| `md`), `placeholder`, `disabled`, `id`, `name`, `ariaLabel`, `title`, `className`, `bind:el`, `{...$$restProps}` |
+| `Select` | Standardized dropdown (`appearance: none` + Phosphor caret) aligned to `--ctrl-h-*` | `value`, `size` (`xs` \| `sm` \| `md`), `disabled`, `id`, `name`, `ariaLabel`, `title`, `fullWidth`, `className`, `bind:el`, `{...$$restProps}` |
 | `ViewToggle` | Canonical icon-only List / Grid view mode switcher | `value` (`'list' \| 'grid'`), `ariaLabel`, `on:change` |
 | `OverflowMenu` | Three-dot (`dots-three`) popover menu for secondary/advanced options | `items` (`OverflowMenuItem[]`), `label`, `on:select` |
 | `ToggleSwitch` | Accessible switch control (`role="switch"`) | `checked`, `disabled`, `label`, `ariaLabel`, `on:change` |
@@ -47,7 +51,9 @@ To add a new icon:
 
 ## Design Tokens
 
-Use CSS custom properties defined in `ui/styles.css` (`--bg-app`, `--bg-surface`, `--bg-card`, `--bg-subtle`, `--bg-input`, `--bg-hover`, `--bg-backdrop`, `--text`, `--text-secondary`, `--text-muted`, `--border`, `--border-strong`, `--border-subtle`, `--accent`, `--accent-solid`, `--accent-on-solid`, `--accent-soft-bg`, `--warn-bg`, `--warn-text`, `--danger-bg`, `--danger-text`, `--shadow`) — never hardcode theme hex colors in feature styles.
+Use CSS custom properties defined in `ui/src/styles.css`:
+- **Palette tokens:** `--bg-app`, `--bg-surface`, `--bg-card`, `--bg-subtle`, `--bg-input`, `--bg-hover`, `--bg-backdrop`, `--text`, `--text-secondary`, `--text-muted`, `--border`, `--border-strong`, `--border-subtle`, `--accent`, `--accent-solid`, `--accent-on-solid`, `--accent-soft-bg`, `--warn-bg`, `--warn-text`, `--danger-bg`, `--danger-text`, `--shadow` — never hardcode theme hex colors in feature styles.
+- **Control sizing scale:** `--ctrl-h-xs` (`28px`), `--ctrl-h-sm` (`32px`, standard toolbars & forms), `--ctrl-h-md` (`36px`), `--ctrl-radius` (`8px`), and `--ctrl-font-xs/sm/md`. Shared across `@ui` `Button`, `Input`, `Select`, `ViewToggle`, and baseline `<input>` / `<select>` rules so sibling controls align horizontally.
 
 ## Verification
 

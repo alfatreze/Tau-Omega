@@ -25,7 +25,7 @@
   import CoreUpdates from './CoreUpdates.svelte';
   import { onFileDrop } from './dropTarget';
   import { openManualAdd } from './manualAddStore';
-  import { Badge, Button, EmptyState, Icon, Modal, Tabs } from '@ui';
+  import { Badge, Button, EmptyState, Icon, Input, Modal, Select, Tabs } from '@ui';
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
@@ -715,21 +715,21 @@
     <header><div><p class="eyebrow">YOUR CARD</p><h1 id="cores-title">Cores</h1><p class="lede">Every core on this card, grouped like the openFPGA Library: category, manufacturer, platform. Pick a platform to see its cores, or a core to see its files, saves, screenshots and settings.</p></div></header>
     <div class="ov-bar">
       <label class="ov-search"><span class="sr">Search cores, platforms and manufacturers</span>
-        <input type="search" placeholder="Search cores, platforms, manufacturers" bind:value={query} /></label>
+        <Input type="search" placeholder="Search cores, platforms, manufacturers" bind:value={query} /></label>
       <label class="ov-select"><span class="sr">Status</span>
-        <select aria-label="Status" bind:value={statusFilter} on:change={() => coresTab.set('browse')}>
+        <Select ariaLabel="Status" bind:value={statusFilter} on:change={() => coresTab.set('browse')}>
           <option value="all">All statuses</option>
           <option value="enabled">Enabled only</option>
           <option value="disabled">{totalDisabled ? `Disabled only (${totalDisabled})` : 'Disabled only'}</option>
           <option value="needs">{totalNeeds ? `Needs files (${totalNeeds})` : 'Needs files'}</option>
-        </select>
+        </Select>
       </label>
       {#if availableMakers.length > 1}
         <label class="ov-select"><span class="sr">Manufacturer</span>
-          <select aria-label="Manufacturer" bind:value={makerFilter} on:change={() => coresTab.set('browse')}>
+          <Select ariaLabel="Manufacturer" bind:value={makerFilter} on:change={() => coresTab.set('browse')}>
             <option value="">All manufacturers</option>
             {#each availableMakers as mk}<option value={mk}>{mk}</option>{/each}
-          </select>
+          </Select>
         </label>
       {/if}
       <Button variant="secondary" size="sm" on:click={() => openManualAdd()}>Add a core…</Button>
@@ -984,8 +984,8 @@
   .pv-list li.pv-disabled{background:color-mix(in srgb,var(--warn-bg) 40%,transparent);box-shadow:inset 3px 0 0 var(--warn-border)}
   .pv-list li.pv-disabled .core-icon{opacity:.55;filter:grayscale(.6)}
   .pv-list li.pv-disabled .pv-main strong{color:var(--text-secondary)}
-  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-search{display:block;flex:1 1 260px;min-width:0}.ov-search input{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:10px 14px}
-  .ov-select{display:block;flex:0 1 auto;max-width:100%}.ov-select select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:10px;padding:10px 12px;max-width:100%}
+  .ov-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}.ov-search{display:block;flex:1 1 260px;min-width:0}
+  .ov-select{display:block;flex:0 1 auto;max-width:100%}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .ov-tags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .chip.toggle{cursor:pointer;border:1px solid transparent;padding:7px 12px;font-size:12px}

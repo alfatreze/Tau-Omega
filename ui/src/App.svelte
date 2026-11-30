@@ -552,5 +552,5 @@
   :global(:root), :global(body) { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; }
   :global(.move-review-card) > p { color: var(--text-secondary); margin: 0; }
   :global(.move-review-card) label { color: var(--text); font-size: 13px; line-height: 1.5; }
-  :global(.move-review-card) input[type='text'] { width: 100%; color: var(--text); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 13px; }
+  :global(.move-review-card) input[type='text'] { width: 100%; }
 </style>

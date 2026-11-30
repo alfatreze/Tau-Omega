@@ -231,7 +231,7 @@
   .ls-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;border-top:1px solid var(--border)}
   .ls-row.ls-first{border-top:0;padding-top:4px}
   .ls-row > div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.ls-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ls-row select{background:var(--bg-input);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font-size:13px}
+  .ls-row select{max-width:100%}
   .ls-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
   .ls-confirm{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger-text)}
 </style>

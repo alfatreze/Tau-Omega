@@ -104,7 +104,7 @@
   .te{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;margin:12px 0;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-surface)}
   .te h3{margin:14px 0 8px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.te h3:first-child{margin-top:0}
   .te label{display:grid;gap:5px;font-size:12px;color:var(--text-secondary);margin:0 0 10px}.te label small{color:var(--text-muted)}
-  .te input,.te select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:8px 11px;width:100%;box-sizing:border-box}
+  .te input,.te select{width:100%}
   .te-tri,.te-two{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.te-pic{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;gap:8px;align-items:end;margin:0 0 10px}.te-pic label{margin:0}
   .te-hint{font-size:12px;color:var(--text-muted);line-height:1.55}.te-err{color:var(--danger-text);font-size:12.5px}
   .pk-list{display:flex;align-items:center;gap:14px;padding:12px 16px;background:#000;border:1px solid #333;border-radius:10px}.pk-icon{flex:none;width:54px;height:54px;display:grid;place-items:center;background:#111;border-radius:6px}.pk-icon img{width:54px;height:54px;image-rendering:pixelated}

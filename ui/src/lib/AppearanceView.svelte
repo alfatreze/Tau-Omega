@@ -216,7 +216,7 @@
   .ap-rev-dl{margin:0;display:grid;gap:8px}.ap-rev-dl div{display:grid;grid-template-columns:90px 1fr;gap:10px}
   .ap-rev-dl dt{color:var(--text-secondary);font-size:12px}.ap-rev-dl dd{margin:0;font-size:13px;overflow-wrap:anywhere}
   .ap-warn{margin:0;color:var(--warn-text);font-size:13px}.ap-bad{margin:0;color:var(--danger-text);font-size:13px}
-  .ap input[type=text]{width:100%;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font:inherit;font-size:13px;box-sizing:border-box}
+  .ap input[type=text]{width:100%}
   .ap input[type=range]{width:100%;accent-color:var(--accent)}
   .ap-field{font-size:12px;font-weight:650;color:var(--text-secondary)}
   .ap{display:grid;gap:14px;align-content:start}

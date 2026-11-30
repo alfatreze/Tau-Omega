@@ -47,10 +47,11 @@
     justify-content: center;
     gap: 6px;
     margin: 0;
+    box-sizing: border-box;
     font: inherit;
     line-height: 1;
     white-space: nowrap;
-    border-radius: 8px;
+    border-radius: var(--ctrl-radius);
     border: 1px solid transparent;
     cursor: pointer;
     flex: none;
@@ -58,35 +59,35 @@
   }
 
   button.ui-btn.s-xs {
-    height: 28px;
+    height: var(--ctrl-h-xs);
     padding: 0 9px;
-    font-size: 12px;
+    font-size: var(--ctrl-font-xs);
   }
 
   button.ui-btn.s-sm {
-    height: 32px;
+    height: var(--ctrl-h-sm);
     padding: 0 12px;
-    font-size: 12.5px;
+    font-size: var(--ctrl-font-sm);
   }
 
   button.ui-btn.s-md {
-    height: 36px;
+    height: var(--ctrl-h-md);
     padding: 0 14px;
-    font-size: 13px;
+    font-size: var(--ctrl-font-md);
   }
 
   button.ui-btn.s-xs.is-icon {
-    width: 28px;
+    width: var(--ctrl-h-xs);
     padding: 0;
   }
 
   button.ui-btn.s-sm.is-icon {
-    width: 32px;
+    width: var(--ctrl-h-sm);
     padding: 0;
   }
 
   button.ui-btn.s-md.is-icon {
-    width: 36px;
+    width: var(--ctrl-h-md);
     padding: 0;
   }
 

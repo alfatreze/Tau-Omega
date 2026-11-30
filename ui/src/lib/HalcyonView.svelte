@@ -210,7 +210,7 @@
   .hx-notice{margin:0;padding:8px 12px;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px}
   .hx-bad{margin:0;color:var(--danger-text);font-size:13px}
   .hx-field{display:grid;gap:4px;font-size:12px;font-weight:650;color:var(--text-secondary)}
-  .hx input[type=text]{width:100%;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font:inherit;font-size:13px;box-sizing:border-box}
+  .hx input[type=text]{width:100%}
   fieldset{border:1px solid var(--border);border-radius:10px;padding:8px 12px;display:grid;gap:10px;background:var(--bg-surface)}
   legend{padding:0 6px;color:var(--accent)}
   .hx-ctl{display:grid;grid-template-columns:minmax(160px,1fr) minmax(140px,2fr) 36px;gap:12px;align-items:center;font-size:13px}

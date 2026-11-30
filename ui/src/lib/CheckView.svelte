@@ -73,7 +73,7 @@
 </section>
 <style>
   .ck-src{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px}.ck-in{display:grid;gap:5px;flex:1;min-width:260px;font-size:12px;color:var(--text-secondary)}
-  .ck-in input,.ck-in select{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:9px 12px;width:100%;box-sizing:border-box}
+  .ck-in input,.ck-in select{width:100%}
   .ck-err{color:var(--danger-text);font-size:12.5px}.ck-note{font-size:12.5px;color:var(--text-muted)}.ck-ok{font-size:13px;color:var(--accent-soft-text);margin:8px 0}.ck-h{font-size:15px;margin:18px 0 8px}
   .ck-rows{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:12px;background:var(--bg-surface)}.ck-rows li{border-bottom:1px solid var(--border)}.ck-rows li:last-child{border:0}
   .ck-row{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:12px;align-items:center;padding:11px 16px;background:transparent;color:inherit;text-align:left}.ck-row:hover{background:var(--bg-card)}.ck-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}

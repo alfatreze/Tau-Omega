@@ -175,7 +175,7 @@
   .ir-sub{font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin:4px 0}.ir-sum{font-size:13px;color:var(--text);margin:10px 0}
   .ir-warn{font-size:12.5px;color:var(--warn-text);margin:6px 0}.ir-bad{font-size:12.5px;color:var(--danger-text);margin:6px 0}.ir-ok{font-size:13px;color:var(--accent-soft-text);margin:8px 0}.ir-note{font-size:12px;color:var(--text-muted)}
   .ir-tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text);margin:6px 0}.ir-tick small{color:var(--text-muted)}.ir-override{border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:9px;padding:8px 11px}
-  .ir-go{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}.ir-name{display:grid;gap:5px;font-size:12px;color:var(--text-secondary)}.ir-name input{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;width:180px}
+  .ir-go{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}.ir-name{display:grid;gap:5px;font-size:12px;color:var(--text-secondary)}.ir-name input{width:180px}
   .ir-details{margin-top:12px}.ir-details summary,.ir-lint summary{cursor:pointer;font-size:12.5px;color:var(--text-secondary)}
   .ir-files{list-style:none;margin:6px 0;padding:0;border:1px solid var(--border);border-radius:9px;max-height:260px;overflow:auto}
   .ir-files li{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:10px;padding:7px 11px;border-bottom:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary)}.ir-files li:last-child{border:0}.ir-files li>span:last-child{color:var(--text-muted);text-align:right}

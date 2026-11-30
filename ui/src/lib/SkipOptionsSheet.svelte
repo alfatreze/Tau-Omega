@@ -54,6 +54,6 @@
 <style>
   .ss-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--border)}
   .ss-row > div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}.ss-row small{color:var(--text-muted);font-size:12px}
-  .ss-row select{background:var(--bg-app);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px}
+  .ss-row select{background-color:var(--bg-app);border-color:var(--border)}
   .ss-notice{min-height:1.2em;font-size:12px;color:var(--text-muted);margin:8px 0 0}
 </style>

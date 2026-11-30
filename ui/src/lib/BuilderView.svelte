@@ -120,7 +120,7 @@
 <style>
   .bd-h{font-size:14px;margin:22px 0 8px}.bd-help{font-size:12.5px;color:var(--text-muted);margin:0 0 8px}.bd-note,.bd-info{font-size:12.5px;color:var(--text-secondary);margin:8px 0}.bd-ok{color:var(--accent-soft-text);font-size:13px}.bd-err{color:var(--danger-text);font-size:12.5px}
   .bd-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px}.bd-in{display:grid;gap:5px;flex:1;min-width:240px;font-size:12px;color:var(--text-secondary)}.bd-in small{color:var(--text-muted)}.bd-in small.over{color:var(--danger-text)}
-  .bd-in input,.bd-in select,.bd-erow input{font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:9px 12px;width:100%;box-sizing:border-box}
+  .bd-in input,.bd-in select,.bd-erow input{width:100%}
   .bd-kinds{display:flex;gap:18px;margin:0 0 10px;font-size:13px;color:var(--text)}.bd-kinds label{display:inline-flex;gap:6px;align-items:center}
   .bd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.bd-with{display:flex;gap:8px}.bd-with input{flex:1}
   .bd-extra{display:grid;gap:8px;margin:10px 0}.bd-sub{font-size:12px;color:var(--text-secondary)}.bd-sub small{color:var(--text-muted)}.bd-erow{display:grid;grid-template-columns:1.2fr auto 1.4fr auto;gap:8px;align-items:center}
