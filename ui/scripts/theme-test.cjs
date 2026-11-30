@@ -36,7 +36,7 @@ function contrastRatio(rgb1, rgb2) {
 }
 
 (async () => {
-  const url = process.env.URL || 'http://localhost:5173';
+  const url = process.env.UI || process.env.URL || 'http://localhost:5173';
   const executablePath = process.env.CHROMIUM_PATH || findBrowser();
   const b = await chromium.launch({ executablePath });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });

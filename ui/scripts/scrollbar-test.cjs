@@ -3,7 +3,7 @@
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/scrollbar-test.cjs
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const url = process.env.URL || 'http://localhost:5173';
+const url = process.env.UI || process.env.URL || 'http://localhost:5173';
 let passed = 0;
 const ok = (n) => { passed++; console.log(`ok - ${n}`); };
 (async () => {

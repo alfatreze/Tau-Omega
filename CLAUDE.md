@@ -25,7 +25,7 @@ Read `ROADMAP.md` (the one ordered list), then the top "LATEST" block of `docs/S
 - Product text (UI, release notes, README) is plain, short, non-technical language for the user; technical notes stay short and separate.
 
 ## Channels and builds (same three as Tau Alpha)
-Stable = published release `vX.Y.Z`; Preview = published pre-release `vX.Y.Z-preview.N` (tag, CI draft, `tools/publish_preview.sh`); Dev = local `X.Y.Z-dev.N` from `tools/dev-build.sh` (never published). `releases/dev-builds/TARGET` is the version dev builds lead to (0.6.2). Details: `docs/RELEASING.md`. All browser suites: `cd ui && bash scripts/run-all.sh` (needs `npm run dev`).
+Stable = published release `vX.Y.Z`; Preview = published pre-release `vX.Y.Z-preview.N` (tag, CI draft, `tools/publish_preview.sh`); Dev = local `X.Y.Z-dev.N` from `tools/dev-build.sh` (never published). `releases/dev-builds/TARGET` is the version dev builds lead to (0.6.4). Details: `docs/RELEASING.md`. All browser suites: `cd ui && bash scripts/run-all.sh` (needs `npm run dev`).
 
 ## Checks before a commit
 `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --features tau-core/serde`, `cd ui && npm run check`. Test build: `tools/dev-build.sh`.

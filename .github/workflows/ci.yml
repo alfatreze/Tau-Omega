@@ -80,3 +80,6 @@ jobs:
           NODE_PATH=$(npm root -g) node scripts/builder-test.cjs
           NODE_PATH=$(npm root -g) node scripts/install-review-test.cjs
           NODE_PATH=$(npm root -g) node scripts/game-art-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/theme-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/scrollbar-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/music-flags-test.cjs

@@ -1,12 +1,12 @@
 # Tau Omega roadmap: the one ordered list of what is next
 
-**State 2026-11-26: v0.6.1 published** (Omega installs Tau v0.7.5; Marketplace core page with About/Details and gallery; Meter Lab with a read-only "Meters on the Pocket" page; wrong-size settings-file warning; update notices only for installed streams). v0.6.0 added the Meter Lab and card names. Details: `docs/STATUS_HANDOFF.md` (top block), `docs/RELEASING.md` (history).
+**State 2026-11-30: v0.6.3 published** (v0.6.2 added Game Bub support, platform artwork packs & picker, and live Feedback service; v0.6.3 added per-game Libretro artwork/Grid/Game Details, Light/Dark/System themes + custom accent colors, tabbed Settings, and Cores overview filters/banners/disabled states). Ahead on `main` for **0.6.4**: auto-detected Tau Alpha & HarpMudd Music Core feature flags with Settings overrides, Light-mode Pocket art inversion, and CI theme/scrollbar/flags checks. Details: `docs/STATUS_HANDOFF.md` (top block), `docs/RELEASING.md` (history).
 
-**Order of work from 2026-11-26 (the owner sets it; the rows below this block are older and mostly done):**
-1. **The composer** for the user meter bin (`tau-meters.bin`) and package install: Tau Alpha messages 018 to 035 are the contract; the read side, the vectors and the test meter already agree. Needs a shown plan and a yes before any card write.
-2. **Feedback to GitHub issues:** deploy the Worker (owner), then `feedback_send` / `feedback_open_issue` in Rust (`docs/FEEDBACK_SERVICE.md`, D-025). Row 1j below.
-3. **Verify what was never run for real:** the in-app update 0.6.0 -> 0.6.1 and the new screens on a Pocket (a dev build first).
-4. **Later:** signed meter catalogue with `ring` (D-024), install from a URL the user gives, `docs/FIRMWARE_SYNC.md` refresh.
+**Order of work from 2026-11-30 (the owner sets it; the rows below this block are older and mostly done):**
+1. **Visual & hardware pass (`Pock` / `CARDWRITE`, Game Bub, Feedback):** verify post-0.6.3 UI in `cargo tauri dev`, real-card Meter Composer / `.tmeter` installs, `docs/GAMEBUB_TEST_CHECKLIST.md`, in-app self-update, and live `Send feedback` issue creation, then cut **`v0.6.4`**.
+2. **Cores Saves & Screenshots actions:** delete / rename / export support for core Saves and Screenshots tabs, plus Game Bub G4 helpers after hardware feedback.
+3. **Cross-platform pass:** exercise card write lock, safe eject, cache-bypass readback, and Windows LAME download on real Windows and Linux machines.
+4. **Later / gated:** signed meter catalogue with `ring` (D-024, waits on Tau Alpha's catalogue format in `docs/interop/OPEN.md`), install-from-URL for meters, `docs/FIRMWARE_SYNC.md` refresh, installer signing/notarization (parked).
 
 **Older state, 2026-10-16:** v0.5.0 published (Marketplace, Cores, manual add, disable cores, developer tools, playlist-only cores, Skip silence, faster library); `cores-section` carries 0.5.1 work (named playlists, update channels Stable/Preview/Dev, Library footer and dragging), unpushed. Next: push and get CI green, merge, real-card pass, the owner's UX/UI stage. See `docs/STATUS_HANDOFF.md` LATEST.** **State 2026-10-14: v0.4.2 published, in-app updater proven on macOS; signing parked; next a real conversion test on a Pocket. (Older state follows.) State 2026-10-10 (end of session): items 1-4 done and item 5's CLI parity, installers and updater built; v0.4.1 is PUBLISHED on GitHub (v0.4.0 was never public). Next: a real in-app update (0.4.2), installer signing (owner credentials). Start with `docs/STATUS_HANDOFF.md` (START HERE).**
 
