@@ -20,6 +20,9 @@
     requestGameGenres,
   } from './gameArtStore';
   import Icon from './Icon.svelte';
+  import OverflowMenu from './OverflowMenu.svelte';
+  import UiButton from './UiButton.svelte';
+  import ViewToggle from './ViewToggle.svelte';
   import { platformFallbackArt } from './platformArt';
   import { showToast } from './toastStore';
   import {
@@ -511,21 +514,22 @@
         </div>
       </div>
 
-      <button type="button" class="gb-head-art-edit" on:click={() => (showArtPicker = true)}>
-        Change image
-      </button>
+      <span class="gb-head-art-edit">
+        <UiButton variant="secondary" size="sm" on:click={() => (showArtPicker = true)}>
+          Change image
+        </UiButton>
+      </span>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Core sections">
       <button id="gb-tab-files" role="tab" class:current={tab === 'files'} aria-selected={tab === 'files'} on:click={() => (tab = 'files')}>
-        Files{#if filesView?.roms.length}<span class="gb-tab-n">{filesView.roms.length}</span>{/if}
-        {#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
+        Files{#if missingCount}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
       </button>
       <button id="gb-tab-saves" role="tab" class:current={tab === 'saves'} aria-selected={tab === 'saves'} on:click={() => (tab = 'saves')}>
-        Saves{#if filesView?.saves.length}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
+        Saves{#if filesView?.saves.length}{' '}<span class="gb-tab-n">{filesView.saves.length}</span>{/if}
       </button>
       <button id="gb-tab-settings" role="tab" class:current={tab === 'settings'} aria-selected={tab === 'settings'} on:click={() => (tab = 'settings')}>
-        Settings{#if info.settings.length}<span class="gb-tab-n">{info.settings.length}</span>{/if}
+        Settings
       </button>
       <button id="gb-tab-core" role="tab" class:current={tab === 'core'} aria-selected={tab === 'core'} on:click={() => (tab = 'core')}>
         Core
@@ -534,16 +538,6 @@
 
     <div class="gb-scroll" role="tabpanel">
       {#if tab === 'files'}
-        {#if filesView}
-          <section class="gb-summary" aria-label="On this card">
-            <h3 class="gb-sum-title">On this card</h3>
-            <dl class="gb-sum-grid">
-              <div><dt>Games</dt><dd>{plural(filesView.roms.length, 'file')}</dd></div>
-              <div><dt>Saves</dt><dd>{plural(realSaves.length, 'save')} · {plural(saveStates.length, 'save state')}</dd></div>
-              <div><dt>Disk used</dt><dd>{size(filesView.total_rom_bytes + filesView.total_save_bytes)}</dd></div>
-            </dl>
-          </section>
-        {/if}
         {#if missingCount > 0}
             <section class="gb-card warn">
               <h3>Needs attention</h3>
@@ -556,22 +550,60 @@
             </section>
           {/if}
 
-          <div class="gb-pin-bar">
-            <div class="gb-pin-info">
-              <strong>
-                {filesView?.pinned_folder ? `Pinned to /${filesView.pinned_folder}` : 'Scanning entire card'}
-              </strong>
-              <small>
-                {filesView?.rom_extensions.length
-                  ? `Showing ${filesView.rom_extensions.map((e) => `.${e}`).join(' ')}`
-                  : 'Pin a folder to list files for this core'}
-              </small>
+          <div class="gb-scope-head">
+            <div>
+              <h3>{filesView?.pinned_folder ? `Pinned to /${filesView.pinned_folder}` : 'All folders'}</h3>
+              <p class="gb-scope-sub">
+                {#if filesView?.rom_extensions.length}
+                  {filesView.rom_extensions.map((e) => `.${e}`).join(' ')}
+                  {#if filesView} · {/if}
+                {/if}
+                {#if filesView}
+                  {plural(filesView.roms.length, 'file')}{filesView.total_rom_bytes ? ` · ${size(filesView.total_rom_bytes)}` : ''}
+                {:else}
+                  Pin a folder to list files for this core
+                {/if}
+              </p>
             </div>
-            <div class="gb-pin-btns">
-              <button class="quiet" type="button" disabled={fileBusy} on:click={pinFolder}>Pin folder…</button>
-              {#if filesView?.pinned_folder}
-                <button class="quiet" type="button" disabled={fileBusy} on:click={clearPin}>Clear pin</button>
+            <div class="gb-scope-actions">
+              {#if selectMode && filesView?.roms.length}
+                <UiButton variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
+                  Done
+                </UiButton>
               {/if}
+              <UiButton variant="secondary" size="sm" disabled={fileBusy} on:click={chooseAddRoms}>
+                Add ROMs…
+              </UiButton>
+              <OverflowMenu
+                label="More options"
+                disabled={fileBusy}
+                items={[
+                  ...(filesView?.roms.length
+                    ? [
+                        {
+                          id: 'select',
+                          label: selectMode ? 'Exit selection' : 'Select files',
+                          active: selectMode,
+                          onSelect: toggleSelectMode,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'pin',
+                    label: 'Pin folder…',
+                    onSelect: pinFolder,
+                  },
+                  ...(filesView?.pinned_folder
+                    ? [
+                        {
+                          id: 'clear-pin',
+                          label: 'Clear pinned folder',
+                          onSelect: clearPin,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </div>
           </div>
 
@@ -592,29 +624,12 @@
                 {/each}
               </select>
             {/if}
-            {#if filesView?.roms.length}
-              <button
-                type="button"
-                class="quiet"
-                class:active-btn={selectMode}
-                aria-pressed={selectMode}
-                on:click={toggleSelectMode}
-              >
-                {selectMode ? 'Done' : 'Select'}
-              </button>
-            {/if}
-            <div class="gb-view-toggle" role="group" aria-label="View mode">
-              <button type="button" class:active={$coreFilesViewMode === 'list'} aria-pressed={$coreFilesViewMode === 'list'} on:click={() => coreFilesViewMode.set('list')}>List</button>
-              <button type="button" class:active={$coreFilesViewMode === 'grid'} aria-pressed={$coreFilesViewMode === 'grid'} on:click={() => coreFilesViewMode.set('grid')}>Grid</button>
-            </div>
+            <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
             {#if selectMode && selectedRoms.length}
-              <button class="quiet danger" type="button" disabled={fileBusy} on:click={startDeleteRoms}>
+              <UiButton variant="danger" size="sm" disabled={fileBusy} on:click={startDeleteRoms}>
                 Remove ({selectedRoms.length})
-              </button>
+              </UiButton>
             {/if}
-            <button class="picker" type="button" disabled={fileBusy} on:click={chooseAddRoms}>
-              Add ROMs…
-            </button>
           </div>
 
           {#if fileError}<p class="gb-err" role="alert">{fileError}</p>{/if}
@@ -662,12 +677,12 @@
                 Frees {size(deletePlan.total_bytes)}. Each file is backed up outside the card and verified before removal.
               </p>
               <div class="gb-rm-btns">
-                <button class="primary danger" type="button" disabled={fileBusy} on:click={confirmDeleteRoms}>
+                <UiButton variant="danger" size="sm" disabled={fileBusy} on:click={confirmDeleteRoms}>
                   {fileBusy ? 'Removing…' : 'Remove files'}
-                </button>
-                <button class="quiet" type="button" disabled={fileBusy} on:click={() => (deletePlan = null)}>
+                </UiButton>
+                <UiButton variant="ghost" size="sm" disabled={fileBusy} on:click={() => (deletePlan = null)}>
                   Cancel
-                </button>
+                </UiButton>
               </div>
             </div>
           {/if}
@@ -683,7 +698,7 @@
                   ? `No files matching ${filesView.rom_extensions.map((e) => `.${e}`).join(', ')} were found${filesView?.pinned_folder ? ` under /${filesView.pinned_folder}` : ' anywhere on this card'}.`
                   : 'Pin a folder containing ROMs for this core, or add ROM files directly.'}
               </p>
-              <button class="primary" type="button" on:click={chooseAddRoms}>Add ROMs…</button>
+              <UiButton variant="primary" size="sm" on:click={chooseAddRoms}>Add ROMs…</UiButton>
             </div>
           {:else if !romFolders.length}
             <div class="gb-empty compact">
@@ -1044,20 +1059,13 @@
   .gb-head-card{position:relative;flex:none;display:flex;align-items:center;min-height:112px;padding:14px 0 18px}
   .gb-head-art{position:absolute;top:0;right:0;bottom:0;width:clamp(280px,54%,600px);pointer-events:none;display:flex;align-items:center;justify-content:flex-end}
   .gb-head-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:right center;opacity:.36;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
-  .gb-head-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
+  .gb-head-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;opacity:0;transition:opacity .15s ease}
   .gb-head-card:hover .gb-head-art-edit,.gb-head-card:focus-within .gb-head-art-edit{opacity:1}
-  .gb-head-art-edit:hover{border-color:var(--accent);color:var(--accent)}
   .gb-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:6px}
   .gb-hero-info h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
   .gb-creator{margin:1px 0 0;font-size:13.5px;font-weight:500;color:var(--text-secondary)}
   .gb-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
   .gb-tag{font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary)}
-  .gb-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
-  .gb-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
-  .gb-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
-  .gb-sum-grid>div{display:flex;align-items:baseline;gap:8px;font-size:13px}
-  .gb-sum-grid dt{color:var(--text-muted);font-size:12px}
-  .gb-sum-grid dd{margin:0;font-weight:600;color:var(--text-strong)}
   .gb-core-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;align-items:start}
   .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 8px -8px}.crumbs .quiet{padding:4px 8px;font-size:12px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
   .gb-game-scroll{flex:1;min-height:0;overflow:auto;padding-top:4px}
@@ -1079,15 +1087,13 @@
   .gb-tab-n{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--bg-card);color:var(--text-secondary)}
   .tab-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn-text)}
   .gb-scroll{display:grid;gap:14px;padding-bottom:28px}
-  .gb-pin-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:10px;background:var(--bg-card);border:1px solid var(--border-subtle)}
-  .gb-pin-info{display:grid;gap:2px}
-  .gb-pin-info strong{font-size:13px;color:var(--text)}
-  .gb-pin-info small{font-size:11.5px;color:var(--text-muted)}
-  .gb-pin-btns{display:flex;gap:6px}
+  .gb-scope-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .gb-scope-head h3{margin:0 0 2px;font-size:15px}
+  .gb-scope-sub{margin:0;font-size:12px;color:var(--text-muted)}
+  .gb-scope-actions{display:flex;align-items:center;gap:8px;flex:none}
   .gb-file-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .gb-file-bar input[type=search]{flex:1;min-width:160px;font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:8px 12px}
-  .gb-file-bar select{font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:9px;padding:7px 10px}
-  .quiet.active-btn{background:var(--accent-soft-bg);color:var(--accent);border-color:var(--accent-soft-border)}
+  .gb-file-bar input[type=search]{flex:1;min-width:160px;height:32px;box-sizing:border-box;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:0 10px}
+  .gb-file-bar select{height:32px;box-sizing:border-box;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:0 10px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .gb-card{background:transparent;border:0;border-radius:0;padding:0;display:grid;gap:10px}
   .gb-card + .gb-card{padding-top:18px;border-top:1px solid var(--border-subtle)}
@@ -1110,9 +1116,6 @@
   .gb-rom-main:hover .gb-rom-name{color:var(--accent)}
   .gb-rom-row input[type=checkbox]{flex:none;accent-color:var(--accent);width:15px;height:15px}
   .gb-save-list li{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:12.5px;cursor:default}
-  .gb-view-toggle{display:inline-flex;background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:2px;gap:2px;flex:none}
-  .gb-view-toggle button{background:transparent;color:var(--text-muted);border-radius:6px;padding:5px 10px;font-size:12px}
-  .gb-view-toggle button.active{background:var(--bg-hover);color:var(--accent)}
   .gb-fi{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--bg-card);color:var(--accent);overflow:hidden}
   .gb-thumb{width:100%;height:100%;object-fit:cover;display:block}
   .gb-genre{font-size:11px}

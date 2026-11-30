@@ -26,6 +26,7 @@
   import { onFileDrop } from './dropTarget';
   import { openManualAdd } from './manualAddStore';
   import Icon from './Icon.svelte';
+  import UiButton from './UiButton.svelte';
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
@@ -149,6 +150,11 @@
 
   $: newestCoreVersion = catalogMatch?.version || '';
   $: hasCoreUpdate = !!newestCoreVersion && !!detail?.version && cmpSemver(newestCoreVersion, detail.version) > 0;
+  $: savesCount = files
+    ? files.folders
+        .filter((f) => f.folder.role === 'SavesShared' || f.folder.role === 'SavesCore' || f.folder.role === 'SaveStates')
+        .reduce((n, f) => n + f.total_files, 0)
+    : 0;
 
   async function loadCoreMeta(c: string, d: CoreDetail) {
     const key = `${c}|${d.id}`;
@@ -466,24 +472,28 @@
                   <span class="cp-tag">{p.name}</span>
                 {/each}
                 {#if hasCoreUpdate && catalogMatch}
-                  <button type="button" class="primary cp-upd-btn" on:click={() => (showHeaderUpdateSheet = true)}>
+                  <UiButton variant="primary" pill={true} on:click={() => (showHeaderUpdateSheet = true)}>
                     Update to {newestCoreVersion}…
-                  </button>
+                  </UiButton>
                 {/if}
               </div>
             {/if}
           </div>
 
           {#if coreBannerPlatform}
-            <button type="button" class="cp-art-edit" on:click={() => (showCoreArtPicker = true)}>
-              Change image
-            </button>
+            <span class="cp-art-edit">
+              <UiButton variant="secondary" size="sm" on:click={() => (showCoreArtPicker = true)}>
+                Change image
+              </UiButton>
+            </span>
           {/if}
         </div>
 
         <div class="tabs" role="tablist" aria-label="Core sections" tabindex="-1" on:keydown={tabKey}>
           {#each visibleTabs as [id, label]}
-            <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>{label}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}</button>
+            <button id={`cores-tab-${id}`} role="tab" class:current={tab === id} aria-selected={tab === id} aria-controls={`cores-panel-${id}`} tabindex={tab === id ? 0 : -1} on:click={() => (tab = id)}>
+              {label}{#if id === 'saves' && savesCount}{' '}<span class="tab-n">{savesCount}</span>{/if}{#if id === 'files' && files.missing.length}<span class="tab-dot" role="img" aria-label="Needs attention"></span>{/if}
+            </button>
           {/each}
         </div>
         <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
@@ -800,9 +810,8 @@
   .cp-art img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
   .cp-art.is-pocket-art img{filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend);opacity:.78}
   .cp-art:not(.is-pocket-art) img{object-fit:cover;object-position:right center;opacity:.34}
-  .cp-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;padding:4px 10px;font-size:11.5px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:7px;opacity:0;transition:opacity .15s ease}
+  .cp-art-edit{position:absolute;right:0;bottom:6px;pointer-events:auto;opacity:0;transition:opacity .15s ease}
   .cp-head-card:hover .cp-art-edit,.cp-head-card:focus-within .cp-art-edit{opacity:1}
-  .cp-art-edit:hover{border-color:var(--accent);color:var(--accent)}
   .cp-hero-info{position:relative;max-width:min(560px,75%);display:grid;gap:6px}
   .cp-hero-info h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
   .cp-creator-row{display:flex;align-items:center;gap:7px;margin-top:1px}
@@ -812,7 +821,6 @@
   .cp-creator-name{font-size:13.5px;font-weight:500;color:var(--text-secondary)}
   .cp-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
   .cp-tag{font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary)}
-  .cp-upd-btn{padding:3px 10px;font-size:11.5px;border-radius:999px;white-space:nowrap}
   .cp-upd-backdrop{position:fixed;inset:0;background:var(--bg-backdrop);backdrop-filter:blur(4px);z-index:65}
   .cp-upd-sheet{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 32px));max-height:min(86vh,720px);display:flex;flex-direction:column;background:var(--bg-subtle);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 60px var(--shadow);z-index:66;overflow:hidden}
   .cp-upd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
@@ -835,6 +843,7 @@
   .tabs [role=tab]{flex:none;position:relative;padding:11px 14px;font-size:13.5px;color:var(--text-secondary);background:transparent;border-radius:8px 8px 0 0}
   .tabs [role=tab]:hover{color:var(--text);background:var(--bg-card)}.tabs [role=tab].current{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent-solid)}
   .tabs [role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .tab-n{display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary);margin-left:6px}
   .tab-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn-text);margin-left:7px;vertical-align:middle}
   .plat-art-wrap{position:relative;width:min(521px,100%);margin:0 0 18px}
   .plat-banner{display:block;width:100%;border-radius:10px;background:#000}

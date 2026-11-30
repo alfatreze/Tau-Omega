@@ -6,7 +6,10 @@
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
   import Icon from './Icon.svelte';
+  import OverflowMenu from './OverflowMenu.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
+  import UiButton from './UiButton.svelte';
+  import ViewToggle from './ViewToggle.svelte';
   import VirtualList from './VirtualList.svelte';
   import { KIND_LABEL, day, plural, size } from './coresFormat';
   import { onFileDrop, zoneAt } from './dropTarget';
@@ -40,18 +43,6 @@
 
   const isGameEntry = (item: FileEntry) =>
     item.kind === 'Rom' || item.kind === 'Disk' || item.kind === 'Tape';
-
-  $: cardStats = (() => {
-    const roms = files.folders
-      .filter((f) => f.folder.role === 'AssetsShared' || f.folder.role === 'AssetsCore')
-      .reduce((n, f) => n + f.entries.filter((e) => !e.support && isGameEntry(e)).length, 0);
-    const saves = files.folders
-      .filter((f) => f.folder.role === 'SavesShared' || f.folder.role === 'SavesCore')
-      .reduce((n, f) => n + f.total_files, 0);
-    const states = files.folders.find((f) => f.folder.role === 'SaveStates')?.total_files ?? 0;
-    const bytes = files.folders.reduce((n, f) => n + f.total_bytes, 0);
-    return { roms, saves, states, bytes };
-  })();
   const isPicked = (z: string, rel: string) => (picked[z] ?? []).includes(rel);
   const togglePick = (z: string, rel: string) => {
     const cur = picked[z] ?? [];
@@ -218,23 +209,14 @@
                 ({m.slot}{m.size_exact ? `, exactly ${size(m.size_exact)}` : ''}) is missing. Put it in <code>{m.folder_rel}</code>.
               </span>
             </span>
-            <button type="button" class="quiet" on:click={() => chooseFor(m.folder_rel)}>
+            <UiButton variant="secondary" size="sm" on:click={() => chooseFor(m.folder_rel)}>
               Add {m.filename}…
-            </button>
+            </UiButton>
           </li>
         {/each}
       </ul>
     </section>
   {/if}
-
-  <section class="cf-summary" aria-label="On this card">
-    <h3 class="cf-sum-title">On this card</h3>
-    <dl class="cf-sum-grid">
-      <div><dt>Games</dt><dd>{plural(cardStats.roms, 'file')}</dd></div>
-      <div><dt>Saves</dt><dd>{plural(cardStats.saves, 'save')} · {plural(cardStats.states, 'save state')}</dd></div>
-      <div><dt>Disk used</dt><dd>{size(cardStats.bytes)}</dd></div>
-    </dl>
-  </section>
 
   {#each assets as f (zoneId(f))}
     {@const zid = zoneId(f)}
@@ -246,23 +228,38 @@
         <div>
           <h3>{f.folder.label}</h3>
           <p class="cf-path">
-            <code>{f.folder.rel_path}</code> · {plural(f.total_files, 'file')}{f.total_bytes ? `, ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
+            <code>{f.folder.rel_path}</code> · {plural(f.total_files, 'file')}{f.total_bytes ? ` · ${size(f.total_bytes)}` : ''}{f.exists ? '' : ' · not created yet'}
           </p>
         </div>
         <span class="cf-actions">
-          {#if f.entries.length}
-            <button
-              type="button"
-              class="quiet"
-              class:active-btn={selectMode}
-              aria-pressed={selectMode}
-              on:click={toggleSelectMode}
-            >
-              {selectMode ? 'Done' : 'Select'}
-            </button>
+          {#if selectMode && f.entries.length}
+            <UiButton variant="secondary" size="sm" active={true} on:click={toggleSelectMode}>
+              Done
+            </UiButton>
           {/if}
-          <button type="button" class="quiet" on:click={() => choose(f, false)}>Add files…</button>
-          <button type="button" class="quiet" on:click={() => choose(f, true)}>Add folder…</button>
+          <UiButton variant="secondary" size="sm" on:click={() => choose(f, false)}>
+            Add files…
+          </UiButton>
+          <OverflowMenu
+            label={`More options for ${f.folder.label}`}
+            items={[
+              ...(f.entries.length
+                ? [
+                    {
+                      id: 'select',
+                      label: selectMode ? 'Exit selection' : 'Select files',
+                      active: selectMode,
+                      onSelect: toggleSelectMode,
+                    },
+                  ]
+                : []),
+              {
+                id: 'add-folder',
+                label: 'Add folder…',
+                onSelect: () => choose(f, true),
+              },
+            ]}
+          />
         </span>
       </header>
 
@@ -293,24 +290,7 @@
               <option value="date">Newest</option>
             </select>
           </label>
-          <div class="cf-view-toggle" role="group" aria-label="View mode">
-            <button
-              type="button"
-              class:active={$coreFilesViewMode === 'list'}
-              aria-pressed={$coreFilesViewMode === 'list'}
-              on:click={() => coreFilesViewMode.set('list')}
-            >
-              List
-            </button>
-            <button
-              type="button"
-              class:active={$coreFilesViewMode === 'grid'}
-              aria-pressed={$coreFilesViewMode === 'grid'}
-              on:click={() => coreFilesViewMode.set('grid')}
-            >
-              Grid
-            </button>
-          </div>
+          <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
         </div>
 
         {#if selectMode}
@@ -318,18 +298,18 @@
             <span>{zonePicked.length} selected</span>
             <div class="cf-sel-btns">
               {#if list.length}
-                <button type="button" class="quiet" on:click={() => selectAllInFolder(f, list)}>
+                <UiButton variant="ghost" size="sm" on:click={() => selectAllInFolder(f, list)}>
                   {zonePicked.length === list.length ? 'Clear selection' : `Select all (${list.length})`}
-                </button>
+                </UiButton>
               {/if}
               {#if zonePicked.length}
-                <button
-                  type="button"
-                  class="danger-quiet"
+                <UiButton
+                  variant="danger"
+                  size="sm"
                   on:click={() => (removing = zonePicked.map((r) => `${f.folder.rel_path}/${r}`))}
                 >
                   Remove {zonePicked.length} selected…
-                </button>
+                </UiButton>
               {/if}
             </div>
           </div>
@@ -532,22 +512,12 @@
   .cf{display:grid;gap:16px;position:relative}
   .cf-need{border:1px solid var(--warn-border);background:var(--warn-bg);border-radius:11px;padding:12px 14px}.cf-need h3{margin:0 0 6px;font-size:13px;color:var(--warn-text)}
   .cf-need ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.cf-need li{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12.5px;color:var(--warn-text)}
-  .cf-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:11px 16px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-card)}
-  .cf-sum-title{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary)}
-  .cf-sum-grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
-  .cf-sum-grid>div{display:flex;align-items:baseline;gap:8px;font-size:13px}
-  .cf-sum-grid dt{color:var(--text-muted);font-size:12px}
-  .cf-sum-grid dd{margin:0;font-weight:600;color:var(--text-strong)}
   .cf-folder{position:relative;background:transparent;border:0;border-radius:0;padding:0}
   .cf-folder + .cf-folder{padding-top:20px;border-top:1px solid var(--border-subtle)}
   .cf-folder.hot{outline:2px dashed var(--accent);outline-offset:8px;border-radius:12px}
-  .cf-folder header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:8px}.cf-folder h3{margin:0 0 2px;font-size:15px}
-  .cf-path{margin:0;font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}.cf-actions{display:flex;gap:4px;flex-wrap:wrap}
-  .quiet.active-btn{background:var(--accent-soft-bg);color:var(--accent);border-color:var(--accent-soft-border)}
-  .cf-tools{display:flex;gap:8px;margin:10px 0 14px;align-items:center;flex-wrap:wrap}.cf-tools input,.cf-tools select{font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px}.cf-tools label:first-child{flex:1;min-width:160px}.cf-tools input{width:100%;box-sizing:border-box}
-  .cf-view-toggle{display:inline-flex;background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:2px;gap:2px;flex:none}
-  .cf-view-toggle button{background:transparent;color:var(--text-muted);border-radius:6px;padding:4px 10px;font-size:12px}
-  .cf-view-toggle button.active{background:var(--bg-hover);color:var(--accent)}
+  .cf-folder header{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}.cf-folder h3{margin:0 0 2px;font-size:15px}
+  .cf-path{margin:0;font-size:12px;color:var(--text-muted)}.cf-sub{font-size:12px;color:var(--text-muted);margin:6px 0}.cf-actions{display:flex;align-items:center;gap:8px;flex:none}
+  .cf-tools{display:flex;gap:8px;margin:10px 0 14px;align-items:center;flex-wrap:wrap}.cf-tools input,.cf-tools select{height:32px;box-sizing:border-box;font:inherit;font-size:12.5px;color:var(--text);background:var(--bg-input);border:1px solid var(--border-strong);border-radius:8px;padding:0 10px}.cf-tools label:first-child{flex:1;min-width:160px}.cf-tools input{width:100%}
   .cf-selbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:9px;background:var(--bg-app);border:1px solid var(--border);font-size:12.5px;color:var(--text)}
   .cf-sel-btns{display:flex;gap:6px;align-items:center}
   .cf-list{display:flex;flex-direction:column;border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;background:var(--bg-card)}
@@ -555,7 +525,7 @@
   .cf-row.active-game{background:var(--accent-soft-bg)}
   .cf-row-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:transparent;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
   .cf-row-main:hover .cf-name{color:var(--accent)}
-  .cf-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}.danger-quiet{background:none;border:1px solid var(--danger-border);color:var(--danger-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+  .cf-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}
   .cf-fi{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--bg-card);color:var(--accent);overflow:hidden}
   .cf-thumb{width:100%;height:100%;object-fit:cover;display:block}
   .cf-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}.cf-size{width:70px;text-align:right;color:var(--text-secondary);flex:none}.cf-date{width:78px;text-align:right;color:var(--text-muted);font-size:11.5px;flex:none}

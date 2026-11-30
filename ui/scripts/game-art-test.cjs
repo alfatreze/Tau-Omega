@@ -27,12 +27,17 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
   const panel = () => p.getByRole('tabpanel');
 
-  // 1. Default view is List, with lazy Libretro thumbnails loaded onto ROM rows
+  // 1. Default view is List, with icon-only List/Grid toggle and lazy Libretro thumbnails loaded onto ROM rows
   assert.equal(await panel().locator('.cf-row').count(), 6);
   const toggle = panel().getByRole('group', { name: 'View mode' });
-  assert.equal(await toggle.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await toggle.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed'), 'false');
-  ok('Files tab defaults to List view with List/Grid toggle');
+  const listBtn = toggle.getByRole('button', { name: 'List' });
+  const gridBtn = toggle.getByRole('button', { name: 'Grid' });
+  assert.equal(await listBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(await gridBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal((await listBtn.innerText()).trim(), '');
+  assert.equal((await gridBtn.innerText()).trim(), '');
+  assert.equal(await toggle.locator('svg').count(), 2);
+  ok('Files tab defaults to List view with icon-only List/Grid toggle');
 
   await p.waitForSelector('.cf-row .cf-thumb', { timeout: 5000 });
   const thumbSrc = await panel().locator('.cf-row .cf-thumb').first().getAttribute('src');
@@ -61,8 +66,10 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => localStorage.getItem('tau.coreFiles.viewMode')), 'grid');
   ok('Grid toggle switches to boxart cover cards and persists preference');
 
-  // Opt-in Select button enables selection checkboxes in Grid view
-  await panel().getByRole('button', { name: 'Select', exact: true }).click();
+  // Opt-in Select action inside options menu enables selection checkboxes in Grid view
+  await panel().getByRole('button', { name: /More options/ }).first().click();
+  await p.waitForTimeout(120);
+  await p.getByRole('menuitem', { name: 'Select files' }).click();
   await p.waitForTimeout(150);
   await panel().getByRole('checkbox', { name: 'Select Boktai 2 (USA).gba' }).check();
   await p.waitForTimeout(150);
@@ -70,7 +77,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await panel().getByRole('checkbox', { name: 'Select Boktai 2 (USA).gba' }).uncheck();
   await panel().getByRole('button', { name: 'Done', exact: true }).click();
   await p.waitForTimeout(150);
-  ok('Opt-in Select button enables ROM selection checkboxes in Grid view');
+  ok('Options menu Select files action enables ROM selection checkboxes in Grid view');
 
   // Switch back to List view and verify preference updates
   await toggle.getByRole('button', { name: 'List' }).click();
@@ -163,16 +170,17 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await gv.getByRole('button', { name: 'Delete' }).click();
   await p.waitForTimeout(150);
 
-  // Return to Files list and confirm On this card stats and Core tab with Remove core are accessible
+  // Return to Files list and confirm Saves tab counter and Core tab with Remove core are accessible
   await gv.getByRole('button', { name: /Back to Files/ }).click();
   await p.waitForTimeout(250);
-  assert.match(await panel().innerText(), /On this card/i);
+  assert.equal(await panel().getByText(/On this card/i).count(), 0);
+  assert.match(await p.getByRole('tab', { name: /^Saves/ }).innerText(), /Saves\s*3/);
   await p.getByRole('tab', { name: 'Core' }).click();
   await p.waitForTimeout(200);
   assert.equal(await panel().getByRole('button', { name: /Remove core/ }).count(), 1);
   await p.getByRole('tab', { name: 'Files' }).click();
   await p.waitForTimeout(150);
-  ok('Back to Files restores Files tab with On this card stats and Core tab with Remove core');
+  ok('Back to Files restores Files tab without duplication, keeps Saves tab counter, and Core tab retains Remove core');
 
   // Test variation grouping (regions, 1.* / Rev versions, Patched tags)
   await p.evaluate(() => {

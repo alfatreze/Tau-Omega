@@ -38,16 +38,19 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(await p.locator('.cores h1').innerText(), /Game Boy Advance/); assert.match(await p.locator('.cores').innerText(), /2 cores on this card/); ok('choosing a platform shows all its cores');
   assert.match(await p.locator('.pv-list').innerText(), /GBA[\s\S]*Needs 1 file[\s\S]*GBAlt/); ok('the platform page marks the core that needs a file');
 
-  // ---- core page: enriched header (banner + logo + conditional update), tabs, Files card stats, and Core tab
+  // ---- core page: minimal containerless header (banner + logo + conditional update), tabs with Saves counter, Files without duplicate card, and Core tab
   await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click(); await p.waitForTimeout(900);
-  assert.deepEqual(await p.getByRole('tab').allInnerTexts(), ['Files', 'Saves', 'Screenshots', 'Settings', 'Core']); ok('a core opens with Files, Saves, Screenshots, Settings and Core tabs');
+  const rawTabs = (await p.getByRole('tab').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(rawTabs.map((t) => t.replace(/\s*\d+$/, '')), ['Files', 'Saves', 'Screenshots', 'Settings', 'Core']); ok('a core opens with Files, Saves, Screenshots, Settings and Core tabs');
   assert.equal(await tab('Files').getAttribute('aria-selected'), 'true'); ok('Files is the tab it opens on');
   assert.equal(await p.locator('#core-details').count(), 0);
   assert.equal(await p.getByRole('button', { name: /Hide details|Show details/ }).count(), 0); ok('the right-hand sidebar and toggle button are removed');
   assert.equal(await p.locator('.cp-head-card .cp-art img').count(), 1);
   assert.equal(await p.locator('.cp-head-card .cp-logo').count(), 1);
   assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to/ }).count(), 0); ok('core header shows platform image and logo, with no update button when none is available');
-  assert.match(await panel().innerText(), /On this card[\s\S]*Games\s*6 files[\s\S]*Saves[\s\S]*Disk used/i); ok('On this card stats live directly in the Files tab');
+  assert.equal(await panel().getByText(/On this card/i).count(), 0);
+  assert.match(await tab(/^Saves/).innerText(), /Saves\s*3/);
+  assert.ok(await panel().getByRole('button', { name: /More options/ }).count() >= 1); ok('On this card duplication is gone, Saves count lives in the tab, and advanced actions sit under the options menu');
   await tab('Core').click(); await p.waitForTimeout(300);
   const coreTabText = await panel().innerText();
   assert.match(coreTabText, /Requirements & hardware[\s\S]*Pocket firmware\s*1\.1 or newer[\s\S]*Dock: Yes[\s\S]*Remove core/i);
@@ -104,7 +107,8 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   const rows = () => panel().locator('.cf-row');
   const before = await rows().count();
   assert.equal(await panel().locator('input[type=checkbox]').count(), 0); ok('multiselect checkboxes are hidden until Select is clicked');
-  await panel().getByRole('button', { name: 'Select', exact: true }).click(); await p.waitForTimeout(150);
+  await panel().getByRole('button', { name: /More options/ }).first().click(); await p.waitForTimeout(120);
+  await p.getByRole('menuitem', { name: 'Select files' }).click(); await p.waitForTimeout(150);
   await p.getByRole('checkbox', { name: 'Select Metroid Fusion 2 (USA).gba' }).check(); await p.waitForTimeout(150);
   await panel().getByRole('button', { name: /Remove 1 selected/ }).click(); await p.waitForTimeout(400);
   const rm = p.locator('.rs');
