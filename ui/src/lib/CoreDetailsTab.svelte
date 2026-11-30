@@ -719,11 +719,14 @@
     color: var(--accent);
     font-weight: 700;
   }
+  .cd-icon:has(img) {
+    background: var(--pocket-art-bg);
+    overflow: hidden;
+  }
   .cd-icon img {
     width: 34px;
     height: 34px;
     image-rendering: pixelated;
-    filter: var(--pocket-art-filter);
   }
   .cd-sub {
     margin: 2px 0 0;
@@ -867,9 +870,6 @@
     display: block;
     width: 100%;
     height: auto;
-  }
-  .art-wrap.is-pocket-art .cd-banner {
-    filter: var(--pocket-art-filter);
   }
   .cd-art-foot {
     display: flex;

@@ -993,7 +993,7 @@
   .cp-head-card{position:relative;flex:none;display:flex;align-items:center;min-height:112px;padding:14px 0 18px}
   .cp-art{position:absolute;top:0;right:0;bottom:0;width:clamp(300px,56%,620px);border-radius:12px;overflow:hidden;pointer-events:none;display:flex;align-items:center;justify-content:flex-end}
   .cp-art img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:12px;object-fit:contain;object-position:right center;-webkit-mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(to left,rgba(0,0,0,.92) 0%,rgba(0,0,0,.72) 55%,rgba(0,0,0,.18) 82%,transparent 100%)}
-  .cp-art.is-pocket-art img{filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend);opacity:.78}
+  .cp-art.is-pocket-art img{opacity:.88}
   .cp-art:not(.is-pocket-art) img{object-fit:cover;object-position:right center;opacity:.34}
   .cp-art-edit{position:absolute;right:10px;bottom:10px;pointer-events:auto;opacity:0;transition:opacity .15s ease}
   .cp-head-card:hover .cp-art-edit,.cp-head-card:focus-within .cp-art-edit{opacity:1}
@@ -1001,8 +1001,8 @@
   .cp-hero-info h1{margin:0;font-size:clamp(28px,3vw,38px);line-height:1.05;letter-spacing:-.02em}
   .cp-creator-row{display:flex;align-items:center;gap:7px;margin-top:1px}
   .cp-logo{flex:none;display:grid;place-items:center;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.04em}
-  .cp-logo.has-img{width:20px;height:20px;background:transparent;border:0;border-radius:0}
-  .cp-logo img{width:20px;height:20px;image-rendering:pixelated;filter:var(--pocket-art-filter);mix-blend-mode:var(--pocket-art-blend)}
+  .cp-logo.has-img{width:20px;height:20px;background:var(--pocket-art-bg);border:0;border-radius:4px;overflow:hidden}
+  .cp-logo img{width:20px;height:20px;image-rendering:pixelated}
   .cp-creator-name{font-size:13.5px;font-weight:500;color:var(--text-secondary)}
   .cp-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
   :global(.cp-tag){background:var(--bg-elevated)!important;color:var(--text-secondary)!important;font-weight:500!important}
@@ -1021,7 +1021,7 @@
   .cores-main :global(.ui-tabs),:global(.ov-tabs){flex:none;margin:0 0 16px}
   .plat-art-wrap{position:relative;width:min(521px,100%);margin:0 0 18px}
   .plat-banner{display:block;width:100%;border-radius:10px;background:#000}
-  .plat-banner.is-pocket-art{background:var(--pocket-art-bg);filter:var(--pocket-art-filter)}
+  .plat-banner.is-pocket-art{background:var(--pocket-art-bg)}
   .plat-art-edit{position:absolute;right:10px;bottom:10px;opacity:0;transition:opacity .15s ease}
   .plat-art-wrap:hover .plat-art-edit,.plat-art-wrap:focus-within .plat-art-edit{opacity:1}
   .pv-list{list-style:none;margin:0;padding:0}.pv-list li{display:block;padding:0;border-bottom:1px solid var(--border)}.pv-list li:last-child{border:0}
@@ -1045,7 +1045,6 @@
   .ov-art{position:relative;display:block;width:100%;aspect-ratio:521/165;background:#000;overflow:hidden;border-bottom:1px solid var(--border-subtle)}
   .ov-art.is-pocket-art{background:var(--pocket-art-bg)}
   .ov-art img{display:block;width:100%;height:100%;object-fit:cover;transition:opacity .15s ease,filter .15s ease}
-  .ov-art.is-pocket-art img{filter:var(--pocket-art-filter)}
   .ov-body{display:grid;gap:4px;padding:12px 14px 13px}
   .ov-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
   .ov-title-row strong{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1054,7 +1053,7 @@
   :global(.ov-badge){position:absolute;top:8px;right:8px;background:color-mix(in srgb,var(--warn-bg) 94%,#000)!important;color:var(--warn-text)!important;border:1px solid var(--warn-border);box-shadow:0 2px 6px rgba(0,0,0,.35)}
   .ov-card.has-disabled{border-color:color-mix(in srgb,var(--warn-border) 75%,var(--border))}
   .ov-card.all-disabled{border-style:dashed;border-color:var(--warn-border);background:color-mix(in srgb,var(--bg-card) 88%,var(--warn-bg))}
-  .ov-card.all-disabled .ov-art.is-pocket-art img{opacity:.42;filter:var(--pocket-art-filter) grayscale(.8)}
+  .ov-card.all-disabled .ov-art.is-pocket-art img{opacity:.45;filter:grayscale(.8)}
   .ov-card.all-disabled .ov-art:not(.is-pocket-art) img{opacity:.45;filter:grayscale(.8)}
   .ov-card.all-disabled .ov-title-row strong{color:var(--text-secondary)}
   .ov-dis-txt{color:var(--warn-text);font-weight:600}

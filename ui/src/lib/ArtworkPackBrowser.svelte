@@ -768,7 +768,6 @@
     height: auto;
     aspect-ratio: 521 / 165;
     object-fit: contain;
-    filter: var(--pocket-art-filter);
   }
   .pb-badge-card {
     position: absolute;

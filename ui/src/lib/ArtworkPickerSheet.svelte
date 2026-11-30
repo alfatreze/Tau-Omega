@@ -558,9 +558,6 @@
     aspect-ratio: 521 / 165;
     object-fit: contain;
   }
-  .art-frame.is-pocket-art img {
-    filter: var(--pocket-art-filter);
-  }
   .art-frame.large img {
     max-height: 180px;
   }

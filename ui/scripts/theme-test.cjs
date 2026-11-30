@@ -225,15 +225,15 @@ function contrastRatio(rgb1, rgb2) {
   await p.waitForTimeout(200);
   ok('Cores Grid has no double scrollbar and GameView renders cleanly in Light mode');
 
-  // 9b. Verify Pocket banners invert cleanly in Light mode and stay uninverted in Dark mode
+  // 9b. Verify Pocket banners stay in original colors (uninverted on black) in both Light and Dark modes
   await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
   await p.waitForTimeout(300);
   const lightBannerStyle = await p.locator('.ov-art.is-pocket-art').first().evaluate((el) => {
     const img = el.querySelector('img');
     return { bg: getComputedStyle(el).backgroundColor, filter: img ? getComputedStyle(img).filter : '' };
   });
-  assert.equal(lightBannerStyle.bg, 'rgb(255, 255, 255)');
-  assert.match(lightBannerStyle.filter, /invert\(1\)/);
+  assert.equal(lightBannerStyle.bg, 'rgb(0, 0, 0)');
+  assert.equal(lightBannerStyle.filter, 'none');
 
   await p.locator('nav button', { hasText: /^Settings$/ }).click();
   await p.getByRole('tab', { name: 'Appearance' }).click();
@@ -247,7 +247,7 @@ function contrastRatio(rgb1, rgb2) {
   });
   assert.equal(darkBannerStyle.bg, 'rgb(0, 0, 0)');
   assert.equal(darkBannerStyle.filter, 'none');
-  ok('Pocket platform banners invert onto white in Light mode and stay uninverted on black in Dark mode');
+  ok('Pocket platform banners stay uninverted in original colors on black in both Light and Dark modes');
 
   // 10. Switch back to System
   await p.locator('nav button', { hasText: /^Settings$/ }).click();
