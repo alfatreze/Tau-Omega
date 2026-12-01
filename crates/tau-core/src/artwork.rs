@@ -1191,22 +1191,44 @@ mod tests {
 
         let pack_one = root.join("one.zip");
         let pack_two = root.join("two.zip");
-        create_pack_zip(&pack_one, &[("Platforms/_images/gb.bin", sample_banner_bin(120))]);
-        create_pack_zip(&pack_two, &[("Platforms/_images/gb.bin", sample_banner_bin(220))]);
+        create_pack_zip(
+            &pack_one,
+            &[("Platforms/_images/gb.bin", sample_banner_bin(120))],
+        );
+        create_pack_zip(
+            &pack_two,
+            &[("Platforms/_images/gb.bin", sample_banner_bin(220))],
+        );
 
         let src_one = ArtworkSource::Pack {
             pack_zip: pack_one,
             platform_id: "gb".into(),
         };
         let plan_one = plan_apply(&card, ArtworkSlot::Banner, "gb", &src_one).unwrap();
-        execute_apply(&card, ArtworkSlot::Banner, "gb", &src_one, &plan_one.id, &backup).unwrap();
+        execute_apply(
+            &card,
+            ArtworkSlot::Banner,
+            "gb",
+            &src_one,
+            &plan_one.id,
+            &backup,
+        )
+        .unwrap();
 
         let src_two = ArtworkSource::Pack {
             pack_zip: pack_two,
             platform_id: "gb".into(),
         };
         let plan_two = plan_apply(&card, ArtworkSlot::Banner, "gb", &src_two).unwrap();
-        execute_apply(&card, ArtworkSlot::Banner, "gb", &src_two, &plan_two.id, &backup).unwrap();
+        execute_apply(
+            &card,
+            ArtworkSlot::Banner,
+            "gb",
+            &src_two,
+            &plan_two.id,
+            &backup,
+        )
+        .unwrap();
 
         let original_preview = read_original_preview(&backup, ArtworkSlot::Banner, "gb")
             .unwrap()

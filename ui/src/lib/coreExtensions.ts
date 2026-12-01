@@ -90,7 +90,6 @@ export const CORE_EXTENSIONS: CoreExtension[] = [
     id: 'music',
     label: 'Music',
     scope: 'core',
-    fillHeight: true,
     defaultTab: true,
     match: (ctx) =>
       (isTauCoreContext(ctx) && (ctx.musicFeatures?.tauAlpha ?? true)) ||

@@ -1024,8 +1024,9 @@
 <style>
   .wb-note{font-size:12px;color:var(--text-muted);margin:0 0 8px}.wb-note.bad{color:var(--danger-text)}
   .wb{padding:24px 40px 20px;display:flex;flex-direction:column;gap:14px;height:100vh;position:relative}
-  .wb.wb-embedded{padding:4px 0 12px;height:100%;min-height:540px}
+  .wb.wb-embedded{padding:4px 0 16px;height:auto;min-height:0;gap:10px}
   .wb.wb-embedded .wb-refresh{margin-right:0}
+  .wb.wb-embedded :global(.vl){flex:0 0 auto;height:clamp(340px,48vh,500px)}
   .wb-top{display:flex;justify-content:space-between;align-items:flex-start;margin:0;padding:0;flex-shrink:0}
   .wb-top h1{margin:0 0 4px;font-size:26px}.wb-ctx .eyebrow{margin:0 0 2px}
   .wb-target{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-muted)}.wb-target select{max-width:260px}
@@ -1039,7 +1040,7 @@
   .wb-refresh.spin :global(svg){animation:wb-spin .7s linear}
   @keyframes wb-spin{to{transform:rotate(360deg)}}
   .wb-panes{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;min-height:0}
-  @media(max-width:1100px){.wb-panes{grid-template-columns:1fr}.wb{height:auto;min-height:100vh}.wb.wb-embedded{height:auto;min-height:540px}.wb-list{max-height:320px}}
+  @media(max-width:1100px){.wb-panes{grid-template-columns:1fr}.wb{height:auto;min-height:100vh}.wb.wb-embedded{height:auto;min-height:0}.wb-list{max-height:320px}}
   .wb-pane{position:relative;min-height:0;background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
   .wb-drop.active{border-color:var(--accent);background:var(--accent-soft-bg)}
   .wb-dropveil{position:absolute;inset:8px;border:2px dashed var(--accent);border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent-soft-bg) 92%,transparent);color:var(--accent);font-weight:700;pointer-events:none}

@@ -55,6 +55,7 @@ const plat = (id: string, name: string, category: string, manufacturer: string, 
 const PLAT: Record<string, ReturnType<typeof plat>> = {
   gba: plat('gba', 'Game Boy Advance', 'Handheld', 'Nintendo', 2001), gb: plat('gb', 'Game Boy', 'Handheld', 'Nintendo', 1989), snes: plat('snes', 'SNES', 'Console', 'Nintendo', 1990),
   tau: plat('tau', 'TAU', 'Media Players', 'alfatreze', 2026),
+  mp3player: { id: 'mp3player', name: 'MP3 Player', category: 'Media Players', manufacturer: 'HarpMudd', year: 2024, has_image: false },
   amiga: plat('amiga', 'Amiga', 'Computer', 'Commodore', 1985), _none: { id: '_none', name: 'No platform', category: '', manufacturer: '', year: 0, has_image: false },
 };
 const crow = (id: string, platform: string, version: string, missing = 0) => ({ id, shortname: id.split('.')[1], author: id.split('.')[0], version, platform, platforms: [platform], missing });
@@ -73,7 +74,14 @@ const coresTreeMock = () => {
       },
     ];
   }
-  return coresTreeAll().map((n) => ({ ...n, cores: n.cores.filter((c) => !mockRemovedCores.has(c.id)).map((c) => ({ ...c, disabled: mockDisabled.some((d) => d.id === c.id) })) }));
+  const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('card_cores') : null;
+  let tree = coresTreeAll();
+  if (mode === 'harpmudd') {
+    tree = [...tree.filter((n) => n.platform.id !== 'tau'), { platform: PLAT.mp3player, cores: [crow('harpmudd.Mp3Player', 'mp3player', '1.7.0')] }];
+  } else if (mode === 'none') {
+    tree = tree.filter((n) => n.platform.id !== 'tau');
+  }
+  return tree.map((n) => ({ ...n, cores: n.cores.filter((c) => !mockRemovedCores.has(c.id)).map((c) => ({ ...c, disabled: mockDisabled.some((d) => d.id === c.id) })) }));
 };
 let mockNewCores: ReturnType<typeof crow>[] = [];
 const coresTreeAll = () => [

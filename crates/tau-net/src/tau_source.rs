@@ -37,14 +37,13 @@ pub fn cores_cached(
             .and_then(|t| std::time::SystemTime::now().duration_since(t).ok())
             .is_some_and(|age| age.as_secs() < crate::marketplace::CATALOG_TTL);
 
-    let (bytes, offline, from_cache) = if fresh_saved
-        && let Ok(cached) = std::fs::read(&saved)
-    {
+    let (bytes, offline, from_cache) = if fresh_saved && let Ok(cached) = std::fs::read(&saved) {
         (cached, false, true)
     } else {
         match get(RELEASES_URL, LIST_LIMIT) {
             Ok(bytes) => {
-                let _ = std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&saved, &bytes));
+                let _ =
+                    std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&saved, &bytes));
                 (bytes, false, false)
             }
             Err(e) => match std::fs::read(&saved) {

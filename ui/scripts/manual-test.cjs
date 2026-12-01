@@ -69,7 +69,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.keyboard.press('Escape'); await p.waitForTimeout(200); assert.equal(await sheet().count(), 0); ok('Escape closes the sheet');
 
   // ---- the Cores page: button and drop
-  await p.locator('.nt-item[data-kind="platform"]').first().click(); await p.locator('.cores .crumbs button', { hasText: 'Cores' }).first().click().catch(() => {}); await p.waitForTimeout(300);
+  await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(300);
   await p.getByRole('button', { name: 'Add a core…' }).click(); await p.waitForTimeout(300); assert.equal(await sheet().count(), 1); ok('the Cores overview has an Add a core button');
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   const dt = await p.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'Dropped Core.zip')); return d; });

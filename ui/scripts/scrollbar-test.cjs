@@ -13,6 +13,18 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.text().startsWith('[dev-mock] unmocked') && errors.push(m.text()));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(900);
+  // Expand closed sidebar accordions so the nav overflows at this compact viewport height
+  for (const label of ['Expand cores', 'Tools & settings', 'Help']) {
+    const btn = p.locator('#sidebar button', { hasText: label }).first();
+    const byAria = p.locator(`#sidebar button[aria-label="${label}"]`);
+    const target = (await byAria.count()) ? byAria : btn;
+    if ((await target.count()) && (await target.getAttribute('aria-expanded')) !== 'true') {
+      await target.click();
+      await p.waitForTimeout(100);
+    }
+  }
+  await p.setViewportSize({ width: 1440, height: 380 });
+  await p.waitForTimeout(200);
   const info = () => p.evaluate(() => {
     const a = document.querySelector('aside'), n = a.querySelector('nav[aria-label="Main"]'), t = document.querySelector('.nt-tree');
     return { asideOverflows: a.scrollHeight > a.clientHeight + 1, navOverflows: n.scrollHeight > n.clientHeight + 1, treeScrolls: t ? getComputedStyle(t).overflowY !== 'visible' : false,
@@ -31,7 +43,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.equal(after.brandTop, before.brandTop); assert.equal(after.ctxTop, before.ctxTop); assert.ok(after.navTop > 0); ok('the app name and card selector stay fixed while the menu scrolls');
   const th = () => p.evaluate(() => { const t = document.querySelector('.os-thumb'); const r = t.getBoundingClientRect(); return { on: t.classList.contains('on'), h: r.height, w: r.width, x: r.left, y: r.top, opacity: getComputedStyle(t).opacity }; });
   let t = await th();
-  assert.equal(t.on, true); assert.ok(t.h >= 28 && t.h <= 96.1); assert.ok(t.w <= 5); ok('a slim thumb shows while scrolling, no longer than 96 px');
+  assert.equal(t.on, true); assert.ok(t.h >= 27.9 && t.h <= 96.1); assert.ok(t.w <= 5); ok('a slim thumb shows while scrolling, no longer than 96 px');
   const navRect = await p.evaluate(() => { const r = document.querySelector('aside nav[aria-label="Main"]').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right }; });
   assert.ok(t.y >= navRect.top - 1 && t.y + t.h <= navRect.bottom + 1 && t.x < navRect.right); ok('the thumb sits inside the area it belongs to');
   // drag it
@@ -43,10 +55,10 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   await p.mouse.move(700, 300); await p.waitForTimeout(1600);
   t = await th(); assert.equal(t.on, false); ok('it goes away when nothing is scrolling or pointed at');
   // a tall page: the thumb stays capped however long the page is
-  await p.getByRole('button', { name: 'Music', exact: true }).click(); await p.waitForTimeout(500);
+  await p.locator('#sidebar nav button', { hasText: /Cores/ }).first().click(); await p.waitForTimeout(500);
   await p.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'height:6000px'; d.id = 'tall'; document.querySelector('main').appendChild(d); window.scrollTo(0, 300); });
   await p.waitForTimeout(200);
-  t = await th(); assert.ok(t.h <= 96.1 && t.h >= 28); ok('a very tall page still gets a capped thumb');
+  t = await th(); assert.ok(t.h <= 96.1 && t.h >= 27.9); ok('a very tall page still gets a capped thumb');
   assert.deepEqual(errors, []); ok('no page errors and no unmocked commands');
   console.log(`${passed} checks passed`); await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

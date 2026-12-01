@@ -221,11 +221,30 @@ mod tests {
         );
         assert_eq!(d.history.len(), 2);
         assert_eq!(
-            (&d.history[0].tag, &d.history[0].name, &d.history[0].published, d.history[0].downloads, d.history[0].prerelease, &d.history[0].url),
-            (&"v2".into(), &"Release 2.0".into(), &"2026-10-01".into(), 15, false, &"https://github.com/o/r/releases/tag/v2".into())
+            (
+                &d.history[0].tag,
+                &d.history[0].name,
+                &d.history[0].published,
+                d.history[0].downloads,
+                d.history[0].prerelease,
+                &d.history[0].url
+            ),
+            (
+                &"v2".into(),
+                &"Release 2.0".into(),
+                &"2026-10-01".into(),
+                15,
+                false,
+                &"https://github.com/o/r/releases/tag/v2".into()
+            )
         );
         assert_eq!(
-            (&d.history[1].tag, &d.history[1].notes, d.history[1].prerelease, &d.history[1].url),
+            (
+                &d.history[1].tag,
+                &d.history[1].notes,
+                d.history[1].prerelease,
+                &d.history[1].url
+            ),
             (&"v1".into(), &"First release".into(), true, &"".into())
         );
     }

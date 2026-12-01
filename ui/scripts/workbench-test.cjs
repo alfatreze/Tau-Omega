@@ -21,7 +21,14 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   const pending = async () => { const t = await dp().count() ? await text(dp()) : await text(await openPending()); await closePending(); return t; };
   const pc = () => p.getByRole('region', { name: 'This computer' });
   const text = (loc) => loc.innerText();
-  const openLibrary = async () => { await p.getByRole('button', { name: 'Music', exact: true }).click(); await p.waitForTimeout(400); };
+  const openLibrary = async () => {
+    await p.locator('#sidebar nav .nav-group', { hasText: 'Cores' }).click();
+    await p.waitForTimeout(200);
+    await p.locator('.ov-card', { hasText: /TAU/i }).first().click();
+    await p.waitForTimeout(200);
+    await p.locator('.pv-open', { hasText: /omega/i }).first().click();
+    await p.waitForTimeout(600);
+  };
   const chooseFolder = async () => { await p.getByRole('button', { name: 'Choose folder…' }).click(); await p.waitForTimeout(400); };
 
   // Start sync now only asks when there is a decision (removals, or the slow direct-USB warning); otherwise it just runs.
@@ -36,11 +43,11 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await fresh();
   assert.equal(await p.getByRole('button', { name: 'Sync library' }).count(), 0); ok('old Sync library screen is gone from the menu');
   assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 0); ok('tools are collapsed by default');
-  assert.equal(await p.getByRole('button', { name: 'Meter Lab', exact: true }).count(), 1); ok('Meter Lab is in the main menu, visible without opening Tools & settings');
+  assert.equal(await p.locator('#sidebar nav > button', { hasText: /^(Music|Playlists|Meter Lab|Appearance|Halcyon EQ)$/ }).count(), 0); ok('core music tools moved out of main sidebar');
   await p.getByRole('button', { name: /Tools & settings/ }).click();
   assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 1); ok('tools & settings expands');
   await p.reload(); await p.waitForTimeout(600);
-  assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 1); ok('expanded state is remembered');
+  assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 0); ok('accordions start closed by default on reload');
 
   // --- first run ----------------------------------------------------------
   await fresh(); await openLibrary();
@@ -339,8 +346,8 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => !!document.activeElement?.closest('#sidebar')), true); ok('Tab stays inside the open menu');
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   assert.equal(await p.locator('#sidebar').isVisible(), false); assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Menu'); ok('Escape closes it and returns focus to the Menu button');
-  await p.getByRole('button', { name: 'Menu' }).click(); await p.locator('#sidebar').getByRole('button', { name: 'Music', exact: true }).click(); await p.waitForTimeout(400);
-  assert.equal(await p.locator('#sidebar').isVisible(), false); assert.match(await text(p.locator('main')), /Choose your music folder|On Pocket/); ok('choosing a page closes the menu and shows it');
+  await p.getByRole('button', { name: 'Menu' }).click(); await p.locator('#sidebar nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(400);
+  assert.equal(await p.locator('#sidebar').isVisible(), false); assert.match(await text(p.locator('main')), /Cores|grouped like the openFPGA Library/); ok('choosing a page closes the menu and shows it');
   await p.setViewportSize({ width: 1440, height: 900 });
 
   // --- Help view in sidebar -----------------------------------------------------
@@ -348,7 +355,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   if ((await helpNav.getAttribute('aria-expanded')) !== 'true') await helpNav.click();
   await p.locator('nav button', { hasText: 'Using Tau Omega' }).click();
   assert.equal(await p.getByRole('heading', { name: 'Using Tau Omega' }).count(), 1); ok('Help opens Using Tau Omega view in sidebar');
-  await p.locator('nav button', { hasText: /^Music$/ }).click();
+  await openLibrary();
 
   // --- selection: whole-row click, ranges, select all, filters, sort ------------------------
   await fresh('?connection=card_reader'); await openLibrary(); await chooseFolder();
@@ -460,7 +467,8 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
   // --- Appearance: a new theme can be edited, and a faint one is refused with a reason ---------------
   await fresh();
-  await p.getByRole('button', { name: 'Appearance', exact: true }).click(); await p.waitForTimeout(400);
+  await openLibrary();
+  await p.getByRole('tablist', { name: 'Core sections' }).getByRole('tab', { name: 'Appearance' }).click(); await p.waitForTimeout(400);
   const ap = p.getByRole('region', { name: 'Appearance' });
   assert.equal(await ap.count(), 1); assert.match(await text(ap), /MY THEME/); ok('Appearance opens with a starter theme');
   await p.waitForTimeout(300);

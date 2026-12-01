@@ -14,7 +14,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   const start = async (mode) => { await p.goto(url); await p.evaluate((m) => { localStorage.clear(); if (m) localStorage.setItem('tau.mock.coreDisable', m); }, mode); await p.goto(url); await p.waitForTimeout(1200); };
   const dlg = () => p.getByRole('dialog', { name: /Hide .* from the Pocket/ });
   const cores = () => p.locator('nav .nav-group', { hasText: 'Cores' });
-  const overview = async () => { await cores().click(); await p.waitForTimeout(200); await cores().click(); await p.waitForTimeout(300); };
+  const overview = async () => { await cores().click(); await p.waitForTimeout(300); };
 
   // ---- default: never suggest
   await start(null);
@@ -59,12 +59,11 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await statusSelect.selectOption('all'); await p.waitForTimeout(150);
   assert.ok((await p.locator('.ov-card').count()) > 1); ok('the Status filter narrows to platforms with disabled cores and resets cleanly');
   await p.locator('nav .nav-group', { hasText: /^Card/ }).count();
-  // ---- a disabled core stays in its place, tagged, and can still be fixed
-  const tree = p.getByRole('tree', { name: 'Cores by platform' });
-  await tree.getByRole('button', { name: 'Expand Game Boy Advance' }).click(); await p.waitForTimeout(200);
-  const gbaRow = tree.locator('.nt-core', { hasText: 'GBA' }).filter({ hasNotText: 'GBAlt' });
-  assert.equal(await gbaRow.locator('.nt-off').count(), 1); assert.equal(await gbaRow.getAttribute('class').then((c) => /off/.test(c)), true); ok('in the menu the disabled core stays under its platform, tagged off and dimmed');
-  assert.equal(await gbaRow.locator('.nt-dot').count(), 1); ok('and it still shows the dot for the file it needs');
+  // ---- a disabled core stays hidden from the Favorites sidebar, stays tagged on its platform page, and can still be fixed
+  const expandChev = p.getByRole('button', { name: 'Expand cores' });
+  if ((await expandChev.getAttribute('aria-expanded')) !== 'true') await expandChev.click();
+  await p.waitForTimeout(150);
+  assert.equal(await p.locator('#cores-tree .nt-core', { hasText: 'GBA' }).count(), 0); ok('disabled cores are never listed in the Favorites sidebar');
   await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click(); await p.waitForTimeout(300);
   assert.match(await p.locator('.pv-open', { hasText: 'GBA' }).first().innerText(), /Disabled on the Pocket[\s\S]*Needs 1 file/); ok('the platform page tags it Disabled on the Pocket next to what it needs');
   assert.equal(await p.getByRole('button', { name: /Open GBA to add what it needs, then enable it/ }).count(), 1); ok('a disabled core that still needs a file offers Fix, then enable on its row');
@@ -84,7 +83,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.locator('.cg-warn').count(), 0); assert.equal(await sw0.getAttribute('aria-checked'), 'false'); ok('Cancel leaves it disabled');
 
   // ---- enable again
-  await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(150); await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(300);
+  await overview();
   await p.locator('.dis-bar').getByRole('button', { name: 'Enable all' }).click(); await p.waitForTimeout(600);
   assert.match(await p.locator('.app-toasts').innerText(), /1 core enabled again\. It will not be suggested for hiding again/); ok('enabling says it will not be suggested again');
   assert.equal(await p.locator('#ov-disabled').count(), 0); ok('the Disabled section goes when nothing is disabled');
@@ -95,11 +94,11 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.locator('.pv-open', { hasText: 'GBAlt' }).click(); await p.waitForTimeout(500);
   await p.getByRole('tab', { name: 'Settings' }).click(); await p.waitForTimeout(200);
   await p.getByRole('switch', { name: 'Visible on the Pocket' }).click(); await p.waitForTimeout(600);
-  await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(150); await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(250);
+  await overview();
   await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click(); await p.waitForTimeout(300);
   await p.getByRole('button', { name: 'Enable GBAlt on the Pocket' }).click(); await p.waitForTimeout(600);
   assert.equal(await p.getByRole('button', { name: 'Enable GBAlt on the Pocket' }).count(), 0); assert.doesNotMatch(await p.locator('.pv-list').innerText(), /Disabled on the Pocket/); ok('the Enable button on a platform row turns the core back on');
-  await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(150); await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(250);
+  await overview();
 
   // ---- the Settings switch: it stays on the page
   await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click(); await p.waitForTimeout(300);

@@ -173,9 +173,8 @@ function contrastRatio(rgb1, rgb2) {
   // 8. Check contrast across main views in Light mode
   const viewsToCheck = [
     { nav: /^Card$/ },
+    { nav: /^Cores/ },
     { nav: 'Marketplace' },
-    { nav: /^Music$/ },
-    { nav: 'Appearance' },
     { expand: 'Help', nav: 'Using Tau Omega' },
     { expand: 'Tools & settings', nav: /^Settings$/ },
   ];
@@ -203,7 +202,9 @@ function contrastRatio(rgb1, rgb2) {
   ok('headings and primary buttons meet WCAG AA (>= 4.5:1) contrast across views in Light mode');
 
   // 9. Open Cores + Grid + Game Details in Light mode, and confirm no double scrollbar
-  await p.locator('nav').getByText('Game Boy Advance').click();
+  await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
+  await p.waitForTimeout(250);
+  await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click();
   await p.waitForTimeout(250);
   await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click();
   await p.waitForTimeout(450);

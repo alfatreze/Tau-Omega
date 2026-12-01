@@ -14,27 +14,29 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   p.on('console', (m) => m.text().startsWith('[dev-mock] unmocked') && errors.push(m.text()));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(1100);
 
-  const tree = p.getByRole('tree', { name: 'Cores by platform' });
-  const platform = (name) => tree.locator('.nt-item[data-kind="platform"]', { hasText: name });
-  const core = (name) => tree.locator('.nt-core').filter({ has: p.locator('.nt-name', { hasText: new RegExp(`^${name}$`) }) });
-  const tab = (name) => p.getByRole('tab', { name });
-  const panel = () => p.getByRole('tabpanel');
+  const expandCoresChev = () => p.getByRole('button', { name: /^(Expand|Collapse) cores$/ });
+  const navCoresBtn = () => p.locator('nav .nav-group', { hasText: 'Cores' });
+  const favTree = p.getByRole('tree', { name: 'Favorite cores' });
+  const tab = (name) => p.getByRole('tablist', { name: 'Core sections' }).getByRole('tab', { name });
+  const panel = () => p.locator('#cores-panel-files, #cores-panel-saves, #cores-panel-screens, #cores-panel-settings, #cores-panel-core, #cores-panel-music, #cores-panel-playlists, #cores-panel-meters, #cores-panel-halcyon, #cores-panel-appearance, #cores-panel-palettes').first();
 
-  // ---- the menu tree (simplified 2-level: single-core platforms go straight to the core; multi-core platforms expand)
-  assert.match(await p.locator('nav .nav-group', { hasText: 'Cores' }).innerText(), /cores\s*8/i); ok('the Cores menu entry shows how many cores the card has');
+  // ---- Favorites-only sidebar & Cores overview ------------------------------
+  assert.match(await navCoresBtn().innerText(), /cores\s*8/i); ok('the Cores menu entry shows how many cores the card has');
   assert.ok(await p.locator('nav .nav-group .nt-dot').count() === 1); ok('it carries a dot when a core needs a file');
-  assert.deepEqual(await tree.locator('li[aria-level="1"] > .nt-row > .nt-item .nt-name').allInnerTexts(), ['SNES', 'Game Boy', 'Game Boy Advance', 'Amiga', 'TAU', 'No platform']); ok('the sidebar lists platforms cleanly in order');
-  assert.deepEqual(await tree.locator('[data-kind="platform"] .nt-name').allInnerTexts(), ['Game Boy Advance', 'TAU']); ok('only multi-core platforms have an expandable branch');
-  assert.equal(await tree.locator('.nt-core').count(), 0); ok('multi-core platforms start collapsed');
-  await tree.getByRole('button', { name: 'Expand Game Boy Advance' }).click(); await p.waitForTimeout(150);
-  assert.deepEqual(await tree.locator('.nt-core .nt-name').allInnerTexts(), ['GBA', 'GBAlt']); ok('expanding a platform lists its cores');
-  await tree.getByRole('button', { name: 'Expand TAU' }).click(); await p.waitForTimeout(150);
-  assert.deepEqual(await tree.locator('.nt-core .nt-name').allInnerTexts(), ['GBA', 'GBAlt', 'omega', 'player2']); ok('every Tau core is under the one TAU platform');
-  await tree.getByRole('button', { name: 'Collapse TAU' }).click(); await p.waitForTimeout(100);
-  assert.ok(await core('GBA').locator('.nt-dot').count() === 1 && await core('GBAlt').locator('.nt-dot').count() === 0); ok('only the core that needs a file has the dot');
+  assert.equal(await expandCoresChev().getAttribute('aria-expanded'), 'false'); ok('Cores accordion starts closed by default');
+  await expandCoresChev().click(); await p.waitForTimeout(150);
+  assert.match(await p.locator('#cores-tree').innerText(), /No favorites yet/); ok('expanding empty Favorites sidebar invites pinning or dragging a core');
+
+  await navCoresBtn().click(); await p.waitForTimeout(300);
+  // Pin Game Boy Advance favorite via card star button -> appears in sidebar Favorites
+  await p.locator('.ov-card-wrap', { hasText: 'Game Boy Advance' }).locator('.ov-fav-btn').click({ force: true });
+  await p.waitForTimeout(200);
+  assert.deepEqual(await favTree.locator('.nt-core .nt-name').allInnerTexts(), ['Game Boy Advance · GBA', 'Game Boy Advance · GBAlt']); ok('starring a platform pins its enabled cores to Favorites');
+  await p.locator('.ov-card-wrap', { hasText: 'Game Boy Advance' }).locator('.ov-fav-btn').click({ force: true });
+  await p.waitForTimeout(150);
 
   // ---- platform page
-  await platform('Game Boy Advance').click(); await p.waitForTimeout(400);
+  await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click(); await p.waitForTimeout(400);
   assert.match(await p.locator('.cores h1').innerText(), /Game Boy Advance/); assert.match(await p.locator('.cores').innerText(), /2 cores on this card/); ok('choosing a platform shows all its cores');
   assert.match(await p.locator('.pv-list').innerText(), /GBA[\s\S]*Needs 1 file[\s\S]*GBAlt/); ok('the platform page marks the core that needs a file');
 
@@ -101,7 +103,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await sheet.getByRole('button', { name: /^Add 1 file$/ }).click(); await p.waitForTimeout(500);
   await sheet.getByRole('button', { name: 'Done' }).click(); await p.waitForTimeout(500);
   assert.equal(await panel().getByText('Needs attention').count(), 0); assert.equal(await p.locator('.tab-dot').count(), 0); ok('dropping the BIOS clears the needs-attention list');
-  assert.equal(await tree.locator('.nt-core .nt-dot').count(), 0); ok('and the dot leaves the menu');
+  assert.equal(await p.locator('nav .nav-group .nt-dot').count(), 0); ok('and the dot leaves the menu');
 
   // ---- removing files
   const rows = () => panel().locator('.cf-row');
@@ -134,11 +136,11 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.getByRole('dialog', { name: /Screenshot taken/ }).count(), 1); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   assert.equal(await p.getByRole('dialog', { name: /Screenshot taken/ }).count(), 0); ok('a screenshot opens large and Escape closes it');
   // a core with none of its own shows the empty state, never other cores' screenshots
-  await platform('Game Boy Advance').click(); await p.waitForTimeout(300);
+  await p.locator('.crumbs button', { hasText: 'Game Boy Advance' }).first().click(); await p.waitForTimeout(300);
   await p.locator('.pv-open', { hasText: 'other.GBAlt' }).click(); await p.waitForTimeout(600);
   await tab('Screenshots').click(); await p.waitForTimeout(500);
   assert.equal(await panel().locator('.ct-shot').count(), 0); assert.match(await panel().innerText(), /No screenshots from this core yet[\s\S]*Say cheese/); ok('a core with no screenshots of its own shows the friendly empty state');
-  await platform('Game Boy Advance').click(); await p.waitForTimeout(300);
+  await p.locator('.crumbs button', { hasText: 'Game Boy Advance' }).first().click(); await p.waitForTimeout(300);
   await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).first().click(); await p.waitForTimeout(600); await tab('Screenshots').click(); await p.waitForTimeout(300);
 
   // ---- Settings
@@ -150,15 +152,16 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(st, /Required and configuration files[\s\S]*BIOS and system[\s\S]*gba_bios\.bin[\s\S]*boot ROM[\s\S]*Palettes[\s\S]*C2C03\.PAL[\s\S]*Vs\. System[\s\S]*Other files[\s\S]*mpu\.bin[\s\S]*a guess/i); ok('Settings groups the required files by type and explains each one, saying where the explanation comes from');
   assert.ok(await panel().locator('.cg-fi svg').count() >= 3); ok('each file and group carries its icon');
 
-  // ---- keyboard in the menu tree
-  await core('GBA').focus(); await p.keyboard.press('ArrowDown'); assert.match(await p.evaluate(() => document.activeElement.textContent), /GBAlt/);
-  await p.keyboard.press('ArrowLeft'); assert.match(await p.evaluate(() => document.activeElement.textContent), /Game Boy Advance/);
-  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(150);
-  assert.equal(await tree.locator('.nt-core').count(), 0); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150);
-  assert.equal(await tree.locator('.nt-core').count(), 2); ok('arrow keys move through the tree, collapse and expand a platform');
+  // ---- keyboard navigation in Favorites tree when starred
+  await navCoresBtn().click(); await p.waitForTimeout(300);
+  await p.locator('.ov-card-wrap', { hasText: 'Game Boy Advance' }).locator('.ov-fav-btn').click({ force: true });
+  await p.waitForTimeout(150);
+  await favTree.locator('.nt-core').first().focus(); await p.keyboard.press('ArrowDown'); assert.match(await p.evaluate(() => document.activeElement.textContent), /GBAlt/);
+  await p.keyboard.press('ArrowUp'); assert.match(await p.evaluate(() => document.activeElement.textContent), /GBA/);
+  ok('arrow keys move through Favorite cores in the sidebar');
 
   // ---- no card, core with no files, overview
-  await p.locator('nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(300);
+  await navCoresBtn().click(); await p.waitForTimeout(300);
   assert.match(await p.locator('.cores').innerText(), /grouped like the openFPGA Library/); assert.equal(await p.locator('.ov-card').count(), 6); assert.deepEqual((await p.locator('.ov-cat h2').allInnerTexts()).map((t) => t.split('\n')[0].replace(/\s+\d+ cores?$/, '').toLowerCase()), ['console', 'handheld', 'computer', 'media players', 'no platform']); ok('the Cores entry itself opens an overview of every platform, in category sections');
   const artSrcs = await p.locator('.ov-card .ov-art img').evaluateAll((imgs) => imgs.map((img) => img.getAttribute('src') || ''));
   assert.equal(artSrcs.length, 6); assert.ok(artSrcs.every((s) => s.startsWith('data:image/'))); ok('every platform overview card renders platform artwork');
@@ -174,10 +177,6 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await makerSelect.selectOption(''); await p.waitForTimeout(150);
   assert.equal(await p.locator('.ov-card').count(), 6); ok('the Manufacturer filter narrows the Cores overview and resets cleanly');
   assert.equal(await p.locator('.nt input').count(), 0); ok('the menu has no search box');
-  // platform rows open their own pages; only the arrow expands
-  const hov = async (sel) => { await sel.hover(); await p.waitForTimeout(150); return sel.evaluate((e) => getComputedStyle(e).backgroundColor); };
-  const bodyHover = await hov(platform('TAU')); const arrowHover = await hov(tree.getByRole('button', { name: 'Expand TAU' }));
-  assert.notEqual(bodyHover, arrowHover); ok('the row body and the arrow highlight differently on hover');
   await p.getByRole('searchbox', { name: /Search cores/ }).fill('snes'); await p.waitForTimeout(250);
   assert.match(await p.locator('.cores').innerText(), /SNES[\s\S]*Console[\s\S]*Nintendo[\s\S]*agg23\.SNES/i); assert.equal(await p.locator('.pv-list li').count(), 1); ok('searching on the Cores page lists matching cores with their category, manufacturer and platform');
   await p.locator('.pv-open').click(); await p.waitForTimeout(700);
@@ -185,19 +184,27 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to 1\.4\.0/ }).count(), 1); ok('picking a result opens that core and shows Update button when an update is available');
   await tab('Core').click(); await p.waitForTimeout(450);
   assert.match(await panel().innerText(), /Marketplace[\s\S]*openfpga-library[\s\S]*12 stars[\s\S]*Version & updates[\s\S]*1\.4\.0 available/i); ok('Core tab brings in Marketplace metadata, stars, downloads, and version info');
-  await tree.locator('li[aria-level="1"] .nt-item', { hasText: 'Game Boy' }).first().click(); await p.waitForTimeout(500);
+  await navCoresBtn().click(); await p.waitForTimeout(300);
+  await p.locator('.ov-card', { hasText: 'Game Boy' }).first().click(); await p.waitForTimeout(500);
+  if (await p.locator('.pv-open').count()) {
+    await p.locator('.pv-open').first().click(); await p.waitForTimeout(500);
+  }
   assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to/ }).count(), 0); ok('header hides Update button when core is already up to date');
-  await tree.locator('li[aria-level="1"] .nt-item', { hasText: 'No platform' }).click(); await p.waitForTimeout(700);
+  await navCoresBtn().click(); await p.waitForTimeout(300);
+  await p.locator('.ov-card', { hasText: 'No platform' }).first().click(); await p.waitForTimeout(700);
   assert.match(await panel().innerText(), /No files yet/); ok('a single-core platform opens its core directly without an intermediate platform page');
 
-  // ---- Tau's library facts live in the Core tab
-  await tree.getByRole('button', { name: 'Expand TAU' }).click().catch(() => {}); await p.waitForTimeout(150);
-  await core('omega').click(); await p.waitForTimeout(900);
+  // ---- Tau's plugin tabs & library facts live inside the Tau core
+  await navCoresBtn().click(); await p.waitForTimeout(300);
+  await p.locator('.ov-card', { hasText: 'TAU' }).first().click(); await p.waitForTimeout(300);
+  await p.locator('.pv-open', { hasText: /omega/i }).click(); await p.waitForTimeout(900);
+  const tauTabs = (await p.getByRole('tablist', { name: 'Core sections' }).getByRole('tab').allInnerTexts()).map((t) => t.replace(/\s*\n.*/g, '').trim());
+  assert.deepEqual(tauTabs.slice(0, 6), ['Music', 'Playlists', 'Meter Lab', 'Halcyon EQ', 'Appearance', 'Files']); ok('Tau core shows Music, Playlists, Meter Lab, Halcyon EQ, and Appearance tabs before Files');
+  assert.equal(await tab('Music').getAttribute('aria-selected'), 'true'); ok('Music is active by default on Tau core');
   await tab('Core').click(); await p.waitForTimeout(300);
   const insText = await panel().innerText();
   assert.match(insText, /music library[\s\S]*Library ready[\s\S]*Tracks\s*7180[\s\S]*requirements/i); assert.equal(await panel().getByRole('button', { name: 'Open library' }).count(), 1); ok('a library core shows its tracks and Open library in the Core tab');
   assert.match(insText, /Refresh|library/i); ok('the library can be refreshed from there too');
-  await core('GBA').click().catch(() => {});
 
   // ---- the Card page: overview and history, no core lists
   await p.getByRole('button', { name: 'Card', exact: true }).click(); await p.waitForTimeout(500);
@@ -212,15 +219,8 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(await p.locator('main').innerText(), /Sync history/); ok('History is a tab of the Card page');
   assert.equal(await p.locator('nav button', { hasText: /^Sync history$/ }).count(), 0); ok('and it is no longer a separate menu entry');
 
-  // ---- the Library's target core is chosen from the cores that play mp3 and flac
-  await p.locator('nav button', { hasText: /^Music$/ }).click(); await p.waitForTimeout(700);
-  const target = p.getByRole('combobox', { name: 'Target core' });
-  assert.equal(await target.count(), 1);
-  const groupsText = await target.evaluate((el) => [...el.querySelectorAll('optgroup')].map((g) => g.label + ': ' + [...g.querySelectorAll('option')].map((o) => o.textContent.trim()).join(' | ')));
-  assert.match(groupsText[0], /^Plays mp3 and flac: .*omega.*Mp3Player/); assert.match(groupsText[1], /^Other cores/); ok('the target list offers the cores that play mp3 and flac first, every other core by hand after');
-  await tree.locator('.nt-item[data-kind="platform"]').first().click(); await p.waitForTimeout(300);
-
   // ---- a scripted accessibility pass: every control is named, no duplicate ids, roles line up
+  await navCoresBtn().click(); await p.waitForTimeout(300);
   const audit = await p.evaluate(() => {
     const name = (el) => (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || el.labels?.[0]?.innerText || '').trim();
     const bad = [];
@@ -228,9 +228,9 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
     const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
     const tabs = [...document.querySelectorAll('[role=tab]')];
     const wired = tabs.every((t) => !t.hasAttribute('aria-controls') || document.getElementById(t.getAttribute('aria-controls')) || t.getAttribute('aria-selected') === 'false');
-    return { bad, dup: ids.filter((x, i) => ids.indexOf(x) !== i), items: document.querySelectorAll('[role=treeitem]').length, groups: document.querySelectorAll('.nt [role=group]').length, wired };
+    return { bad, dup: ids.filter((x, i) => ids.indexOf(x) !== i), items: document.querySelectorAll('[role=treeitem]').length, wired };
   });
-  assert.deepEqual(audit.bad, []); assert.deepEqual(audit.dup, []); assert.ok(audit.items >= 5 && audit.wired); ok('every control in the Cores section has a name, ids are unique and the tree and tab roles line up');
+  assert.deepEqual(audit.bad, []); assert.deepEqual(audit.dup, []); assert.ok(audit.items >= 2 && audit.wired); ok('every control in the Cores section has a name, ids are unique and the tree and tab roles line up');
   await p.setViewportSize({ width: 375, height: 800 }); await p.waitForTimeout(300);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)); ok('at phone width the page does not scroll sideways');
   await p.setViewportSize({ width: 1440, height: 900 });

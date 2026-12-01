@@ -19,10 +19,11 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.waitForTimeout(1000);
 
   // Navigate to Cores -> Game Boy Advance -> Spiritualized.GBA
-  const tree = p.getByRole('tree', { name: 'Cores by platform' });
-  await tree.getByRole('button', { name: 'Expand Game Boy Advance' }).click();
-  await p.waitForTimeout(150);
-  await tree.locator('.nt-core .nt-name', { hasText: /^GBA$/ }).click();
+  await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
+  await p.waitForTimeout(300);
+  await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click();
+  await p.waitForTimeout(300);
+  await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click();
   await p.waitForTimeout(900);
 
   const panel = () => p.getByRole('tabpanel');
@@ -206,7 +207,9 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   });
   await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
   await p.waitForTimeout(250);
-  await tree.locator('.nt-core .nt-name', { hasText: /^GBA$/ }).click();
+  await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click();
+  await p.waitForTimeout(250);
+  await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click();
   await p.waitForTimeout(500);
   await panel().locator('.cf-row', { hasText: 'Boktai 2' }).first().locator('.cf-row-main').click();
   await p.waitForTimeout(400);
@@ -230,7 +233,9 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.evaluate(() => window.__tauMock.resetMockRoms());
   await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
   await p.waitForTimeout(250);
-  await tree.locator('.nt-core .nt-name', { hasText: /^GBA$/ }).click();
+  await p.locator('.ov-card', { hasText: 'Game Boy Advance' }).click();
+  await p.waitForTimeout(250);
+  await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).click();
   await p.waitForTimeout(450);
 
   // 3. Open GameArtworkPickerSheet on Boktai 2

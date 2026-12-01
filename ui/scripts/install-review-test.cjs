@@ -59,6 +59,9 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
   // ---- several builds from the Builds page
   await start(true);
+  const devBtn = p.locator('nav button.nav-group', { hasText: /Developer tools/ });
+  if ((await devBtn.getAttribute('aria-expanded')) !== 'true') await devBtn.click();
+  await p.waitForTimeout(150);
   await p.locator('nav button', { hasText: /^Builds$/ }).click(); await p.waitForTimeout(400);
   await p.getByLabel('Build folder').fill('/Users/dev/builds'); await p.getByRole('button', { name: 'Use this folder' }).click(); await p.waitForTimeout(600);
   await p.getByLabel('Select TAU_DEV_113.zip to install with others').check(); await p.getByLabel('Select TAU_DEV_112.zip to install with others').check(); await p.waitForTimeout(200);
