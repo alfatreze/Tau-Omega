@@ -381,3 +381,93 @@ export const vaultListDerivations = (baseSha256: string | null = null) =>
   invoke<import('./generated').DerivationRecipe[]>('vault_list_derivations', { baseSha256 });
 export const vaultPlanBoundMove = (rootDir: string, fromRel: string, toRel: string) =>
   invoke<import('./generated').BoundMovePlan>('vault_plan_bound_move', { rootDir, fromRel, toRel });
+
+// M3 · v0.9: Modular Target Packs, Card Setup Wizard, RomM Adapter, 1G1R & 3-Way Save Sync
+export const packsCatalog = () =>
+  invoke<import('./generated').PackCatalogEntry[]>('packs_catalog');
+export const packsSetEnabled = (packId: string, enabled: boolean) =>
+  invoke<import('./generated').PackCatalogEntry[]>('packs_set_enabled', { packId, enabled });
+export const cardDetectCandidates = (card: string) =>
+  invoke<import('./generated').CardDetectionResult>('card_detect_candidates', { card });
+export const cardConfirmBinding = (args: {
+  card: string;
+  hardwareId: string;
+  revisionId?: string | null;
+  stackId?: string | null;
+  layoutMode: import('./generated').CardLayoutMode;
+}) => invoke<import('./generated').TargetCardInspect>('card_confirm_binding', {
+  card: args.card,
+  hardwareId: args.hardwareId,
+  revisionId: args.revisionId ?? null,
+  stackId: args.stackId ?? null,
+  layoutMode: args.layoutMode,
+});
+export const cardInspectTarget = (card: string) =>
+  invoke<import('./generated').TargetCardInspect>('card_inspect_target', { card });
+export const cardListBindings = () =>
+  invoke<import('./generated').CardBindingRecord[]>('card_list_bindings');
+
+export type RommConnectResult = {
+  source: import('./generated').LibrarySourceConfig;
+  items_synced: number;
+  platforms_count: number;
+};
+
+export const rommConnectAndSync = (args: {
+  sourceId: string;
+  name: string;
+  baseUrl: string;
+  username?: string | null;
+  secretToken?: string | null;
+}) => invoke<RommConnectResult>('romm_connect_and_sync', {
+  sourceId: args.sourceId,
+  name: args.name,
+  baseUrl: args.baseUrl,
+  username: args.username ?? null,
+  secretToken: args.secretToken ?? null,
+});
+
+export const vaultFilter1g1r = (
+  sourceId: string | null = null,
+  policy: import('./generated').OneG1RPolicy | null = null,
+) => invoke<import('./generated').OneG1RResult>('vault_filter_1g1r', { sourceId, policy });
+
+export const saveSyncPlan = (args: {
+  gameKey: string;
+  targetId: string;
+  cardPath: string;
+  cardSavePath: string;
+  vaultSavePath: string;
+  cardFormat: import('./generated').SaveFormat;
+  vaultFormat: import('./generated').SaveFormat;
+}) => invoke<import('./generated').SaveSyncPlan>('save_sync_plan', args);
+
+export const saveSyncExecute = (args: {
+  gameKey: string;
+  targetId: string;
+  cardPath: string;
+  cardSavePath: string;
+  vaultSavePath: string;
+  cardFormat: import('./generated').SaveFormat;
+  vaultFormat: import('./generated').SaveFormat;
+  direction: import('./generated').SaveSyncDirection;
+}) => invoke<import('./generated').SaveSyncPlan>('save_sync_execute', args);
+
+export type StoredMetadataLock = {
+  item_key: string;
+  field_name: string;
+  provider_id: string;
+  locked: boolean;
+  value_json: string;
+  updated_at: number;
+};
+
+export const metadataLocksList = (itemKey: string) =>
+  invoke<StoredMetadataLock[]>('metadata_locks_list', { itemKey });
+export const metadataLockUpsert = (args: {
+  itemKey: string;
+  fieldName: string;
+  providerId: string;
+  locked: boolean;
+  valueJson: string;
+}) => invoke<StoredMetadataLock>('metadata_lock_upsert', args);

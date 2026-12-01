@@ -85,3 +85,4 @@ jobs:
           NODE_PATH=$(npm root -g) node scripts/music-flags-test.cjs
           NODE_PATH=$(npm root -g) node scripts/activity-test.cjs
           NODE_PATH=$(npm root -g) node scripts/library-vault-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/m3-packs-wizard-test.cjs

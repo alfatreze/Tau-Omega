@@ -364,7 +364,7 @@ let mockVaultItems: import('./generated').VaultItemRecord[] = [
     rel_path: 'nds/Mario Kart DS (USA).nds',
     platform_id: 'nds',
     title: 'Mario Kart DS (USA)',
-    canonical_title: null,
+    canonical_title: 'Mario Kart DS (USA)',
     region: 'USA',
     bytes: 33_554_432,
     hash_method: null,
@@ -375,14 +375,181 @@ let mockVaultItems: import('./generated').VaultItemRecord[] = [
     dat_verified: false,
     updated_at_unix: nowSecs() - 2400,
   },
+  {
+    source_id: 'local-default',
+    rel_path: 'nds/Mario Kart DS (Japan).nds',
+    platform_id: 'nds',
+    title: 'Mario Kart DS (Japan)',
+    canonical_title: 'Mario Kart DS (Japan)',
+    region: 'Japan',
+    bytes: 33_554_432,
+    hash_method: null,
+    raw_crc32: null,
+    raw_sha256: null,
+    normalized_crc32: null,
+    normalized_sha256: null,
+    dat_verified: false,
+    updated_at_unix: nowSecs() - 2500,
+  },
 ];
 
 let mockDerivations: import('./generated').DerivationRecipe[] = [];
 
+const queryCardParam = (): string | null =>
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('card') : null;
+
+let mockPacks: import('./generated').PackCatalogEntry[] = [
+  {
+    id: 'analogue_pocket',
+    kind: 'hardware',
+    version: '0.9.0',
+    name: 'Analogue Pocket',
+    short_name: 'Pocket',
+    summary: 'OpenFPGA handheld with microSD core bundles, managed saves, screenshots & Tau Music Library.',
+    manufacturer_or_repo: 'Analogue',
+    topology: 'multi_core_host',
+    transports: ['sd_library'],
+    compatible_stacks: [],
+    revisions: [],
+    safety_notices: [],
+    builtin: true,
+    default_enabled: true,
+    enabled: true,
+    sha256: 'mock-pocket-sha',
+  },
+  {
+    id: 'game_bub',
+    kind: 'hardware',
+    version: '0.9.0',
+    name: 'Game Bub',
+    short_name: 'Game Bub',
+    summary: 'Open-source FPGA handheld supporting /cores/, /system/ BIOS assets, and RP2350/UF2 firmware drops.',
+    manufacturer_or_repo: 'Game Bub (Beta)',
+    topology: 'multi_core_host',
+    transports: ['sd_library', 'uf2_bootloader'],
+    compatible_stacks: [],
+    revisions: [],
+    safety_notices: [],
+    builtin: true,
+    default_enabled: false,
+    enabled: false,
+    sha256: 'mock-gamebub-sha',
+  },
+  {
+    id: 'dspico',
+    kind: 'hardware',
+    version: '0.9.0',
+    name: 'DSpico',
+    short_name: 'DSpico',
+    summary: 'Open-source RP2040 Nintendo DS/DSi flashcart pairing USB RPI-RP2 UF2 firmware with FAT32 SD loader stacks.',
+    manufacturer_or_repo: 'LNH Team',
+    topology: 'system_or_cart',
+    transports: ['sd_library', 'uf2_bootloader'],
+    compatible_stacks: ['pico_loader'],
+    revisions: [
+      {
+        id: 'rp2040_std',
+        label: 'Standard RP2040 Cart',
+        visual_cue: 'RP2040 USB-C / BOOTSEL pads',
+        incompatible_stacks: [],
+        firmware_filename_override: 'DSpico.uf2',
+      },
+    ],
+    safety_notices: [
+      {
+        id: 'dspico_uf2_eject',
+        severity: 'info',
+        when: 'pre_firmware',
+        title: 'Eject microSD before UF2 flashing',
+        body: 'DSpico enters RP2040 RPI-RP2 bootloader mode when booted without a microSD card (or with BOOTSEL held).',
+      },
+    ],
+    builtin: true,
+    default_enabled: false,
+    enabled: false,
+    sha256: 'mock-dspico-sha',
+  },
+  {
+    id: 'pico_loader',
+    kind: 'stack',
+    version: '0.9.0',
+    name: 'Pico Loader',
+    short_name: 'Pico Loader',
+    summary: 'Native DSpico ARM7/ARM9 loader, Pico Launcher menu, AP patch list & cheat DB support.',
+    manufacturer_or_repo: 'LNH-team/pico-loader',
+    topology: null,
+    transports: ['sd_library'],
+    compatible_stacks: [],
+    revisions: [],
+    safety_notices: [],
+    builtin: true,
+    default_enabled: false,
+    enabled: false,
+    sha256: 'mock-picoloader-sha',
+  },
+];
+
+const mockCardBindings = new Map<string, import('./generated').CardBindingRecord>();
+let mockMetadataLocks: { item_key: string; field_name: string; provider_id: string; locked: boolean; value_json: string; updated_at: number }[] = [];
+
+function inspectMockTarget(card: string, binding: import('./generated').CardBindingRecord | null): import('./generated').TargetCardInspect {
+  const hwId = binding?.hardware_id ?? (/dspico/i.test(card) ? 'dspico' : 'analogue_pocket');
+  if (hwId === 'dspico') {
+    return {
+      hardware_id: 'dspico',
+      hardware_name: 'DSpico',
+      revision_id: binding?.revision_id ?? 'rp2040_std',
+      stack_id: binding?.stack_id ?? 'pico_loader',
+      stack_name: 'Pico Loader',
+      topology: 'system_or_cart',
+      transports: ['sd_library', 'uf2_bootloader'],
+      loader_files: [
+        { rel_path: '_picoboot.nds', present: true, required: true, note: '' },
+        { rel_path: '_pico/picoLoader7.bin', present: true, required: true, note: '' },
+        { rel_path: '_pico/picoLoader9.bin', present: true, required: true, note: '' },
+        { rel_path: '_pico/aplist.bin', present: true, required: true, note: '' },
+        { rel_path: '_pico/savelist.bin', present: false, required: true, note: '' },
+      ],
+      rom_count: 14,
+      save_count: 6,
+      cheat_db_present: true,
+      optional_blobs: [
+        { rel_path: '_pico/biosnds7.rom', present: false, required: false, note: 'Optional ARM7 BIOS for DSiWare' },
+      ],
+      safety_notices: mockPacks.find((p) => p.id === 'dspico')?.safety_notices ?? [],
+      firmware_hint: 'Eject microSD (or hold BOOTSEL) and plug USB to mount RPI-RP2, then drop DSpico.uf2.',
+    };
+  }
+  const isGb = hwId === 'game_bub';
+  return {
+    hardware_id: hwId,
+    hardware_name: isGb ? 'Game Bub' : 'Analogue Pocket',
+    revision_id: binding?.revision_id ?? null,
+    stack_id: null,
+    stack_name: null,
+    topology: 'multi_core_host',
+    transports: isGb ? ['sd_library', 'uf2_bootloader'] : ['sd_library'],
+    loader_files: [],
+    rom_count: 0,
+    save_count: 0,
+    cheat_db_present: false,
+    optional_blobs: [],
+    safety_notices: [],
+    firmware_hint: '',
+  };
+}
+
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
-  get_recent_cards: () => [CARD],
-  list_mounted_cards: () => (mounted ? [CARD] : []),
+  get_recent_cards: () => {
+    const qc = queryCardParam();
+    return qc ? [qc, CARD] : [CARD];
+  },
+  list_mounted_cards: () => {
+    const qc = queryCardParam();
+    if (!mounted) return [];
+    return qc ? [qc, CARD] : [CARD];
+  },
   get_manual_players: () => [],
   inspect_card: () => {
     const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('card_cores') : null;
@@ -1327,6 +1494,183 @@ const handlers: Record<string, (args: any) => unknown> = {
       },
     ],
   }),
+  packs_catalog: () => {
+    if ((globalThis as { __device?: string }).__device === 'game_bub') {
+      mockPacks = mockPacks.map((p) => (p.id === 'game_bub' ? { ...p, enabled: true } : p));
+    }
+    return mockPacks;
+  },
+  packs_set_enabled: (a) => {
+    const id = String(a.packId);
+    const enabled = !!a.enabled;
+    if (!enabled && id === 'analogue_pocket') {
+      const otherEnabled = mockPacks.some((p) => p.kind === 'hardware' && p.id !== 'analogue_pocket' && p.enabled);
+      if (!otherEnabled) {
+        throw { code: 4, message: 'Analogue Pocket cannot be disabled while no other hardware system is enabled.' };
+      }
+    }
+    mockPacks = mockPacks.map((p) => (p.id === id ? { ...p, enabled } : p));
+    if (enabled && id === 'dspico') {
+      mockPacks = mockPacks.map((p) => (p.id === 'pico_loader' ? { ...p, enabled: true } : p));
+    }
+    return mockPacks;
+  },
+  card_detect_candidates: (a) => {
+    const card = String(a.card || CARD);
+    const key = card.replace(/\/+$/, '');
+    const isGameBubMode = (globalThis as { __device?: string }).__device === 'game_bub';
+    if (!mockCardBindings.has(CARD)) {
+      mockCardBindings.set(CARD, {
+        card_key: CARD,
+        card_label: 'Pocket',
+        hardware_id: isGameBubMode ? 'game_bub' : 'analogue_pocket',
+        revision_id: null,
+        stack_id: null,
+        layout_mode: 'keep_existing',
+        confirmed_at: nowSecs() - 100,
+      });
+    }
+    const existing = mockCardBindings.get(key) ?? null;
+    const candidates: import('./generated').DetectionCandidate[] = /dspico/i.test(key)
+      ? [{
+          hardware_id: 'dspico',
+          stack_id: 'pico_loader',
+          confidence: 'high',
+          reasons: ['Found /_picoboot.nds', 'Found /_pico/picoLoader9.bin', 'Found /_pico/aplist.bin'],
+        }]
+      : /blank/i.test(key)
+        ? []
+        : [{
+            hardware_id: isGameBubMode ? 'game_bub' : 'analogue_pocket',
+            stack_id: null,
+            confidence: 'high',
+            reasons: ['Found system cores directory'],
+          }];
+    return { card_key: key, binding: existing, candidates, needs_wizard: !existing };
+  },
+  card_confirm_binding: (a) => {
+    const card = String(a.card || CARD);
+    const key = card.replace(/\/+$/, '');
+    const hwId = String(a.hardwareId || 'analogue_pocket');
+    const stId = a.stackId ? String(a.stackId) : null;
+    mockPacks = mockPacks.map((p) =>
+      p.id === hwId || (stId && p.id === stId) ? { ...p, enabled: true } : p,
+    );
+    const rec: import('./generated').CardBindingRecord = {
+      card_key: key,
+      card_label: key.split('/').pop() ?? key,
+      hardware_id: hwId,
+      revision_id: a.revisionId ? String(a.revisionId) : null,
+      stack_id: stId,
+      layout_mode: (a.layoutMode as import('./generated').CardLayoutMode) ?? 'keep_existing',
+      confirmed_at: nowSecs(),
+    };
+    mockCardBindings.set(key, rec);
+    return inspectMockTarget(key, rec);
+  },
+  card_inspect_target: (a) => {
+    const card = String(a.card || CARD).replace(/\/+$/, '');
+    return inspectMockTarget(card, mockCardBindings.get(card) ?? null);
+  },
+  card_list_bindings: () => [...mockCardBindings.values()],
+  romm_connect_and_sync: (a) => {
+    const baseUrl = String(a.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(baseUrl)) {
+      throw { code: 4, message: 'RomM server URL must start with http:// or https://.' };
+    }
+    const id = String(a.sourceId || 'romm-main');
+    const name = String(a.name || 'Home RomM');
+    const source: import('./generated').LibrarySourceConfig = {
+      id,
+      kind: 'romm',
+      name,
+      location: baseUrl,
+      enabled: true,
+      capabilities: {
+        offline_available: false,
+        supports_collections: true,
+        supports_saves_sync: true,
+        requires_auth: !!a.secretToken,
+      },
+    };
+    mockLibrarySources = [...mockLibrarySources.filter((s) => s.id !== id), source];
+    const syncedItem: import('./generated').VaultItemRecord = {
+      source_id: id,
+      rel_path: 'nds/Pokemon HeartGold Version (USA).nds',
+      platform_id: 'nds',
+      title: 'Pokemon HeartGold Version (USA)',
+      canonical_title: 'Pokemon HeartGold Version (USA)',
+      region: 'USA',
+      bytes: 134_217_728,
+      hash_method: null,
+      raw_crc32: 'dead1234',
+      raw_sha256: null,
+      normalized_crc32: null,
+      normalized_sha256: null,
+      dat_verified: false,
+      updated_at_unix: nowSecs(),
+    };
+    mockVaultItems = [...mockVaultItems.filter((it) => it.source_id !== id), syncedItem];
+    return { source, items_synced: 1, platforms_count: 1 };
+  },
+  vault_filter_1g1r: (a) => {
+    const sid = a.sourceId ? String(a.sourceId) : null;
+    const pool = sid ? mockVaultItems.filter((it) => it.source_id === sid) : mockVaultItems;
+    const byKey = new Map<string, import('./generated').VaultItemRecord>();
+    for (const it of pool) {
+      const base = (it.canonical_title || it.title).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+      const k = `${it.platform_id ?? ''}:${base}`;
+      const cur = byKey.get(k);
+      if (!cur || ((it.region ?? '').includes('USA') && !(cur.region ?? '').includes('USA'))) {
+        byKey.set(k, it);
+      }
+    }
+    const kept_items = [...byKey.values()];
+    return {
+      total_count: pool.length,
+      kept_count: kept_items.length,
+      excluded_count: Math.max(0, pool.length - kept_items.length),
+      kept_items,
+    };
+  },
+  save_sync_plan: () => ({
+    state: 'card_newer',
+    recommended_direction: 'card_to_vault',
+    card_sha256: 'aaaa1111'.repeat(8),
+    vault_sha256: 'bbbb2222'.repeat(8),
+    base_sha256: 'bbbb2222'.repeat(8),
+    card_bytes: 524_288,
+    vault_bytes: 65_536,
+    normalized_bytes: 65_536,
+    note: 'Card changed since last sync while Vault matches baseline (normalized across formats).',
+  }),
+  save_sync_execute: () => ({
+    state: 'in_sync',
+    recommended_direction: 'noop',
+    card_sha256: 'aaaa1111'.repeat(8),
+    vault_sha256: 'aaaa1111'.repeat(8),
+    base_sha256: 'aaaa1111'.repeat(8),
+    card_bytes: 65_536,
+    vault_bytes: 65_536,
+    normalized_bytes: 65_536,
+    note: 'Card and Vault saves match byte-for-byte after format normalization.',
+  }),
+  metadata_locks_list: (a) => mockMetadataLocks.filter((l) => l.item_key === String(a.itemKey)),
+  metadata_lock_upsert: (a) => {
+    const rec = {
+      item_key: String(a.itemKey),
+      field_name: String(a.fieldName),
+      provider_id: String(a.providerId),
+      locked: !!a.locked,
+      value_json: String(a.valueJson),
+      updated_at: nowSecs(),
+    };
+    mockMetadataLocks = [
+      ...mockMetadataLocks.filter((l) => !(l.item_key === rec.item_key && l.field_name === rec.field_name)),
+      rec,
+    ];
+    return rec;
+  },
 };
 
 export function installDevMock() {

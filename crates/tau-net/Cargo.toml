@@ -7,6 +7,7 @@ description = "The only network code in Tau Omega: the GitHub release check and 
 
 [dependencies]
 tau-core = { path = "../tau-core", features = ["serde"] }
+tau-engine = { path = "../tau-engine", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 ureq = "3"
 serde_json = "1.0"

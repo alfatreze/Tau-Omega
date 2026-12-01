@@ -11,6 +11,7 @@ pub mod github_source;
 pub mod image_packs;
 pub mod libretro_thumbs;
 pub mod marketplace;
+pub mod romm;
 pub mod tau_source;
 
 use std::{path::PathBuf, time::Duration};

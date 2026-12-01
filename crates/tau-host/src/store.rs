@@ -23,7 +23,19 @@ use tau_engine::{
     },
     patch::{DerivationRecipe, PatchFormat},
     policy::{FieldProvenance, PolicyEntry, PolicyScope},
+    save_sync::SaveSyncBaseline,
+    target_pack::{CardBindingRecord, CardLayoutMode, InstalledPackRecord, PackKind},
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StoredMetadataLock {
+    pub item_key: String,
+    pub field_name: String,
+    pub provider_id: String,
+    pub locked: bool,
+    pub value_json: String,
+    pub updated_at: i64,
+}
 
 #[derive(Debug)]
 pub enum HostError {
@@ -234,6 +246,99 @@ impl HostStore {
             )?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 3 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS installed_packs (
+                    pack_id TEXT PRIMARY KEY,
+                    pack_kind TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    manifest_json TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    installed_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS card_bindings (
+                    card_key TEXT PRIMARY KEY,
+                    card_label TEXT NOT NULL,
+                    hardware_id TEXT NOT NULL,
+                    revision_id TEXT,
+                    stack_id TEXT,
+                    layout_mode TEXT NOT NULL,
+                    confirmed_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS save_sync_baselines (
+                    game_key TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    card_key TEXT NOT NULL,
+                    base_sha256 TEXT NOT NULL,
+                    card_sha256 TEXT NOT NULL,
+                    vault_sha256 TEXT NOT NULL,
+                    synced_at INTEGER NOT NULL,
+                    PRIMARY KEY (game_key, target_id, card_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS metadata_locks (
+                    item_key TEXT NOT NULL,
+                    field_name TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    locked INTEGER NOT NULL,
+                    value_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (item_key, field_name)
+                );
+                "#,
+            )?;
+
+            let existing_packs: i64 =
+                conn.query_row("SELECT COUNT(*) FROM installed_packs", [], |r| r.get(0))?;
+            if existing_packs == 0 {
+                let now = unix_now();
+                conn.execute(
+                    r#"
+                    INSERT OR IGNORE INTO installed_packs (
+                        pack_id, pack_kind, version, enabled, manifest_json, sha256, installed_at
+                    ) VALUES (?1, ?2, ?3, 1, '{}', '', ?4)
+                    "#,
+                    params!["analogue_pocket", "hardware", "0.9.0", now],
+                )?;
+
+                let has_gamebub_activity: bool = conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM activities WHERE lower(COALESCE(target_device, '')) LIKE '%game_bub%')",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap_or(0)
+                    != 0;
+                let has_gamebub_kv: bool = conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM kv_state WHERE lower(key) LIKE '%gamebub%' OR lower(key) LIKE '%game_bub%' OR lower(value_json) LIKE '%game_bub%')",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap_or(0)
+                    != 0;
+                if has_gamebub_activity || has_gamebub_kv {
+                    conn.execute(
+                        r#"
+                        INSERT OR IGNORE INTO installed_packs (
+                            pack_id, pack_kind, version, enabled, manifest_json, sha256, installed_at
+                        ) VALUES (?1, ?2, ?3, 1, '{}', '', ?4)
+                        "#,
+                        params!["game_bub", "hardware", "0.9.0", now],
+                    )?;
+                }
+            }
+
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
                 params![unix_now()],
             )?;
         }
@@ -901,6 +1006,360 @@ impl HostStore {
         }
         Ok(out)
     }
+
+    // ---------------------------------------------------------------------
+    // Modular Target Packs, Card Bindings, Save Sync & Metadata Locks (M3)
+    // ---------------------------------------------------------------------
+
+    pub fn list_installed_packs(&self) -> Result<Vec<InstalledPackRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT pack_id, pack_kind, version, enabled, manifest_json, sha256, installed_at
+            FROM installed_packs
+            ORDER BY pack_kind ASC, pack_id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? != 0,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, i64>(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (pack_id, kind_s, version, enabled, manifest_json, sha256, installed_at) = row?;
+            let pack_kind = parse_pack_kind(&kind_s)?;
+            out.push(InstalledPackRecord {
+                pack_id,
+                pack_kind,
+                version,
+                enabled,
+                manifest_json,
+                sha256,
+                installed_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_installed_pack(&self, record: &InstalledPackRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let kind_s = match record.pack_kind {
+            PackKind::Hardware => "hardware",
+            PackKind::Stack => "stack",
+        };
+        conn.execute(
+            r#"
+            INSERT INTO installed_packs (
+                pack_id, pack_kind, version, enabled, manifest_json, sha256, installed_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(pack_id) DO UPDATE SET
+                pack_kind = excluded.pack_kind,
+                version = excluded.version,
+                enabled = excluded.enabled,
+                manifest_json = excluded.manifest_json,
+                sha256 = excluded.sha256,
+                installed_at = excluded.installed_at
+            "#,
+            params![
+                record.pack_id,
+                kind_s,
+                record.version,
+                i64::from(record.enabled),
+                record.manifest_json,
+                record.sha256,
+                record.installed_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_pack_enabled(&self, pack_id: &str, enabled: bool) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute(
+            "UPDATE installed_packs SET enabled = ?2 WHERE pack_id = ?1",
+            params![pack_id, i64::from(enabled)],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn get_card_binding(&self, card_key: &str) -> Result<Option<CardBindingRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let row = conn
+            .query_row(
+                r#"
+                SELECT card_key, card_label, hardware_id, revision_id, stack_id, layout_mode, confirmed_at
+                FROM card_bindings WHERE card_key = ?1
+                "#,
+                params![card_key],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match row {
+            None => Ok(None),
+            Some((
+                card_key,
+                card_label,
+                hardware_id,
+                revision_id,
+                stack_id,
+                layout_s,
+                confirmed_at,
+            )) => Ok(Some(CardBindingRecord {
+                card_key,
+                card_label,
+                hardware_id,
+                revision_id,
+                stack_id,
+                layout_mode: parse_layout_mode(&layout_s)?,
+                confirmed_at,
+            })),
+        }
+    }
+
+    pub fn list_card_bindings(&self) -> Result<Vec<CardBindingRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT card_key, card_label, hardware_id, revision_id, stack_id, layout_mode, confirmed_at
+            FROM card_bindings
+            ORDER BY confirmed_at DESC, card_key ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, i64>(6)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (card_key, card_label, hardware_id, revision_id, stack_id, layout_s, confirmed_at) =
+                row?;
+            out.push(CardBindingRecord {
+                card_key,
+                card_label,
+                hardware_id,
+                revision_id,
+                stack_id,
+                layout_mode: parse_layout_mode(&layout_s)?,
+                confirmed_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_card_binding(&self, binding: &CardBindingRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let layout_s = match binding.layout_mode {
+            CardLayoutMode::KeepExisting => "keep_existing",
+            CardLayoutMode::PreparedBlank => "prepared_blank",
+        };
+        conn.execute(
+            r#"
+            INSERT INTO card_bindings (
+                card_key, card_label, hardware_id, revision_id, stack_id, layout_mode, confirmed_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(card_key) DO UPDATE SET
+                card_label = excluded.card_label,
+                hardware_id = excluded.hardware_id,
+                revision_id = excluded.revision_id,
+                stack_id = excluded.stack_id,
+                layout_mode = excluded.layout_mode,
+                confirmed_at = excluded.confirmed_at
+            "#,
+            params![
+                binding.card_key,
+                binding.card_label,
+                binding.hardware_id,
+                binding.revision_id,
+                binding.stack_id,
+                layout_s,
+                binding.confirmed_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_card_binding(&self, card_key: &str) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let deleted = conn.execute(
+            "DELETE FROM card_bindings WHERE card_key = ?1",
+            params![card_key],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    pub fn get_save_sync_baseline(
+        &self,
+        game_key: &str,
+        target_id: &str,
+        card_key: &str,
+    ) -> Result<Option<SaveSyncBaseline>, HostError> {
+        let conn = self.lock_conn()?;
+        conn.query_row(
+            r#"
+            SELECT game_key, target_id, card_key, base_sha256, card_sha256, vault_sha256, synced_at
+            FROM save_sync_baselines
+            WHERE game_key = ?1 AND target_id = ?2 AND card_key = ?3
+            "#,
+            params![game_key, target_id, card_key],
+            |r| {
+                Ok(SaveSyncBaseline {
+                    game_key: r.get(0)?,
+                    target_id: r.get(1)?,
+                    card_key: r.get(2)?,
+                    base_sha256: r.get(3)?,
+                    card_sha256: r.get(4)?,
+                    vault_sha256: r.get(5)?,
+                    synced_at: r.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(HostError::from)
+    }
+
+    pub fn upsert_save_sync_baseline(&self, baseline: &SaveSyncBaseline) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            r#"
+            INSERT INTO save_sync_baselines (
+                game_key, target_id, card_key, base_sha256, card_sha256, vault_sha256, synced_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(game_key, target_id, card_key) DO UPDATE SET
+                base_sha256 = excluded.base_sha256,
+                card_sha256 = excluded.card_sha256,
+                vault_sha256 = excluded.vault_sha256,
+                synced_at = excluded.synced_at
+            "#,
+            params![
+                baseline.game_key,
+                baseline.target_id,
+                baseline.card_key,
+                baseline.base_sha256,
+                baseline.card_sha256,
+                baseline.vault_sha256,
+                baseline.synced_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_save_sync_baselines(&self) -> Result<Vec<SaveSyncBaseline>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT game_key, target_id, card_key, base_sha256, card_sha256, vault_sha256, synced_at
+            FROM save_sync_baselines
+            ORDER BY synced_at DESC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(SaveSyncBaseline {
+                game_key: r.get(0)?,
+                target_id: r.get(1)?,
+                card_key: r.get(2)?,
+                base_sha256: r.get(3)?,
+                card_sha256: r.get(4)?,
+                vault_sha256: r.get(5)?,
+                synced_at: r.get(6)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(HostError::from)
+    }
+
+    pub fn list_metadata_locks(
+        &self,
+        item_key: &str,
+    ) -> Result<Vec<StoredMetadataLock>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT item_key, field_name, provider_id, locked, value_json, updated_at
+            FROM metadata_locks
+            WHERE item_key = ?1
+            ORDER BY field_name ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![item_key], |r| {
+            Ok(StoredMetadataLock {
+                item_key: r.get(0)?,
+                field_name: r.get(1)?,
+                provider_id: r.get(2)?,
+                locked: r.get::<_, i64>(3)? != 0,
+                value_json: r.get(4)?,
+                updated_at: r.get(5)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(HostError::from)
+    }
+
+    pub fn upsert_metadata_lock(&self, lock: &StoredMetadataLock) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            r#"
+            INSERT INTO metadata_locks (
+                item_key, field_name, provider_id, locked, value_json, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(item_key, field_name) DO UPDATE SET
+                provider_id = excluded.provider_id,
+                locked = excluded.locked,
+                value_json = excluded.value_json,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                lock.item_key,
+                lock.field_name,
+                lock.provider_id,
+                i64::from(lock.locked),
+                lock.value_json,
+                lock.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+fn parse_pack_kind(s: &str) -> Result<PackKind, HostError> {
+    match s.trim_matches('"') {
+        "hardware" => Ok(PackKind::Hardware),
+        "stack" => Ok(PackKind::Stack),
+        other => Err(HostError::InvalidState(format!(
+            "unknown pack_kind in database: {other}"
+        ))),
+    }
+}
+
+fn parse_layout_mode(s: &str) -> Result<CardLayoutMode, HostError> {
+    match s.trim_matches('"') {
+        "keep_existing" => Ok(CardLayoutMode::KeepExisting),
+        "prepared_blank" => Ok(CardLayoutMode::PreparedBlank),
+        other => Err(HostError::InvalidState(format!(
+            "unknown layout_mode in database: {other}"
+        ))),
+    }
 }
 
 fn row_to_activity(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ActivityRecord, HostError>> {
@@ -921,8 +1380,9 @@ fn row_to_activity(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ActivityR
 
     let parsed = (|| -> Result<ActivityRecord, HostError> {
         let kind: ActivityKind = serde_json::from_str(&kind_s)?;
-        let target_device: Option<DeviceKind> =
-            dev_s.as_deref().map(serde_json::from_str).transpose()?;
+        let target_device: Option<DeviceKind> = dev_s
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<DeviceKind>(s).ok());
         let stage: DurabilityStage = serde_json::from_str(&stage_s)?;
         let status: ActivityStatus = serde_json::from_str(&status_s)?;
         let evidence: DurabilityEvidence = serde_json::from_str(&evidence_s)?;

@@ -4,4 +4,4 @@ pub mod secrets;
 pub mod store;
 
 pub use secrets::{MemorySecretStore, OsKeychainStore, SecretStore};
-pub use store::{HostError, HostStore, StoredPolicyOverride};
+pub use store::{HostError, HostStore, StoredMetadataLock, StoredPolicyOverride};

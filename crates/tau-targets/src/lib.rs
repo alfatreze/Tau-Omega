@@ -1,6 +1,9 @@
 //! Device-agnostic `TargetDriver` / `SystemDriver` trait and normalized per-core view (`CoreSummary`,
 //! `CoreProfile`, `CoreCapabilities`, `RomDestination`, `ArtworkTarget`) shared by Analogue Pocket,
-//! Game Bub, and future targets (DSpico `#3`, MiSTer, handhelds).
+//! Game Bub, and declarative Target Packs (`DSpico + Pico Loader`, Luma3DS, M3, etc.).
+
+pub mod descriptor_driver;
+pub mod packs;
 
 use std::path::Path;
 use tau_core::{ErrorCode, TauError, core_files, corehub, gamebub};

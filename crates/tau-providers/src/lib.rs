@@ -1,5 +1,7 @@
 //! Capability-scoped source adapters and pluggable library backends (`D-027`, `D-030`).
 
+pub mod metadata;
+
 use std::{fs, path::Path};
 use tau_engine::{
     library_source::{
@@ -62,6 +64,30 @@ pub fn builtin_providers() -> Vec<ProviderDescriptor> {
                 "describe".into(),
                 "find_media".into(),
             ],
+            configured: false,
+        },
+        ProviderDescriptor {
+            id: "hasheous".into(),
+            label: "Hasheous Content Index".into(),
+            capabilities: vec!["identify".into(), "describe".into()],
+            configured: true,
+        },
+        ProviderDescriptor {
+            id: "igdb".into(),
+            label: "IGDB Metadata".into(),
+            capabilities: vec!["describe".into()],
+            configured: false,
+        },
+        ProviderDescriptor {
+            id: "screenscraper".into(),
+            label: "ScreenScraper".into(),
+            capabilities: vec!["identify".into(), "describe".into(), "find_media".into()],
+            configured: false,
+        },
+        ProviderDescriptor {
+            id: "steamgriddb".into(),
+            label: "SteamGridDB Artwork".into(),
+            capabilities: vec!["find_media".into()],
             configured: false,
         },
     ]

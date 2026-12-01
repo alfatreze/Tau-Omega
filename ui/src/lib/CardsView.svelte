@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Card page: what is about the card as a whole. Overview (known cards, updates, what needs attention, libraries) and History
   // (every sync). Cores are not listed here: the Cores section has them, grouped like the openFPGA Library.
-  import { Button, EmptyState, Tabs } from '@ui';
+  import { Button, Badge, EmptyState, Tabs } from '@ui';
   import CardIcon from './CardIcon.svelte';
   import { coreUpdateCount } from './marketStore';
   import { coresGroups, coresTotal, coresTreeStore } from './coresStore';
@@ -12,7 +12,7 @@
   import { errorMessage } from './backend';
   import FirmwarePanel from './FirmwarePanel.svelte';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
-  import { cardDevice } from './systemStore';
+  import { cardBindingStore, cardDevice, cardTargetInspectStore, openCardWizard } from './systemStore';
   import type { Core } from './types';
   $: if ($developerTools && path) void refreshRole(path);
   $: disabledCount = $coresTreeStore.reduce((n, p) => n + p.cores.filter((c) => c.disabled).length, 0);
@@ -80,7 +80,63 @@
       <slot />
     {:else}
     <p class="notice" role="status">{notice}</p>
-    {#if path && (cores.length || $coresTotal > 0 || $cardDevice?.device === 'game_bub')}
+    {#if path}
+      <div class="card-bind-bar" data-testid="card-bind-bar">
+        <span>
+          System: <strong>{$cardTargetInspectStore?.hardware_name ?? ($cardDevice?.device === 'game_bub' ? 'Game Bub' : 'Analogue Pocket')}</strong>
+          {#if $cardTargetInspectStore?.stack_name}
+            <Badge tone="info" size="sm">{$cardTargetInspectStore.stack_name}</Badge>
+          {/if}
+        </span>
+        <Button variant="ghost" size="sm" on:click={() => openCardWizard(path)}>Change system</Button>
+      </div>
+    {/if}
+    {#if path && $cardTargetInspectStore?.topology === 'system_or_cart'}
+      {@const insp = $cardTargetInspectStore}
+      <section class="card-sum" aria-labelledby="card-target-title" data-testid="card-target-summary">
+        <div class="section-title">
+          <div>
+            <p class="eyebrow">{insp.hardware_name.toUpperCase()} · {insp.stack_name ? insp.stack_name.toUpperCase() : 'SYSTEM SD'}</p>
+            <h2 id="card-target-title">{insp.rom_count} {insp.rom_count === 1 ? 'ROM' : 'ROMs'} · {insp.save_count} {insp.save_count === 1 ? 'save' : 'saves'}</h2>
+          </div>
+          <span class="sum-actions">
+            <Button variant="ghost" size="sm" on:click={openFolder}>Refresh</Button>
+          </span>
+        </div>
+        <dl class="sum-stats" aria-label="System totals">
+          <div><dt>Hardware</dt><dd>{insp.hardware_name}</dd></div>
+          <div><dt>Stack</dt><dd>{insp.stack_name ?? 'None'}</dd></div>
+          <div><dt>ROMs</dt><dd>{insp.rom_count}</dd></div>
+          <div><dt>Saves</dt><dd>{insp.save_count}</dd></div>
+          <div><dt>Cheats DB</dt><dd>{insp.cheat_db_present ? 'Ready' : 'Not present'}</dd></div>
+        </dl>
+        {#if insp.loader_files.length}
+          <h3 class="sum-h">Required loader files</h3>
+          <ul class="sum-list" aria-label="Required loader files">
+            {#each insp.loader_files as lf (lf.rel_path)}
+              <li class="loader-row">
+                <code>/{lf.rel_path}</code>
+                <Badge tone={lf.present ? 'accent' : 'warn'} size="sm">{lf.present ? 'Present' : 'Missing'}</Badge>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if insp.optional_blobs.length}
+          <h3 class="sum-h">Optional BIOS / blobs</h3>
+          <ul class="sum-list" aria-label="Optional BIOS files">
+            {#each insp.optional_blobs as ob (ob.rel_path)}
+              <li class="loader-row">
+                <code>/{ob.rel_path}</code>
+                <Badge tone={ob.present ? 'accent' : 'neutral'} size="sm">{ob.present ? 'Present' : 'Optional'}</Badge>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if insp.firmware_hint}
+          <p class="sum-note">{insp.firmware_hint}</p>
+        {/if}
+      </section>
+    {:else if path && (cores.length || $coresTotal > 0 || $cardDevice?.device === 'game_bub')}
       {@const isGameBub = $cardDevice?.device === 'game_bub'}
       <section class="card-sum" aria-labelledby="card-sum-title">
         <div class="section-title"><div><p class="eyebrow">{isGameBub ? 'ON THIS GAME BUB CARD' : 'ON THIS CARD'}</p><h2 id="card-sum-title">{plural($coresTotal, 'core')} installed</h2></div><span class="sum-actions"><Button variant="ghost" size="sm" ariaLabel="Refresh this card" title="Refresh" on:click={openFolder}>Refresh</Button><Button variant="ghost" size="sm" on:click={browseCores}>Browse cores</Button></span></div>
@@ -136,4 +192,7 @@
   .role-row{display:flex;justify-content:space-between;align-items:center;gap:12px}.role-row p{margin:0;font-size:13px}.role-row small{color:var(--text-muted);font-size:12px;margin-left:6px}.sum-note{font-size:11.5px;color:var(--text-muted);margin:6px 0 0}
   .sum-h{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.sum-ok{font-size:13px;color:var(--accent-soft-text);margin:10px 0 0}
   .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list :global(.sum-row-btn){width:100%;justify-content:flex-start;text-align:left;gap:8px}.sum-list small{color:var(--text-muted);font-size:12px}
+  .card-bind-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elevated);font-size:13px}
+  .card-bind-bar > span{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .loader-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12.5px}
 </style>

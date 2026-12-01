@@ -1,14 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { Badge, Button, EmptyState, Icon } from '@ui';
-  import type { DerivationRecipe, LibrarySourceConfig, PatchPreview, VaultItemRecord } from './generated';
+  import { Badge, Button, EmptyState, Icon, Select } from '@ui';
+  import type { DerivationRecipe, LibrarySourceConfig, PatchPreview, SaveFormat, SaveSyncDirection, SaveSyncPlan, VaultItemRecord } from './generated';
   import type { VaultIdentifyResult } from './tau-api';
   import {
     librarySourcesDelete,
     librarySourcesList,
     librarySourcesUpsert,
+    rommConnectAndSync,
+    saveSyncExecute,
+    saveSyncPlan,
     vaultApplyPatch,
+    vaultFilter1g1r,
     vaultIdentifyFile,
     vaultListDerivations,
     vaultListItems,
@@ -36,6 +40,26 @@
   let patchPreview: PatchPreview | null = null;
   let patching = false;
   let patchNotice = '';
+
+  let showRommForm = false;
+  let rommName = 'Home RomM';
+  let rommUrl = '';
+  let rommUser = '';
+  let rommToken = '';
+  let rommBusy = false;
+  let rommNotice = '';
+
+  let use1g1r = false;
+  let regionPriorityText = 'USA, World, Europe, Japan';
+  let oneG1rKeptSet: Set<string> | null = null;
+  let oneG1rSummary = '';
+
+  let saveCardPath = '/Volumes/Pocket';
+  let saveCardFormat: SaveFormat = 'raw_sav';
+  let saveVaultFormat: SaveFormat = 'srm';
+  let savePlanResult: SaveSyncPlan | null = null;
+  let saveBusy = false;
+  let saveNotice = '';
 
   async function loadAll() {
     loading = true;
@@ -120,6 +144,7 @@
   })();
 
   $: filteredItems = items.filter((it) => {
+    if (use1g1r && oneG1rKeptSet && !oneG1rKeptSet.has(`${it.source_id}:${it.rel_path}`)) return false;
     if (platformFilter !== 'all' && it.platform_id !== platformFilter) return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
@@ -129,6 +154,115 @@
       (it.canonical_title ?? '').toLowerCase().includes(q)
     );
   });
+
+  async function toggle1g1r() {
+    use1g1r = !use1g1r;
+    if (!use1g1r) {
+      oneG1rKeptSet = null;
+      oneG1rSummary = '';
+      return;
+    }
+    const regions = regionPriorityText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      const res = await vaultFilter1g1r(null, {
+        region_priority: regions.length ? regions : ['USA', 'World', 'Europe', 'Japan'],
+        prefer_latest_revision: true,
+        exclude_demos: true,
+        exclude_betas: true,
+        exclude_protos: true,
+        exclude_unlicensed: true,
+      });
+      oneG1rKeptSet = new Set(res.kept_items.map((x) => `${x.source_id}:${x.rel_path}`));
+      oneG1rSummary = `1G1R active: keeping ${res.kept_count} of ${res.total_count} ROMs`;
+    } catch (err) {
+      use1g1r = false;
+      notice = `Could not apply 1G1R filter: ${errorMessage(err)}`;
+    }
+  }
+
+  async function connectRomm() {
+    if (!rommUrl.trim()) {
+      rommNotice = 'Enter a RomM server URL (http:// or https://).';
+      return;
+    }
+    rommBusy = true;
+    rommNotice = '';
+    try {
+      const cleanName = rommName.trim() || 'RomM Server';
+      const id = `romm-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      const res = await rommConnectAndSync({
+        sourceId: id,
+        name: cleanName,
+        baseUrl: rommUrl.trim(),
+        username: rommUser.trim() || null,
+        secretToken: rommToken.trim() || null,
+      });
+      rommNotice = `Connected to ${res.source.name}: ${res.items_synced} items across ${res.platforms_count} platforms.`;
+      rommToken = '';
+      showRommForm = false;
+      await loadAll();
+    } catch (err) {
+      rommNotice = `RomM sync failed: ${errorMessage(err)}`;
+    } finally {
+      rommBusy = false;
+    }
+  }
+
+  function saveStemFor(item: VaultItemRecord): string {
+    const file = item.rel_path.split('/').pop() ?? item.title;
+    return file.replace(/\.[^.]+$/, '');
+  }
+
+  async function runSaveSyncPreview(item: VaultItemRecord) {
+    saveBusy = true;
+    saveNotice = '';
+    try {
+      const stem = saveStemFor(item);
+      const ext = saveCardFormat === 'srm' ? 'srm' : saveCardFormat === 'm3_fixed512_k' ? '0' : 'sav';
+      const vext = saveVaultFormat === 'srm' ? 'srm' : saveVaultFormat === 'm3_fixed512_k' ? '0' : 'sav';
+      savePlanResult = await saveSyncPlan({
+        gameKey: `${item.platform_id ?? 'rom'}:${stem}`,
+        targetId: 'active_card',
+        cardPath: saveCardPath,
+        cardSavePath: `${saveCardPath.replace(/\/+$/, '')}/saves/${stem}.${ext}`,
+        vaultSavePath: `~/ROMs/saves/${stem}.${vext}`,
+        cardFormat: saveCardFormat,
+        vaultFormat: saveVaultFormat,
+      });
+    } catch (err) {
+      saveNotice = `Could not inspect saves: ${errorMessage(err)}`;
+    } finally {
+      saveBusy = false;
+    }
+  }
+
+  async function runSaveSync(item: VaultItemRecord, direction: SaveSyncDirection) {
+    saveBusy = true;
+    saveNotice = '';
+    try {
+      const stem = saveStemFor(item);
+      const ext = saveCardFormat === 'srm' ? 'srm' : saveCardFormat === 'm3_fixed512_k' ? '0' : 'sav';
+      const vext = saveVaultFormat === 'srm' ? 'srm' : saveVaultFormat === 'm3_fixed512_k' ? '0' : 'sav';
+      savePlanResult = await saveSyncExecute({
+        gameKey: `${item.platform_id ?? 'rom'}:${stem}`,
+        targetId: 'active_card',
+        cardPath: saveCardPath,
+        cardSavePath: `${saveCardPath.replace(/\/+$/, '')}/saves/${stem}.${ext}`,
+        vaultSavePath: `~/ROMs/saves/${stem}.${vext}`,
+        cardFormat: saveCardFormat,
+        vaultFormat: saveVaultFormat,
+        direction,
+      });
+      saveNotice = savePlanResult.note;
+    } catch (err) {
+      saveNotice = `Save sync failed: ${errorMessage(err)}`;
+    } finally {
+      saveBusy = false;
+    }
+  }
 
   $: if (filteredItems.length && !filteredItems.some((i) => `${i.source_id}:${i.rel_path}` === selectedRel)) {
     selectedRel = `${filteredItems[0].source_id}:${filteredItems[0].rel_path}`;
@@ -274,13 +408,53 @@
       <div class="src-info">
         <div class="src-title">
           <Icon name="info" size={15} />
-          <strong>Remote adapters (RomM &amp; self-hosted vaults)</strong>
-          <Badge tone="neutral" size="sm">M3 Planned</Badge>
+          <strong>RomM Server Adapter</strong>
+          <Badge tone="accent" size="sm">D-030</Badge>
         </div>
-        <small>Pluggable <code>LibrarySourceAdapter</code> contract ready; remote RomM sync arrives in v0.9.</small>
+        <small>Optionally connect a self-hosted RomM server; API tokens stay in OS Keychain.</small>
+      </div>
+      <div class="src-ctrls">
+        <Button variant="secondary" size="sm" on:click={() => (showRommForm = !showRommForm)}>
+          {showRommForm ? 'Close RomM form' : 'Connect RomM'}
+        </Button>
       </div>
     </div>
   </section>
+
+  {#if showRommForm}
+    <section class="libv-card romm-form" aria-label="Connect RomM server">
+      <div class="libv-card-head">
+        <h3>Connect self-hosted RomM server</h3>
+        <Badge tone="info" size="sm">Credentials stored in OS Keychain</Badge>
+      </div>
+      <div class="romm-grid">
+        <label>
+          <span>Server label</span>
+          <input type="text" aria-label="RomM server label" bind:value={rommName} placeholder="Home RomM" />
+        </label>
+        <label>
+          <span>Server URL</span>
+          <input type="text" aria-label="RomM server URL" bind:value={rommUrl} placeholder="https://romm.local" />
+        </label>
+        <label>
+          <span>Username (optional)</span>
+          <input type="text" aria-label="RomM username" bind:value={rommUser} placeholder="abel" />
+        </label>
+        <label>
+          <span>API token / password</span>
+          <input type="password" aria-label="RomM API token" bind:value={rommToken} placeholder="Stored in Keychain only" />
+        </label>
+      </div>
+      <div class="romm-actions">
+        <Button variant="primary" size="sm" disabled={rommBusy} on:click={connectRomm}>
+          {rommBusy ? 'Syncing…' : 'Sync RomM library'}
+        </Button>
+        {#if rommNotice}<span class="libv-notice" role="status">{rommNotice}</span>{/if}
+      </div>
+    </section>
+  {:else if rommNotice}
+    <p class="libv-notice" role="status">{rommNotice}</p>
+  {/if}
 
   {#if notice}
     <p class="libv-notice" role="status">{notice}</p>
@@ -299,16 +473,24 @@
           </button>
         {/each}
       </div>
-      <div class="libv-search">
-        <Icon name="magnifying-glass" size={14} />
-        <input
-          type="search"
-          aria-label="Search library"
-          placeholder="Search games or filenames…"
-          bind:value={query}
-        />
+      <div class="libv-toolbar-right">
+        <Button variant={use1g1r ? 'primary' : 'secondary'} size="sm" ariaPressed={use1g1r} on:click={toggle1g1r}>
+          {use1g1r ? '1G1R On' : '1G1R Filter'}
+        </Button>
+        <div class="libv-search">
+          <Icon name="magnifying-glass" size={14} />
+          <input
+            type="search"
+            aria-label="Search library"
+            placeholder="Search games or filenames…"
+            bind:value={query}
+          />
+        </div>
       </div>
     </div>
+    {#if oneG1rSummary}
+      <p class="libv-notice" data-testid="one-g1r-summary">{oneG1rSummary} · Priorities: <code>{regionPriorityText}</code></p>
+    {/if}
 
     <div class="libv-grid">
       <ul class="libv-list" aria-label="Vault games">
@@ -439,6 +621,49 @@
               </ul>
             </div>
           {/if}
+
+          <div class="libv-card" data-testid="save-sync-card">
+            <div class="libv-card-head">
+              <h3>3-Way Cross-Device Save Sync</h3>
+              {#if savePlanResult}
+                <Badge tone={savePlanResult.state === 'in_sync' ? 'accent' : savePlanResult.state === 'conflict' ? 'warn' : 'info'} size="sm">
+                  {savePlanResult.state}
+                </Badge>
+              {/if}
+            </div>
+            <div class="save-sync-row">
+              <label>
+                <span>Card save format</span>
+                <Select bind:value={saveCardFormat} aria-label="Card save format">
+                  <option value="raw_sav">Raw .sav</option>
+                  <option value="srm">EverDrive / RetroArch .srm</option>
+                  <option value="m3_fixed512_k">M3 Sakura 512 KiB (.0)</option>
+                </Select>
+              </label>
+              <label>
+                <span>Vault save format</span>
+                <Select bind:value={saveVaultFormat} aria-label="Vault save format">
+                  <option value="srm">.srm</option>
+                  <option value="raw_sav">.sav</option>
+                </Select>
+              </label>
+              <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSyncPreview(activeItem)}>
+                Preview save sync
+              </Button>
+            </div>
+            {#if savePlanResult}
+              <p class="patch-preview">{savePlanResult.note}</p>
+              <div class="romm-actions">
+                <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activeItem, 'card_to_vault')}>
+                  Copy Card → Vault
+                </Button>
+                <Button variant="primary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activeItem, 'vault_to_card')}>
+                  Deploy Vault → Card
+                </Button>
+              </div>
+            {/if}
+            {#if saveNotice}<p class="libv-notice" role="status">{saveNotice}</p>{/if}
+          </div>
         </article>
       {/if}
     </div>
@@ -518,5 +743,10 @@
   .patch-preview p { margin: 0 0 8px; font-size: 13px; color: var(--text-secondary); }
   .drv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .drv-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .libv-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .romm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  .romm-grid label, .save-sync-row label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  .romm-grid input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font-size: 13px; }
+  .romm-actions, .save-sync-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 </style>

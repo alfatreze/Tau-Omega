@@ -1,0 +1,186 @@
+// Behaviour checks for M3 Modular Hardware/Stack Packs (Marketplace `Systems & Packs`),
+// Card Setup Wizard (`DSpico` + blank card), `CardsView` descriptor target summary,
+// Library `1G1R` filtering, optional `RomM` server connection, and 3-way Save Sync.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+const findBrowser = () => {
+  for (const p of [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  ]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+};
+
+let passed = 0;
+const ok = (msg) => {
+  passed++;
+  console.log('ok - ' + msg);
+};
+
+(async () => {
+  const baseUrl = process.env.UI || process.env.URL || 'http://localhost:5173';
+  const executablePath = process.env.CHROMIUM_PATH || findBrowser();
+  const browser = await chromium.launch({ executablePath });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p = await ctx.newPage();
+
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  p.on('console', (m) => {
+    const text = m.text();
+    if (m.type() === 'error') errors.push(`console.error: ${text}`);
+    else if (text.includes('[dev-mock] unmocked')) errors.push(`console.warn: ${text}`);
+  });
+
+  // 1. Marketplace: Cores default + Systems & Packs management
+  await p.goto(baseUrl, { waitUntil: 'networkidle' });
+  await p.locator('#sidebar nav > button', { hasText: /^Marketplace/ }).click();
+  await p.locator('#market-title').waitFor({ state: 'visible' });
+
+  const deviceSwitch = p.locator('[data-testid="mk-device-switch"]');
+  await deviceSwitch.waitFor({ state: 'visible' });
+  assert.equal(await deviceSwitch.locator('[data-testid="mk-device-analogue_pocket"]').count(), 1);
+  assert.equal(await deviceSwitch.locator('[data-testid="mk-device-gamebub"]').count(), 0);
+  ok('Marketplace defaults to Analogue Pocket only in Cores view');
+
+  await p.getByRole('tab', { name: 'Systems & Packs' }).click();
+  const pocketCard = p.locator('[data-testid="pack-card-analogue_pocket"]');
+  const gamebubCard = p.locator('[data-testid="pack-card-game_bub"]');
+  const dspicoCard = p.locator('[data-testid="pack-card-dspico"]');
+  const picoCard = p.locator('[data-testid="pack-card-pico_loader"]');
+
+  await pocketCard.waitFor({ state: 'visible' });
+  assert.ok((await pocketCard.innerText()).includes('Enabled'), 'Pocket enabled by default');
+  assert.ok((await gamebubCard.innerText()).includes('Available'), 'Game Bub disabled by default');
+  assert.ok((await dspicoCard.innerText()).includes('Available'), 'DSpico disabled by default');
+  assert.ok((await picoCard.innerText()).includes('Available'), 'Pico Loader disabled by default');
+  ok('Systems & Packs shows Analogue Pocket Enabled and Game Bub/DSpico/Pico Loader Available');
+
+  // Disabling last hardware system (Pocket) must be blocked with an alert
+  await pocketCard.getByRole('button', { name: 'Disable' }).click();
+  const alertText = await p.locator('.mk-packs [role="alert"]').innerText();
+  assert.ok(alertText.includes('Analogue Pocket'), 'Last-system disable block alert shown');
+  assert.ok((await pocketCard.innerText()).includes('Enabled'), 'Pocket stays Enabled');
+  ok('Disabling Analogue Pocket when no other hardware is enabled is blocked with alert');
+
+  // Enabling DSpico automatically enables its compatible Pico Loader stack
+  await dspicoCard.getByRole('button', { name: 'Enable' }).click();
+  await p.waitForFunction(() => {
+    const ds = document.querySelector('[data-testid="pack-card-dspico"]')?.textContent ?? '';
+    const pl = document.querySelector('[data-testid="pack-card-pico_loader"]')?.textContent ?? '';
+    return ds.includes('Enabled') && pl.includes('Enabled');
+  });
+  ok('Enabling DSpico enables both DSpico and Pico Loader');
+
+  // 2. Card Setup Wizard + DSpico Card View (?card=/Volumes/DSPICO)
+  await p.goto(`${baseUrl}?card=${encodeURIComponent('/Volumes/DSPICO')}`, { waitUntil: 'networkidle' });
+  const wizDialog = p.getByRole('dialog', { name: 'Identify & confirm card system' });
+  await wizDialog.waitFor({ state: 'visible' });
+
+  const banner = wizDialog.locator('[data-testid="wiz-detect-banner"]');
+  await banner.waitFor({ state: 'visible' });
+  const bannerText = await banner.innerText();
+  assert.ok(bannerText.toLowerCase().includes('high confidence'), `Expected high confidence, got: ${bannerText}`);
+  assert.ok(bannerText.includes('_picoboot.nds'));
+  assert.ok(bannerText.includes('picoLoader9.bin'));
+  assert.ok(bannerText.includes('aplist.bin'));
+  ok('Card Setup Wizard auto-detects DSpico markers with high confidence');
+
+  await wizDialog.getByRole('button', { name: 'Confirm system' }).click();
+  await wizDialog.waitFor({ state: 'hidden' });
+
+  const targetSummary = p.locator('[data-testid="card-target-summary"]');
+  await targetSummary.waitFor({ state: 'visible' });
+  const summaryText = await targetSummary.innerText();
+  assert.ok(summaryText.includes('DSpico'), 'Summary shows DSpico');
+  assert.ok(summaryText.includes('Pico Loader'), 'Summary shows Pico Loader');
+  assert.ok(summaryText.includes('14 ROMs · 6 saves'), 'Summary shows ROM and save counts');
+  assert.ok(/required loader files/i.test(summaryText), 'Summary shows loader checklist');
+  assert.ok(summaryText.includes('_picoboot.nds') && summaryText.includes('_pico/savelist.bin'), 'Checklist lists loader files');
+  assert.ok(summaryText.includes('DSpico.uf2') && summaryText.includes('RPI-RP2'), 'Summary shows UF2 firmware hint');
+  assert.ok(!summaryText.includes('0 cores installed'), 'Does not render multi-core 0 cores installed');
+  ok('Confirming DSpico renders descriptor target summary in CardsView');
+
+  // Change system re-opens wizard and Escape closes it
+  await p.locator('[data-testid="card-bind-bar"]').getByRole('button', { name: 'Change system' }).click();
+  await wizDialog.waitFor({ state: 'visible' });
+  await p.keyboard.press('Escape');
+  await wizDialog.waitFor({ state: 'hidden' });
+  ok('Change system re-opens Card Setup Wizard and Escape closes it');
+
+  // 3. Blank Card Wizard flow (?card=/Volumes/BLANK_SD)
+  await p.goto(`${baseUrl}?card=${encodeURIComponent('/Volumes/BLANK_SD')}`, { waitUntil: 'networkidle' });
+  await wizDialog.waitFor({ state: 'visible' });
+  const blankText = await wizDialog.innerText();
+  assert.ok(blankText.includes('No known system markers found yet'), 'Blank card notice shown');
+  const hwSelect = wizDialog.getByLabel('Hardware device');
+  await hwSelect.selectOption('dspico');
+  const keepRadio = wizDialog.locator('input[name="wiz-layout"][value="keep_existing"]');
+  const prepRadio = wizDialog.locator('input[name="wiz-layout"][value="prepared_blank"]');
+  assert.equal(await keepRadio.isChecked(), true, 'Keep existing files selected by default');
+  await prepRadio.check();
+  assert.equal(await prepRadio.isChecked(), true, 'Prepare card folders selectable');
+  await wizDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await wizDialog.waitFor({ state: 'hidden' });
+  ok('Blank card wizard supports hardware selection and Keep existing vs Prepare card folders');
+
+  // 4. Library 1G1R, RomM Connect, and 3-Way Save Sync
+  await p.goto(baseUrl, { waitUntil: 'networkidle' });
+  await p.locator('#sidebar nav > button', { hasText: /^Library$/ }).click();
+  await p.locator('#libv-title').waitFor({ state: 'visible' });
+
+  await p.locator('.libv-chips button', { hasText: 'All (4)' }).waitFor({ state: 'visible' });
+  const initialListText = await p.locator('.libv-list').innerText();
+  assert.ok(initialListText.includes('Mario Kart DS (USA)'));
+  assert.ok(initialListText.includes('Mario Kart DS (Japan)'));
+
+  // 1G1R Filter toggle on/off non-destructively
+  await p.getByRole('button', { name: '1G1R Filter' }).click();
+  const oneG1rSummary = p.locator('[data-testid="one-g1r-summary"]');
+  await oneG1rSummary.waitFor({ state: 'visible' });
+  assert.ok((await oneG1rSummary.innerText()).includes('keeping 3 of 4 ROMs'));
+  assert.equal(await p.locator('.libv-list li').count(), 3);
+
+  await p.getByRole('button', { name: '1G1R On' }).click();
+  await oneG1rSummary.waitFor({ state: 'hidden' });
+  assert.equal(await p.locator('.libv-list li').count(), 4);
+  ok('1G1R filter non-destructively narrows to 3 of 4 ROMs and restores all 4 when toggled off');
+
+  // Connect RomM validation & sync
+  await p.getByRole('button', { name: 'Connect RomM' }).click();
+  const rommForm = p.getByRole('region', { name: 'Connect RomM server' });
+  await rommForm.waitFor({ state: 'visible' });
+
+  await rommForm.getByRole('button', { name: 'Sync RomM library' }).click();
+  const emptyErr = await rommForm.locator('[role="status"]').innerText();
+  assert.ok(emptyErr.includes('Enter a RomM server URL'), `Expected validation message, got: ${emptyErr}`);
+
+  await rommForm.getByLabel('RomM server label').fill('Test RomM');
+  await rommForm.getByLabel('RomM server URL').fill('http://romm.local:8080');
+  await rommForm.getByLabel('RomM API token').fill('tok-secret-123');
+  await rommForm.getByRole('button', { name: 'Sync RomM library' }).click();
+
+  await p.locator('.libv-chips button', { hasText: 'All (5)' }).waitFor({ state: 'visible' });
+  assert.ok((await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version (USA)'));
+  ok('Connect RomM validates empty URL and syncs RomM item into Vault');
+
+  // 3-Way Save Sync card
+  const saveCard = p.locator('[data-testid="save-sync-card"]');
+  await saveCard.waitFor({ state: 'visible' });
+  await saveCard.getByRole('button', { name: 'Preview save sync' }).click();
+  await saveCard.getByText('card_newer').waitFor({ state: 'visible' });
+  await saveCard.getByRole('button', { name: 'Copy Card → Vault' }).click();
+  await saveCard.getByText('in_sync').waitFor({ state: 'visible' });
+  ok('3-way save sync previews card_newer and transitions to in_sync on Copy Card -> Vault');
+
+  assert.deepEqual(errors, [], `No console/page/unmocked errors expected, got: ${errors.join('; ')}`);
+  console.log(`\n${passed} checks passed`);
+  await browser.close();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

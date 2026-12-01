@@ -35,6 +35,7 @@
   import NavTree from './lib/NavTree.svelte';
   import CoresView from './lib/CoresView.svelte';
   import ManualAddSheet from './lib/ManualAddSheet.svelte';
+  import CardSetupWizard from './lib/CardSetupWizard.svelte';
   import { manualAdd } from './lib/manualAddStore';
   import { SHOW_LEGACY_TOOLS } from './lib/buildFlags';
   import { coreUpdateCount } from './lib/marketStore';
@@ -50,7 +51,7 @@
   import CheckView from './lib/CheckView.svelte';
   import BuilderView from './lib/BuilderView.svelte';
   import { coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './lib/coresStore';
-  import { cardDevice, loadSystems, syncSystemForCard } from './lib/systemStore';
+  import { cardBindingStore, cardDevice, cardTargetInspectStore, inspectAndMaybeWizard, loadSystems, syncSystemForCard } from './lib/systemStore';
   import { autoCheckUpdates } from './lib/updatesStore';
   import { isMusicCoreAllowed, musicFeatures, refreshMusicFlagsFromStorage, syncDetectedMusicCores } from './lib/musicFlagsStore';
   import { hydrateHostState } from './lib/hostState';
@@ -262,14 +263,25 @@
     cardMounted = null;
     ejectedSafely = '';
     try {
+      const det = await inspectAndMaybeWizard(path);
+      const targetInsp = get(cardTargetInspectStore);
       const dev = await cardDetectDevice(path).catch(() => null);
-      if (dev?.device === 'game_bub') {
+      if (dev?.device === 'game_bub' || targetInsp?.hardware_id === 'game_bub') {
         const gb = await gamebubInspectCard(path);
         cores = [];
         syncDetectedMusicCores(cores);
         activeCore = null;
         cardMounted = true;
         notice = `Game Bub card opened (${gb.cores.length} core${gb.cores.length === 1 ? '' : 's'} found). This is a read-only inspection.`;
+        recordRecentCard(path).then(() => refreshKnownCards()).catch(() => {});
+        return;
+      }
+      if (targetInsp?.topology === 'system_or_cart') {
+        cores = [];
+        syncDetectedMusicCores(cores);
+        activeCore = null;
+        cardMounted = true;
+        notice = `${targetInsp.hardware_name} card opened (${targetInsp.rom_count} ROM${targetInsp.rom_count === 1 ? '' : 's'}, ${targetInsp.save_count} save${targetInsp.save_count === 1 ? '' : 's'}). Read-only inspection.`;
         recordRecentCard(path).then(() => refreshKnownCards()).catch(() => {});
         return;
       }
@@ -281,7 +293,21 @@
       // otherwise the reactive default-pick below chooses a fresh one.
       activeCore = cores.find((core) => core.id === previousActiveId) ?? null;
       recordRecentCard(path).then(() => refreshKnownCards()).catch(() => { /* remembering a card is best-effort, not a reason to fail the open */ });
-    } catch (error) { notice = `Could not inspect this folder: ${errorMessage(error)}`; cores = []; syncDetectedMusicCores(cores); activeCore = null; }
+    } catch (error) {
+      const targetInsp = get(cardTargetInspectStore);
+      if (targetInsp?.topology === 'system_or_cart') {
+        cores = [];
+        syncDetectedMusicCores(cores);
+        activeCore = null;
+        cardMounted = true;
+        notice = `${targetInsp.hardware_name} card ready.`;
+      } else {
+        notice = `Could not inspect this folder: ${errorMessage(error)}`;
+        cores = [];
+        syncDetectedMusicCores(cores);
+        activeCore = null;
+      }
+    }
   }
   const cardName = (cardPath: string) => cardPath.split('/').filter(Boolean).pop() ?? cardPath;
   let mountedCards: string[] = []; let recentCards: string[] = [];
@@ -422,7 +448,7 @@
       <span class="active-context-icon" aria-hidden="true"><CardIcon kind={connectionKinds[path]} /></span>
       <span class="active-context-text">
         <strong>{path ? cardName(path) : 'No card open'}</strong>
-        <small>{path ? ($cardDevice?.device === 'game_bub' ? 'Game Bub' : 'Analogue Pocket') : 'Open a card to begin'}</small>
+        <small>{path ? ($cardTargetInspectStore?.hardware_name ?? ($cardDevice?.device === 'game_bub' ? 'Game Bub' : 'Analogue Pocket')) : 'Open a card to begin'}</small>
         {#if path && page !== 'workbench' && pendingFor(path, pendingTick)}<small class="ctx-pending">{pendingFor(path, pendingTick)} pending</small>{/if}
       </span>
       <Icon name="caret-down" size={14} className={`active-context-chevron ${showSwitcher ? 'open' : ''}`} />
@@ -543,6 +569,7 @@
 <AppToasts />
 
 {#if $manualAdd.open}{#key $manualAdd.initial}<ManualAddSheet card={path} initial={$manualAdd.initial} close={() => { manualAdd.set({ open: false, initial: '' }); void openFolder(); }} />{/key}{/if}
+<CardSetupWizard onConfirmed={() => { void openFolder(); }} />
 
 {#if tauUpdateZip}
   <Modal title="Update Tau" titleId="tau-upd-title" size="lg" closeAriaLabel="Close update" on:close={() => (tauUpdateZip = '')}>

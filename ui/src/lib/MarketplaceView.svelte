@@ -11,7 +11,7 @@
   import { errorMessage } from './backend';
   import { platformFallbackArt } from './platformArt';
   import { gamebubDownloadCore, gamebubExecuteInstall, gamebubPlanInstall, getPrefs, marketplaceArt, marketplaceCatalog, marketplaceCoreUpdates, marketplaceGallery, marketplaceOpenRepo, marketplaceRepoDetails, setPrefs } from './tau-api';
-  import { activeSystem, setActiveSystem, syncSystemForCard, systemsStore } from './systemStore';
+  import { activeSystem, packCatalogStore, refreshPackCatalog, setActiveSystem, syncSystemForCard, systemsStore, togglePackEnabled } from './systemStore';
   import { categoryCounts, filterCores, listedBy, size, sourceLabel, sourceNote, sourcesOf, statusLabel, statusMap, type Filters } from './marketplace';
   import { coreUpdateCount } from './marketStore';
   import type { CatalogCore, CatalogResult, CoreStatus, DeviceKind, GalleryItem, GameBubDownloaded, GameBubInstallPlan, GameBubInstallReport, MarketplaceDownload, RepoDetails } from './types';
@@ -134,7 +134,27 @@
     try { const p = await getPrefs(); await setPrefs({ ...p, marketplace_default_source: value }); } catch { /* the choice stays for this session */ }
     await load(false); void loadStatuses(card);
   }
-  onMount(() => { void load(false); getPrefs().then((p) => { defaultSource = p.marketplace_default_source || 'openfpga-library'; }, () => {}); });
+  let mkSection: 'cores' | 'packs' = 'cores';
+  let packBusyId = '';
+  let packNotice = '';
+
+  async function togglePack(id: string, nextEnabled: boolean) {
+    packBusyId = id;
+    packNotice = '';
+    try {
+      await togglePackEnabled(id, nextEnabled);
+    } catch (e) {
+      packNotice = errorMessage(e);
+    } finally {
+      packBusyId = '';
+    }
+  }
+
+  onMount(() => {
+    void refreshPackCatalog();
+    void load(false);
+    getPrefs().then((p) => { defaultSource = p.marketplace_default_source || 'openfpga-library'; }, () => {});
+  });
 
   function wantArt(kind: 'Icon' | 'Banner', id: string) {
     const key = `${kind}:${id}`;
@@ -238,6 +258,77 @@
     <span class="mk-head-actions"><Button variant="ghost" size="sm" on:click={() => openManualAdd()}>Add a core manually…</Button><Button variant="ghost" size="sm" disabled={loading} on:click={() => load(true)}>{loading ? 'Checking…' : 'Refresh'}</Button></span>
   </header>
 
+  <Tabs
+    className="mk-section-tabs"
+    idPrefix="mksec"
+    ariaLabel="Marketplace sections"
+    items={[{ id: 'cores', label: 'Cores' }, { id: 'packs', label: 'Systems & Packs' }]}
+    value={mkSection}
+    onChange={(v) => (mkSection = v === 'packs' ? 'packs' : 'cores')}
+  />
+
+  {#if mkSection === 'packs'}
+    <section class="mk-packs" aria-label="Modular hardware and software stack packs">
+      {#if packNotice}<p class="err mk-note" role="alert">{packNotice}</p>{/if}
+      <h2>Hardware systems</h2>
+      <p class="mk-small">Analogue Pocket is built in by default. Enable only the hardware targets you own so Tau Omega stays focused.</p>
+      <div class="mk-pack-grid">
+        {#each $packCatalogStore.filter((p) => p.kind === 'hardware') as pack (pack.id)}
+          <article class="mk-pack-card" data-testid={`pack-card-${pack.id}`}>
+            <div class="mk-pack-head">
+              <div>
+                <strong>{pack.name}</strong>
+                <small>{pack.manufacturer_or_repo}</small>
+              </div>
+              <Badge tone={pack.enabled ? 'accent' : 'neutral'} size="sm">{pack.enabled ? 'Enabled' : 'Available'}</Badge>
+            </div>
+            <p class="mk-pack-desc">{pack.summary}</p>
+            <div class="mk-pack-meta">
+              <Badge tone="neutral" size="sm">{pack.topology === 'system_or_cart' ? 'Flashcart / System SD' : 'Multi-Core Host'}</Badge>
+              {#each pack.compatible_stacks as sid}<Badge tone="info" size="sm">Stack: {sid}</Badge>{/each}
+            </div>
+            <div class="mk-pack-actions">
+              <Button
+                variant={pack.enabled ? 'secondary' : 'primary'}
+                size="sm"
+                disabled={packBusyId === pack.id}
+                on:click={() => togglePack(pack.id, !pack.enabled)}
+              >
+                {packBusyId === pack.id ? 'Updating…' : pack.enabled ? 'Disable' : 'Enable'}
+              </Button>
+            </div>
+          </article>
+        {/each}
+      </div>
+
+      <h2>Software stacks &amp; loaders</h2>
+      <p class="mk-small">Reusable kernels, loaders, and SD layout profiles composed alongside compatible hardware packs.</p>
+      <div class="mk-pack-grid">
+        {#each $packCatalogStore.filter((p) => p.kind === 'stack') as pack (pack.id)}
+          <article class="mk-pack-card" data-testid={`pack-card-${pack.id}`}>
+            <div class="mk-pack-head">
+              <div>
+                <strong>{pack.name}</strong>
+                <small>{pack.manufacturer_or_repo}</small>
+              </div>
+              <Badge tone={pack.enabled ? 'accent' : 'neutral'} size="sm">{pack.enabled ? 'Enabled' : 'Available'}</Badge>
+            </div>
+            <p class="mk-pack-desc">{pack.summary}</p>
+            <div class="mk-pack-actions">
+              <Button
+                variant={pack.enabled ? 'secondary' : 'primary'}
+                size="sm"
+                disabled={packBusyId === pack.id}
+                on:click={() => togglePack(pack.id, !pack.enabled)}
+              >
+                {packBusyId === pack.id ? 'Updating…' : pack.enabled ? 'Disable' : 'Enable'}
+              </Button>
+            </div>
+          </article>
+        {/each}
+      </div>
+    </section>
+  {:else}
   <div class="mk-tags" role="group" aria-label="Device" data-testid="mk-device-switch">
     {#each $systemsStore as sys (sys.id)}
       <button
@@ -323,6 +414,7 @@
         </li>
       {/each}
     </ul>
+  {/if}
   {/if}
 </section>
 
@@ -605,5 +697,16 @@
   .gb-details ul{margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto;display:grid;gap:2px}
   .gb-plan-btns{display:flex;gap:8px;margin-top:2px}
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
+  :global(.mk-section-tabs){margin:0 0 14px}
+  .mk-packs{display:grid;gap:12px}
+  .mk-packs h2{margin:8px 0 0;font-size:16px}
+  .mk-pack-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+  .mk-pack-card{border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);padding:14px 16px;display:grid;gap:10px}
+  .mk-pack-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .mk-pack-head strong{display:block;font-size:15px}
+  .mk-pack-head small{color:var(--text-muted);font-size:12px}
+  .mk-pack-desc{margin:0;font-size:13px;color:var(--text-secondary);line-height:1.45}
+  .mk-pack-meta{display:flex;flex-wrap:wrap;gap:6px}
+  .mk-pack-actions{display:flex;justify-content:flex-end}
   @media(max-width:720px){.mk-reqs>div{grid-template-columns:1fr;gap:2px}.mk-grid{grid-template-columns:1fr}.mk-sheet{padding:20px 16px 32px}}
 </style>
