@@ -164,11 +164,16 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.ok((await p.evaluate(() => localStorage.getItem('tau.gameNotes')) || '').includes('solar sensor'));
   ok('Notes tab adds and persists local host-only notes');
 
-  // Patcher tab shows preview state on known ROM platform (GBA)
+  // Patcher tab provides live non-destructive IPS/BPS/UPS patching on known ROM platform (GBA)
   await gv.getByRole('tab', { name: /Patcher/ }).click();
   await p.waitForTimeout(150);
-  assert.match(await gv.locator('.gv-panel').innerText(), /Preview[\s\S]*ROM Patcher for Game Boy Advance/i);
-  ok('Patcher tab renders blank preview state for known ROM platforms');
+  assert.match(await gv.locator('.gv-panel').innerText(), /ROM Patcher for Game Boy Advance[\s\S]*Non-destructive/i);
+  await gv.getByPlaceholder('Choose or paste patch path…').fill('/patches/SolarBoost.bps');
+  await gv.getByRole('button', { name: 'Preview patch' }).click();
+  await gv.locator('.gv-patch-summary').waitFor({ state: 'visible' });
+  await gv.getByRole('button', { name: 'Create patched ROM' }).click();
+  await gv.locator('.gv-patch-history li').first().waitFor({ state: 'visible' });
+  ok('Patcher tab previews and creates non-destructive patched ROMs for known platforms');
 
   // Coverflow switches games and updates saves/details cleanly
   await gv.getByRole('button', { name: 'Next game' }).click();

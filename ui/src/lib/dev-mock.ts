@@ -310,6 +310,75 @@ const mpPlan = (a: any) => {
   }
   return { id: `mock-presets-${JSON.stringify([writes, removals])}`, media_root: a.mediaRoot, meters: (a.sets as any[]).map((x) => x.meter_id), writes, removals, backup, unchanged, interrupted: false, warnings: [] };
 };
+let mockLibrarySources: import('./generated').LibrarySourceConfig[] = [
+  {
+    id: 'local-default',
+    kind: 'local_vault',
+    name: 'Local Host Vault',
+    location: '~/ROMs',
+    enabled: true,
+    capabilities: {
+      offline_available: true,
+      supports_collections: true,
+      supports_saves_sync: true,
+      requires_auth: false,
+    },
+  },
+];
+
+let mockVaultItems: import('./generated').VaultItemRecord[] = [
+  {
+    source_id: 'local-default',
+    rel_path: 'gba/Golden Sun (USA, Europe).gba',
+    platform_id: 'gba',
+    title: 'Golden Sun (USA, Europe)',
+    canonical_title: 'Golden Sun (USA, Europe)',
+    region: 'USA, Europe',
+    bytes: 8_388_608,
+    hash_method: 'raw',
+    raw_crc32: 'cafe1234',
+    raw_sha256: '9f8e7d6c'.repeat(8),
+    normalized_crc32: 'cafe1234',
+    normalized_sha256: '9f8e7d6c'.repeat(8),
+    dat_verified: true,
+    updated_at_unix: nowSecs() - 600,
+  },
+  {
+    source_id: 'local-default',
+    rel_path: 'snes/Chrono Trigger (USA).sfc',
+    platform_id: 'snes',
+    title: 'Chrono Trigger (USA)',
+    canonical_title: 'Chrono Trigger (USA)',
+    region: 'USA',
+    bytes: 4_194_816,
+    hash_method: 'headerless_smc',
+    raw_crc32: '11223344',
+    raw_sha256: '5a5a5a5a'.repeat(8),
+    normalized_crc32: '2d201c90',
+    normalized_sha256: '7b7b7b7b'.repeat(8),
+    dat_verified: true,
+    updated_at_unix: nowSecs() - 1200,
+  },
+  {
+    source_id: 'local-default',
+    rel_path: 'nds/Mario Kart DS (USA).nds',
+    platform_id: 'nds',
+    title: 'Mario Kart DS (USA)',
+    canonical_title: null,
+    region: 'USA',
+    bytes: 33_554_432,
+    hash_method: null,
+    raw_crc32: null,
+    raw_sha256: null,
+    normalized_crc32: null,
+    normalized_sha256: null,
+    dat_verified: false,
+    updated_at_unix: nowSecs() - 2400,
+  },
+];
+
+let mockDerivations: import('./generated').DerivationRecipe[] = [];
+
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
   get_recent_cards: () => [CARD],
@@ -1132,23 +1201,132 @@ const handlers: Record<string, (args: any) => unknown> = {
   activity_record: () => null,
   activity_advance_stage: () => null,
   core_modules_list: () => ([]),
-  library_sources_list: () => ([
-    {
-      id: 'local-default',
-      kind: 'local_vault',
-      name: 'Local Host Vault',
-      location: '~/ROMs',
-      enabled: true,
-      capabilities: {
-        offline_available: true,
-        supports_collections: true,
-        supports_saves_sync: true,
-        requires_auth: false,
+  library_sources_list: () => mockLibrarySources,
+  library_sources_upsert: (a) => {
+    const src = a.source as import('./generated').LibrarySourceConfig;
+    const idx = mockLibrarySources.findIndex((s) => s.id === src.id);
+    if (idx >= 0) mockLibrarySources[idx] = src;
+    else mockLibrarySources = [...mockLibrarySources, src];
+    return null;
+  },
+  library_sources_delete: (a) => {
+    mockLibrarySources = mockLibrarySources.filter((s) => s.id !== String(a.id));
+    return null;
+  },
+  vault_scan_source: (a) => {
+    const id = String(a.sourceId);
+    const compute = !!a.computeHashes;
+    if (compute) {
+      mockVaultItems = mockVaultItems.map((it) =>
+        it.source_id === id
+          ? {
+              ...it,
+              hash_method: it.platform_id === 'snes' ? 'headerless_smc' : 'raw',
+              raw_crc32: it.raw_crc32 ?? 'a1b2c3d4',
+              raw_sha256: it.raw_sha256 ?? 'f'.repeat(64),
+              normalized_crc32: it.normalized_crc32 ?? 'a1b2c3d4',
+              normalized_sha256: it.normalized_sha256 ?? 'f'.repeat(64),
+              dat_verified: true,
+            }
+          : it,
+      );
+    }
+    return mockVaultItems.filter((it) => it.source_id === id);
+  },
+  vault_list_items: (a) => {
+    const plat = a.platformId ? String(a.platformId) : null;
+    const q = a.query ? String(a.query).trim().toLowerCase() : '';
+    return mockVaultItems.filter(
+      (it) =>
+        (!plat || it.platform_id === plat) &&
+        (!q ||
+          it.title.toLowerCase().includes(q) ||
+          it.rel_path.toLowerCase().includes(q) ||
+          (it.canonical_title ?? '').toLowerCase().includes(q)),
+    );
+  },
+  vault_identify_file: (a) => {
+    const p = String(a.path || '');
+    const isSnes = /\.sfc$|\.smc$/i.test(p);
+    return {
+      identity: {
+        platform_id: a.platformId ? String(a.platformId) : isSnes ? 'snes' : 'gba',
+        hash_method: isSnes ? 'headerless_smc' : 'raw',
+        bytes: 8_388_608,
+        raw_crc32: 'deadbeef',
+        raw_sha256: '1a2b3c4d'.repeat(8),
+        normalized_crc32: 'cafe1234',
+        normalized_sha256: '9f8e7d6c'.repeat(8),
+        header_bytes_stripped: isSnes ? 512 : 0,
       },
-    },
-  ]),
-  library_sources_upsert: () => null,
-  library_sources_delete: () => null,
+      dat_match: {
+        canonical_title: (p.split('/').pop() ?? 'Game').replace(/\.[^.]+$/, ''),
+        rom_name: p.split('/').pop() ?? 'Game.gba',
+        crc32: 'cafe1234',
+        sha256: '9f8e7d6c'.repeat(8),
+        region: 'USA',
+        verified: true,
+      },
+    };
+  },
+  vault_preview_patch: (a) => {
+    const base = String(a.baseRomPath || 'Game.gba');
+    const patch = String(a.patchPath || 'Patch.bps');
+    const baseName = base.split('/').pop() ?? 'Game.gba';
+    const patchName = patch.split('/').pop() ?? 'Patch.bps';
+    const ext = baseName.includes('.') ? baseName.split('.').pop() : 'gba';
+    const patchStem = patchName.replace(/\.[^.]+$/, '') || 'patched';
+    const fmt = /\.ips$/i.test(patchName) ? 'ips' : /\.ups$/i.test(patchName) ? 'ups' : 'bps';
+    return {
+      format: fmt,
+      supported: true,
+      base_bytes: 8_388_608,
+      base_crc32: 'cafe1234',
+      base_sha256: '9f8e7d6c'.repeat(8),
+      patch_bytes: 65_536,
+      expected_output_bytes: 8_388_608,
+      suggested_output_name: `${patchStem}.${ext}`,
+      warning: null,
+    };
+  },
+  vault_apply_patch: (a) => {
+    const base = String(a.baseRomPath || 'Game.gba');
+    const patch = String(a.patchPath || 'Patch.bps');
+    const patchName = patch.split('/').pop() ?? 'Patch.bps';
+    const outName = String(a.outputName || patchName.replace(/\.[^.]+$/, '') + '.gba');
+    const dir = String(a.outputDir || base.split('/').slice(0, -1).join('/'));
+    const fmt = /\.ips$/i.test(patchName) ? 'ips' : /\.ups$/i.test(patchName) ? 'ups' : 'bps';
+    const rec: import('./generated').DerivationRecipe = {
+      id: `drv-${mockDerivations.length + 1}`,
+      base_rel: base,
+      base_sha256: '9f8e7d6c'.repeat(8),
+      patch_name: patchName,
+      patch_format: fmt,
+      output_rel: dir ? `${dir}/${outName}` : outName,
+      output_sha256: 'abcd5678'.repeat(8),
+      output_crc32: '55aa77cc',
+      output_bytes: 8_388_608,
+      created_at_unix: nowSecs(),
+    };
+    mockDerivations = [rec, ...mockDerivations];
+    return rec;
+  },
+  vault_list_derivations: () => mockDerivations,
+  vault_plan_bound_move: (a) => ({
+    from_rel: String(a.fromRel),
+    to_rel: String(a.toRel),
+    blocked: false,
+    block_reason: null,
+    actions: [
+      {
+        kind: 'save_data',
+        resolution: 're_key',
+        from_rel: String(a.fromRel).replace(/\.[^.]+$/, '.sav'),
+        to_rel: String(a.toRel).replace(/\.[^.]+$/, '.sav'),
+        note: 'Re-key battery save atomically with ROM.',
+      },
+    ],
+  }),
 };
 
 export function installDevMock() {

@@ -352,3 +352,32 @@ export const librarySourcesUpsert = (source: import('./generated').LibrarySource
   invoke<void>('library_sources_upsert', { source });
 export const librarySourcesDelete = (id: string) =>
   invoke<void>('library_sources_delete', { id });
+
+export type VaultIdentifyResult = {
+  identity: import('./generated').ContentIdentity;
+  dat_match: import('./generated').DatMatch | null;
+};
+
+export const vaultScanSource = (sourceId: string, computeHashes = false) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_scan_source', { sourceId, computeHashes });
+export const vaultListItems = (platformId: string | null = null, query: string | null = null) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_list_items', { platformId, query });
+export const vaultIdentifyFile = (path: string, platformId: string | null = null, datPath: string | null = null) =>
+  invoke<VaultIdentifyResult>('vault_identify_file', { path, platformId, datPath });
+export const vaultPreviewPatch = (baseRomPath: string, patchPath: string) =>
+  invoke<import('./generated').PatchPreview>('vault_preview_patch', { baseRomPath, patchPath });
+export const vaultApplyPatch = (args: {
+  baseRomPath: string;
+  patchPath: string;
+  outputDir?: string | null;
+  outputName?: string | null;
+}) => invoke<import('./generated').DerivationRecipe>('vault_apply_patch', {
+  baseRomPath: args.baseRomPath,
+  patchPath: args.patchPath,
+  outputDir: args.outputDir ?? null,
+  outputName: args.outputName ?? null,
+});
+export const vaultListDerivations = (baseSha256: string | null = null) =>
+  invoke<import('./generated').DerivationRecipe[]>('vault_list_derivations', { baseSha256 });
+export const vaultPlanBoundMove = (rootDir: string, fromRel: string, toRel: string) =>
+  invoke<import('./generated').BoundMovePlan>('vault_plan_bound_move', { rootDir, fromRel, toRel });

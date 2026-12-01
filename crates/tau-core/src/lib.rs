@@ -47,7 +47,10 @@ pub mod core_version;
 pub mod corehub;
 pub mod cover;
 pub mod details;
-pub use tau_engine::{device, durability, library_source, platforms, plugin, policy, staging};
+pub use tau_engine::{
+    bound_artifacts, device, durability, identity, library_source, patch, platforms, plugin,
+    policy, staging,
+};
 pub mod diag;
 pub mod diagnostics;
 pub mod duplicates;

@@ -1206,8 +1206,10 @@ dependencies = [
 name = "tau-engine"
 version = "0.6.4"
 dependencies = [
+ "crc32fast",
  "serde",
  "serde_json",
+ "sha2",
  "ts-rs",
 ]
 

@@ -57,6 +57,30 @@ pub struct LibraryItemSummary {
     pub sha256: Option<String>,
 }
 
+/// Cached cross-device library vault item persisted in SQLite (`M2 · v0.8`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct VaultItemRecord {
+    pub source_id: String,
+    pub rel_path: String,
+    pub platform_id: Option<String>,
+    pub title: String,
+    pub canonical_title: Option<String>,
+    pub region: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub bytes: u64,
+    pub hash_method: Option<crate::identity::HashMethod>,
+    pub raw_crc32: Option<String>,
+    pub raw_sha256: Option<String>,
+    pub normalized_crc32: Option<String>,
+    pub normalized_sha256: Option<String>,
+    pub dat_verified: bool,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub updated_at_unix: i64,
+}
+
 /// Pluggable read/browse interface shared by the Local Vault and remote adapters (RomM, NAS, etc.).
 pub trait LibrarySourceAdapter: Send + Sync {
     fn kind(&self) -> LibrarySourceKind;

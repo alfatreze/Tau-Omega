@@ -27,6 +27,7 @@
   import { tick } from 'svelte';
   import PackageView from './lib/PackageView.svelte';
   import MarketplaceView from './lib/MarketplaceView.svelte';
+  import LibraryView from './lib/LibraryView.svelte';
   import ActivityView from './lib/ActivityView.svelte';
   import FeedbackView from './lib/FeedbackView.svelte';
   import HelpView from './lib/HelpView.svelte';
@@ -58,7 +59,7 @@
   import { refreshGameNotesFromStorage } from './lib/gameNotesStore';
   import type { CorePluginHost } from './lib/coreExtensions';
   import { get } from 'svelte/store';
-  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'diagnostics' | 'marketplace' | 'activity' | 'cores' | 'builds' | 'results' | 'check' | 'builder' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = ''; let settingsPath = ''; let settings: Setting[] = []; let settingsNotice = 'Choose a persisted settings file to inspect it.';
+  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'diagnostics' | 'marketplace' | 'library' | 'activity' | 'cores' | 'builds' | 'results' | 'check' | 'builder' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = ''; let settingsPath = ''; let settings: Setting[] = []; let settingsNotice = 'Choose a persisted settings file to inspect it.';
   let backupSourcePath = ''; let backupDestPath = ''; let backupPlanResult: BackupPlan | null = null; let backupNotice = ''; let backupCapacity: CapacityCheck | null = null;
   let packageZipPath = ''; let packageCardPath = ''; let tauUpdateZip = ''; let packageManifest: PackageManifest | null = null; let packageInspectNotice = ''; let packagePlan: PackagePlan | null = null; let packagePlanNotice = ''; let packageReport: PackageReport | null = null; let packageConfirmNotice = '';
   async function inspectPackageZip() { packageManifest = null; packagePlan = null; packageReport = null; packagePlanNotice = ''; packageConfirmNotice = ''; try { packageManifest = await inspectPackage(packageZipPath); packageInspectNotice = `${packageManifest.entries.length} files found. Nothing was changed.`; } catch (error) { packageInspectNotice = `Could not read this package: ${errorMessage(error)}`; } }
@@ -440,6 +441,7 @@
   <nav aria-label="Main">
     <button class:active={page === 'cards'} on:click={() => page = 'cards'}>Card</button>
     <NavTree card={path} active={page === 'cores'} show={() => (page = 'cores')} />
+    <button class:active={page === 'library'} on:click={() => page = 'library'}>Library</button>
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'}>Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</button>
     {#if $developerTools}
       <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><Icon name="caret-down" size={14} className={devOpen || devItems.includes(page) ? 'open' : ''} /></button>
@@ -510,6 +512,8 @@
     <BuildsView card={path} />
   {:else if page === 'marketplace'}
     <MarketplaceView card={path} {openCore} />
+  {:else if page === 'library'}
+    <LibraryView />
   {:else if page === 'activity'}
     <ActivityView {historyEntries} refreshHistory={loadHistory} openCards={() => (page = 'cards')} />
   {:else if page === 'feedback'}

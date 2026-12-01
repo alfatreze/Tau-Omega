@@ -9,13 +9,22 @@
    */
   import { onDestroy, onMount, tick } from 'svelte';
   import { Badge, Button, EmptyState, Icon, Tabs } from '@ui';
+  import { open } from '@tauri-apps/plugin-dialog';
   import Lightbox from './Lightbox.svelte';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
   import { gameArtCacheKey, gameArtMap, lazyGameArt } from './gameArtStore';
   import { addGameNote, deleteGameNote, gameNotesKey, gameNotesMap, updateGameNote } from './gameNotesStore';
   import { isKnownPatcherPlatform, matchesGameGroup, type GameGroup, type GameSaveItem, type GameVariantFile } from './gameVariants';
-  import { coreScreenshots, gameDetailsRead, screenshotThumbnail } from './tau-api';
+  import {
+    coreScreenshots,
+    gameDetailsRead,
+    screenshotThumbnail,
+    vaultApplyPatch,
+    vaultListDerivations,
+    vaultPreviewPatch,
+  } from './tau-api';
+  import type { DerivationRecipe, PatchPreview } from './generated';
   import type { GameDetailsView, Shot } from './types';
 
   export let card = '';
@@ -58,6 +67,13 @@
   let noteDraft = '';
   let editingNoteId: string | null = null;
   let editDraft = '';
+
+  let patchFilePath = '';
+  let patchOutputName = '';
+  let patchPreview: PatchPreview | null = null;
+  let patchBusy = false;
+  let patchMessage = '';
+  let gameDerivations: DerivationRecipe[] = [];
 
   let lightboxItems: { src: string; alt: string }[] = [];
   let lightboxIndex: number | null = null;
@@ -242,9 +258,70 @@
       { id: 'notes', label: 'Notes', count: notes.length || undefined },
       { id: 'saves', label: 'Save data', count: gameSaves.length },
     ];
-    if (showPatcher) base.push({ id: 'patcher', label: 'Patcher', preview: true });
+    if (showPatcher) base.push({ id: 'patcher', label: 'Patcher' });
     return base;
   })();
+
+  function fullVariantPath(v: GameVariantFile): string {
+    if (!card) return v.relPath;
+    return `${card.replace(/\/+$/, '')}/${v.relPath.replace(/^\/+/, '')}`;
+  }
+
+  async function pickPatchFile() {
+    try {
+      const picked = await open({ directory: false, multiple: false, title: 'Select IPS, BPS, or UPS patch' });
+      if (typeof picked === 'string') {
+        patchFilePath = picked;
+        patchPreview = null;
+        patchMessage = '';
+      }
+    } catch (e) {
+      patchMessage = `Could not pick patch file: ${errorMessage(e)}`;
+    }
+  }
+
+  async function previewActivePatch() {
+    if (!activeVariant || !patchFilePath.trim()) {
+      patchMessage = 'Choose an IPS, BPS, or UPS patch file first.';
+      return;
+    }
+    patchBusy = true;
+    patchMessage = '';
+    try {
+      const prev = await vaultPreviewPatch(fullVariantPath(activeVariant), patchFilePath.trim());
+      patchPreview = prev;
+      patchOutputName = prev.suggested_output_name;
+      if (prev.warning) patchMessage = prev.warning;
+      gameDerivations = await vaultListDerivations(prev.base_sha256);
+    } catch (e) {
+      patchPreview = null;
+      patchMessage = `Could not preview patch: ${errorMessage(e)}`;
+    } finally {
+      patchBusy = false;
+    }
+  }
+
+  async function applyActivePatch() {
+    if (!activeVariant || !patchFilePath.trim()) return;
+    patchBusy = true;
+    patchMessage = '';
+    try {
+      const basePath = fullVariantPath(activeVariant);
+      const outDir = basePath.includes('/') ? basePath.slice(0, basePath.lastIndexOf('/')) : null;
+      const recipe = await vaultApplyPatch({
+        baseRomPath: basePath,
+        patchPath: patchFilePath.trim(),
+        outputDir: outDir,
+        outputName: patchOutputName.trim() || null,
+      });
+      patchMessage = `Created patched ROM ${recipe.output_rel.split('/').pop()} (CRC32 ${recipe.output_crc32}).`;
+      gameDerivations = [recipe, ...gameDerivations];
+    } catch (e) {
+      patchMessage = `Patch failed: ${errorMessage(e)}`;
+    } finally {
+      patchBusy = false;
+    }
+  }
 
   function updateCoverflow3D() {
     if (!cfTrack) return;
@@ -1155,18 +1232,60 @@
         </section>
 
       {:else if activeTab === 'patcher' && showPatcher}
-        <section class="gv-card gv-patcher-preview">
-          <EmptyState
-            compact={true}
-            dashed={false}
-            title={`ROM Patcher for ${activeGame.platformName}`}
-            description={`Patcher preview for ${activeGame.platformName} ROMs. A future update will let you apply IPS, BPS, UPS, and xdelta patches non-destructively to create patched variations alongside your original ROMs.`}
-            className="gv-empty"
-          >
-            <svelte:fragment slot="media">
-              <Badge tone="info" className="gv-preview-badge">Preview</Badge>
-            </svelte:fragment>
-          </EmptyState>
+        <section class="gv-card gv-patcher">
+          <div class="gv-patch-head">
+            <div>
+              <h3>ROM Patcher for {activeGame.platformName}</h3>
+              <p class="gv-muted">Apply IPS, BPS, or UPS patches non-destructively — your base ROM stays untouched.</p>
+            </div>
+            <Badge tone="info">Non-destructive</Badge>
+          </div>
+          <div class="gv-patch-controls">
+            <label class="gv-patch-field">
+              <span>Base ROM variation</span>
+              <select bind:value={selectedVariantRel}>
+                {#each activeGame.variants as v (v.relPath)}
+                  <option value={v.relPath}>{v.name} ({size(v.bytes)})</option>
+                {/each}
+              </select>
+            </label>
+            <div class="gv-patch-field">
+              <span>Patch file (.ips, .bps, .ups)</span>
+              <div class="gv-patch-row">
+                <input type="text" placeholder="Choose or paste patch path…" bind:value={patchFilePath} />
+                <Button variant="secondary" size="sm" on:click={pickPatchFile}>Browse…</Button>
+                <Button variant="secondary" size="sm" disabled={patchBusy} on:click={previewActivePatch}>Preview patch</Button>
+              </div>
+            </div>
+            {#if patchPreview}
+              <div class="gv-patch-summary">
+                <p>
+                  Detected <strong>{patchPreview.format.toUpperCase()}</strong> ·
+                  Base CRC32 <code>{patchPreview.base_crc32}</code> ·
+                  Expected size <strong>{patchPreview.expected_output_bytes ? size(patchPreview.expected_output_bytes) : 'Unknown'}</strong>
+                </p>
+                <div class="gv-patch-row">
+                  <input type="text" aria-label="Patched ROM filename" bind:value={patchOutputName} />
+                  <Button variant="primary" size="sm" disabled={patchBusy || !patchPreview.supported} on:click={applyActivePatch}>
+                    {patchBusy ? 'Applying…' : 'Create patched ROM'}
+                  </Button>
+                </div>
+              </div>
+            {/if}
+            {#if patchMessage}
+              <p class="gv-patch-msg" role="status">{patchMessage}</p>
+            {/if}
+            {#if gameDerivations.length}
+              <div class="gv-patch-history">
+                <h4>Patched outputs created</h4>
+                <ul>
+                  {#each gameDerivations as drv (drv.id)}
+                    <li><strong>{drv.output_rel.split('/').pop()}</strong> · {drv.patch_format.toUpperCase()} · CRC32 <code>{drv.output_crc32}</code></li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          </div>
         </section>
       {/if}
     </div>
@@ -1914,7 +2033,21 @@
     gap: 6px;
   }
 
-  /* Empty & Patcher preview */
+  /* Empty & Patcher */
+  .gv-patch-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .gv-patch-head h3 { margin: 0 0 4px; font-size: 16px; }
+  .gv-patch-controls { display: flex; flex-direction: column; gap: 12px; }
+  .gv-patch-field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
+  .gv-patch-field select, .gv-patch-row input[type='text'] {
+    padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 13px;
+  }
+  .gv-patch-row { display: flex; gap: 8px; align-items: center; }
+  .gv-patch-row input[type='text'] { flex: 1; }
+  .gv-patch-summary { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg-elevated); display: flex; flex-direction: column; gap: 10px; }
+  .gv-patch-summary p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+  .gv-patch-msg { margin: 0; font-size: 13px; color: var(--accent-soft-text); }
+  .gv-patch-history h4 { margin: 4px 0 6px; font-size: 13px; }
+  .gv-patch-history ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-secondary); }
   :global(.gv-empty) {
     max-width: 440px;
     margin: 0 auto;

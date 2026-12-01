@@ -17,7 +17,11 @@ use tau_engine::{
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
-    library_source::{LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind},
+    identity::{ContentIdentity, DatMatch, HashMethod},
+    library_source::{
+        LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
+    },
+    patch::{DerivationRecipe, PatchFormat},
     policy::{FieldProvenance, PolicyEntry, PolicyScope},
 };
 
@@ -185,6 +189,51 @@ impl HostStore {
             )?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 2 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS vault_items (
+                    source_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    platform_id TEXT,
+                    title TEXT NOT NULL,
+                    canonical_title TEXT,
+                    region TEXT,
+                    bytes INTEGER NOT NULL,
+                    hash_method TEXT,
+                    raw_crc32 TEXT,
+                    raw_sha256 TEXT,
+                    normalized_crc32 TEXT,
+                    normalized_sha256 TEXT,
+                    dat_verified INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (source_id, rel_path)
+                );
+                CREATE INDEX IF NOT EXISTS idx_vault_platform
+                    ON vault_items (platform_id, title);
+
+                CREATE TABLE IF NOT EXISTS derivations (
+                    id TEXT PRIMARY KEY,
+                    base_rel TEXT NOT NULL,
+                    base_sha256 TEXT NOT NULL,
+                    patch_name TEXT NOT NULL,
+                    patch_format TEXT NOT NULL,
+                    output_rel TEXT NOT NULL,
+                    output_sha256 TEXT NOT NULL,
+                    output_crc32 TEXT NOT NULL,
+                    output_bytes INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_derivations_base_sha
+                    ON derivations (base_sha256, created_at DESC);
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
                 params![unix_now()],
             )?;
         }
@@ -589,6 +638,269 @@ impl HostStore {
         conn.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
         Ok(())
     }
+
+    // ---------------------------------------------------------------------
+    // Local Vault Cache & Non-Destructive Derivations (M2 · v0.8)
+    // ---------------------------------------------------------------------
+
+    pub fn vault_replace_source_items(
+        &self,
+        source_id: &str,
+        items: &[VaultItemRecord],
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM vault_items WHERE source_id = ?1",
+            params![source_id],
+        )?;
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO vault_items (
+                    source_id, rel_path, platform_id, title, canonical_title, region,
+                    bytes, hash_method, raw_crc32, raw_sha256, normalized_crc32,
+                    normalized_sha256, dat_verified, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                "#,
+            )?;
+            for item in items {
+                let hm = item
+                    .hash_method
+                    .map(|m| serde_json::to_string(&m))
+                    .transpose()?;
+                stmt.execute(params![
+                    item.source_id,
+                    item.rel_path,
+                    item.platform_id,
+                    item.title,
+                    item.canonical_title,
+                    item.region,
+                    item.bytes as i64,
+                    hm,
+                    item.raw_crc32,
+                    item.raw_sha256,
+                    item.normalized_crc32,
+                    item.normalized_sha256,
+                    i64::from(item.dat_verified),
+                    item.updated_at_unix,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn vault_update_identity(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+        identity: &ContentIdentity,
+        dat_match: Option<&DatMatch>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let hm = serde_json::to_string(&identity.hash_method)?;
+        let now = unix_now();
+        conn.execute(
+            r#"
+            UPDATE vault_items SET
+                hash_method = ?3,
+                raw_crc32 = ?4,
+                raw_sha256 = ?5,
+                normalized_crc32 = ?6,
+                normalized_sha256 = ?7,
+                canonical_title = COALESCE(?8, canonical_title),
+                region = COALESCE(?9, region),
+                dat_verified = ?10,
+                updated_at = ?11
+            WHERE source_id = ?1 AND rel_path = ?2
+            "#,
+            params![
+                source_id,
+                rel_path,
+                hm,
+                identity.raw_crc32,
+                identity.raw_sha256,
+                identity.normalized_crc32,
+                identity.normalized_sha256,
+                dat_match.map(|m| m.canonical_title.as_str()),
+                dat_match.and_then(|m| m.region.as_deref()),
+                i64::from(dat_match.is_some_and(|m| m.verified)),
+                now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn vault_list_items(
+        &self,
+        platform_id: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<Vec<VaultItemRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let needle = query
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+            .map(|q| format!("%{}%", q.to_ascii_lowercase()));
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT source_id, rel_path, platform_id, title, canonical_title, region,
+                   bytes, hash_method, raw_crc32, raw_sha256, normalized_crc32,
+                   normalized_sha256, dat_verified, updated_at
+            FROM vault_items
+            WHERE (?1 IS NULL OR platform_id = ?1)
+              AND (?2 IS NULL OR lower(title) LIKE ?2 OR lower(rel_path) LIKE ?2
+                   OR lower(COALESCE(canonical_title, '')) LIKE ?2)
+            ORDER BY title ASC, rel_path ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![platform_id, needle], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                r.get::<_, Option<String>>(10)?,
+                r.get::<_, Option<String>>(11)?,
+                r.get::<_, i64>(12)? != 0,
+                r.get::<_, i64>(13)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                source_id,
+                rel_path,
+                plat,
+                title,
+                canonical_title,
+                region,
+                bytes,
+                hm_s,
+                raw_crc32,
+                raw_sha256,
+                normalized_crc32,
+                normalized_sha256,
+                dat_verified,
+                updated_at_unix,
+            ) = row?;
+            let hash_method: Option<HashMethod> =
+                hm_s.as_deref().map(serde_json::from_str).transpose()?;
+            out.push(VaultItemRecord {
+                source_id,
+                rel_path,
+                platform_id: plat,
+                title,
+                canonical_title,
+                region,
+                bytes: u64::try_from(bytes).unwrap_or(0),
+                hash_method,
+                raw_crc32,
+                raw_sha256,
+                normalized_crc32,
+                normalized_sha256,
+                dat_verified,
+                updated_at_unix,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn derivation_insert(&self, recipe: &DerivationRecipe) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let fmt_s = serde_json::to_string(&recipe.patch_format)?;
+        conn.execute(
+            r#"
+            INSERT INTO derivations (
+                id, base_rel, base_sha256, patch_name, patch_format,
+                output_rel, output_sha256, output_crc32, output_bytes, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            ON CONFLICT(id) DO UPDATE SET
+                output_rel = excluded.output_rel,
+                output_sha256 = excluded.output_sha256,
+                output_crc32 = excluded.output_crc32,
+                output_bytes = excluded.output_bytes
+            "#,
+            params![
+                recipe.id,
+                recipe.base_rel,
+                recipe.base_sha256,
+                recipe.patch_name,
+                fmt_s,
+                recipe.output_rel,
+                recipe.output_sha256,
+                recipe.output_crc32,
+                recipe.output_bytes as i64,
+                recipe.created_at_unix,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn derivation_list(
+        &self,
+        base_sha256: Option<&str>,
+    ) -> Result<Vec<DerivationRecipe>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, base_rel, base_sha256, patch_name, patch_format,
+                   output_rel, output_sha256, output_crc32, output_bytes, created_at
+            FROM derivations
+            WHERE (?1 IS NULL OR base_sha256 = ?1)
+            ORDER BY created_at DESC, rowid DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![base_sha256], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+                r.get::<_, i64>(9)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                id,
+                base_rel,
+                base_sha,
+                patch_name,
+                fmt_s,
+                output_rel,
+                output_sha256,
+                output_crc32,
+                output_bytes,
+                created_at_unix,
+            ) = row?;
+            let patch_format: PatchFormat = serde_json::from_str(&fmt_s)?;
+            out.push(DerivationRecipe {
+                id,
+                base_rel,
+                base_sha256: base_sha,
+                patch_name,
+                patch_format,
+                output_rel,
+                output_sha256,
+                output_crc32,
+                output_bytes: u64::try_from(output_bytes).unwrap_or(0),
+                created_at_unix,
+            });
+        }
+        Ok(out)
+    }
 }
 
 fn row_to_activity(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ActivityRecord, HostError>> {
@@ -771,5 +1083,51 @@ mod tests {
             .unwrap();
         assert_eq!(policies.len(), 1);
         assert!(policies[0].locked);
+    }
+
+    #[test]
+    fn vault_cache_and_derivations_persist_in_v2_schema() {
+        let store = HostStore::open_in_memory().unwrap();
+        store
+            .vault_replace_source_items(
+                "vault-1",
+                &[VaultItemRecord {
+                    source_id: "vault-1".into(),
+                    rel_path: "gba/Golden Sun.gba".into(),
+                    platform_id: Some("gba".into()),
+                    title: "Golden Sun".into(),
+                    canonical_title: Some("Golden Sun (USA, Europe)".into()),
+                    region: Some("USA, Europe".into()),
+                    bytes: 8_388_608,
+                    hash_method: Some(HashMethod::Raw),
+                    raw_crc32: Some("deadbeef".into()),
+                    raw_sha256: Some("abc".into()),
+                    normalized_crc32: Some("deadbeef".into()),
+                    normalized_sha256: Some("abc".into()),
+                    dat_verified: true,
+                    updated_at_unix: 1000,
+                }],
+            )
+            .unwrap();
+
+        let filtered = store.vault_list_items(Some("gba"), Some("golden")).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert!(filtered[0].dat_verified);
+
+        let recipe = DerivationRecipe {
+            id: "drv-1".into(),
+            base_rel: "gba/Golden Sun.gba".into(),
+            base_sha256: "abc".into(),
+            patch_name: "Reloaded.bps".into(),
+            patch_format: PatchFormat::Bps,
+            output_rel: "gba/Golden Sun Reloaded.gba".into(),
+            output_sha256: "def".into(),
+            output_crc32: "12345678".into(),
+            output_bytes: 8_388_608,
+            created_at_unix: 1001,
+        };
+        store.derivation_insert(&recipe).unwrap();
+        let listed = store.derivation_list(Some("abc")).unwrap();
+        assert_eq!(listed, vec![recipe]);
     }
 }
