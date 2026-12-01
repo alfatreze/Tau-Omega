@@ -317,7 +317,10 @@ const mpPlan = (a: any) => {
   }
   return { id: `mock-presets-${JSON.stringify([writes, removals])}`, media_root: a.mediaRoot, meters: (a.sets as any[]).map((x) => x.meter_id), writes, removals, backup, unchanged, interrupted: false, warnings: [] };
 };
-let mockLibrarySources: import('./generated').LibrarySourceConfig[] = [
+const queryEmptyLibrary = (): boolean =>
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('emptyLibrary') === '1';
+
+const SEED_LIBRARY_SOURCES: import('./generated').LibrarySourceConfig[] = [
   {
     id: 'local-default',
     kind: 'local_vault',
@@ -333,7 +336,7 @@ let mockLibrarySources: import('./generated').LibrarySourceConfig[] = [
   },
 ];
 
-let mockVaultItems: import('./generated').VaultItemRecord[] = [
+const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
   {
     source_id: 'local-default',
     rel_path: 'gba/Golden Sun (USA, Europe).gba',
@@ -399,6 +402,19 @@ let mockVaultItems: import('./generated').VaultItemRecord[] = [
     updated_at_unix: nowSecs() - 2500,
   },
 ];
+
+let mockLibrarySources: import('./generated').LibrarySourceConfig[] = queryEmptyLibrary()
+  ? []
+  : SEED_LIBRARY_SOURCES.map((s) => ({ ...s, capabilities: { ...s.capabilities } }));
+
+let mockVaultItems: import('./generated').VaultItemRecord[] = queryEmptyLibrary()
+  ? []
+  : SEED_VAULT_ITEMS.map((it) => ({ ...it }));
+
+const mockVaultScans = new Map<
+  string,
+  { paused: boolean; cancelled: boolean; lastSnap: import('./types').VaultScanProgress }
+>();
 
 let mockDerivations: import('./generated').DerivationRecipe[] = [];
 
@@ -1273,7 +1289,8 @@ const handlers: Record<string, (args: any) => unknown> = {
     const genreFor = (rom: string): string | null => {
       const l = rom.toLowerCase();
       if (l.includes('advance wars')) return 'Strategy';
-      if (l.includes('golden sun') || l.includes('mother')) return 'RPG';
+      if (l.includes('golden sun') || l.includes('mother') || l.includes('chrono trigger') || l.includes('pokemon')) return 'RPG';
+      if (l.includes('mario kart')) return 'Racing';
       if (l.includes('zelda')) return 'Adventure';
       if (l.includes('metroid') || l.includes('boktai')) return 'Action';
       if (/bios|\.xyz|bad:/i.test(rom)) return null;
@@ -1296,10 +1313,10 @@ const handlers: Record<string, (args: any) => unknown> = {
     const key = mockGameKey(plat, rom);
     const title = stripExt(rom);
     const l = rom.toLowerCase();
-    const genre = l.includes('advance wars') ? 'Strategy' : (l.includes('golden sun') || l.includes('mother')) ? 'RPG' : l.includes('zelda') ? 'Adventure' : 'Action';
-    const developer = l.includes('advance wars') ? 'Intelligent Systems' : l.includes('golden sun') ? 'Camelot' : l.includes('boktai') ? 'Kojima Productions' : 'Nintendo R&D1';
-    const publisher = 'Nintendo';
-    const year = l.includes('boktai') ? '2004' : l.includes('mother 3') ? '2006' : '2002';
+    const genre = l.includes('advance wars') ? 'Strategy' : (l.includes('golden sun') || l.includes('mother') || l.includes('chrono trigger') || l.includes('pokemon')) ? 'RPG' : l.includes('mario kart') ? 'Racing' : l.includes('zelda') ? 'Adventure' : 'Action';
+    const developer = l.includes('advance wars') ? 'Intelligent Systems' : l.includes('golden sun') ? 'Camelot' : l.includes('boktai') ? 'Kojima Productions' : l.includes('chrono trigger') ? 'Square' : l.includes('pokemon') ? 'Game Freak' : l.includes('mario kart') ? 'Nintendo EAD' : 'Nintendo R&D1';
+    const publisher = l.includes('chrono trigger') ? 'Square' : 'Nintendo';
+    const year = l.includes('chrono trigger') ? '1995' : l.includes('boktai') ? '2004' : l.includes('mother 3') ? '2006' : l.includes('mario kart') ? '2005' : l.includes('pokemon') ? '2010' : '2002';
     const ovr = mockGameArtOverrides[key];
     const images: import('./types').GameArtCandidate[] = [];
     if (ovr) {
@@ -1458,28 +1475,152 @@ const handlers: Record<string, (args: any) => unknown> = {
     return null;
   },
   library_sources_delete: (a) => {
-    mockLibrarySources = mockLibrarySources.filter((s) => s.id !== String(a.id));
+    const id = String(a.id);
+    mockLibrarySources = mockLibrarySources.filter((s) => s.id !== id);
+    mockVaultItems = mockVaultItems.filter((it) => it.source_id !== id);
     return null;
   },
-  vault_scan_source: (a) => {
+  vault_scan_pause: async (a) => {
+    const st = mockVaultScans.get(String(a.scanId || ''));
+    if (!st) return false;
+    st.paused = true;
+    st.lastSnap = { ...st.lastSnap, paused: true };
+    await emit('tau://vault-scan-progress', st.lastSnap);
+    return true;
+  },
+  vault_scan_resume: async (a) => {
+    const st = mockVaultScans.get(String(a.scanId || ''));
+    if (!st) return false;
+    st.paused = false;
+    st.lastSnap = { ...st.lastSnap, paused: false };
+    await emit('tau://vault-scan-progress', st.lastSnap);
+    return true;
+  },
+  vault_scan_cancel: async (a) => {
+    const st = mockVaultScans.get(String(a.scanId || ''));
+    if (!st) return false;
+    st.cancelled = true;
+    st.paused = false;
+    st.lastSnap = { ...st.lastSnap, paused: false, phase: 'cancelled', eta_seconds: null };
+    await emit('tau://vault-scan-progress', st.lastSnap);
+    return true;
+  },
+  vault_scan_source: async (a) => {
     const id = String(a.sourceId);
     const compute = !!a.computeHashes;
-    if (compute) {
-      mockVaultItems = mockVaultItems.map((it) =>
-        it.source_id === id
-          ? {
-              ...it,
-              hash_method: it.platform_id === 'snes' ? 'headerless_smc' : 'raw',
-              raw_crc32: it.raw_crc32 ?? 'a1b2c3d4',
-              raw_sha256: it.raw_sha256 ?? 'f'.repeat(64),
-              normalized_crc32: it.normalized_crc32 ?? 'a1b2c3d4',
-              normalized_sha256: it.normalized_sha256 ?? 'f'.repeat(64),
-              dat_verified: true,
-            }
-          : it,
-      );
+    const scanId = String(a.scanId || `mock-vscan-${nowSecs()}`);
+    const src = mockLibrarySources.find((s) => s.id === id);
+    const delayMs = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scanDelayMs')
+      ? Math.max(20, Number(new URLSearchParams(window.location.search).get('scanDelayMs')))
+      : 90;
+
+    const initialSnap: import('./types').VaultScanProgress = {
+      scan_id: scanId,
+      source_id: id,
+      source_name: src?.name ?? id,
+      location: src?.location ?? '~/ROMs',
+      phase: 'discovering',
+      paused: false,
+      compute_hashes: compute,
+      dirs_scanned: 1,
+      files_seen: 0,
+      roms_found: 0,
+      top_dirs_done: 0,
+      top_dirs_total: 4,
+      items_done: 0,
+      items_total: 0,
+      bytes_done: 0,
+      bytes_total: 0,
+      elapsed_ms: 0,
+      eta_seconds: null,
+      current_path: src?.location ?? '~/ROMs',
+    };
+    const ctrl = { paused: false, cancelled: false, lastSnap: initialSnap };
+    mockVaultScans.set(scanId, ctrl);
+    const waitWhilePaused = async () => {
+      while (ctrl.paused && !ctrl.cancelled) {
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      if (ctrl.cancelled) throw { code: 44, message: 'Scan cancelled.' };
+    };
+
+    try {
+      const dirs = ['gba', 'snes', 'nds', 'gb'];
+      for (let i = 0; i < dirs.length; i++) {
+        await waitWhilePaused();
+        ctrl.lastSnap = {
+          ...ctrl.lastSnap,
+          phase: 'discovering',
+          dirs_scanned: i + 2,
+          files_seen: (i + 1) * 3,
+          roms_found: i + 1,
+          top_dirs_done: i + 1,
+          top_dirs_total: dirs.length,
+          bytes_total: (i + 1) * 8_388_608,
+          elapsed_ms: (i + 1) * delayMs,
+          eta_seconds: Math.max(0, Math.round(((dirs.length - (i + 1)) * delayMs) / 1000)),
+          current_path: `${dirs[i]}/scanning_${i + 1}.rom`,
+        };
+        await emit('tau://vault-scan-progress', ctrl.lastSnap);
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+
+      if (compute) {
+        for (let i = 1; i <= 4; i++) {
+          await waitWhilePaused();
+          ctrl.lastSnap = {
+            ...ctrl.lastSnap,
+            phase: 'hashing',
+            items_done: i,
+            items_total: 4,
+            bytes_done: i * 8_388_608,
+            bytes_total: 33_554_432,
+            elapsed_ms: (dirs.length + i) * delayMs,
+            eta_seconds: Math.max(0, Math.round(((4 - i) * delayMs) / 1000)),
+            current_path: SEED_VAULT_ITEMS[i - 1]?.rel_path ?? `item_${i}.rom`,
+          };
+          await emit('tau://vault-scan-progress', ctrl.lastSnap);
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+
+      await waitWhilePaused();
+      ctrl.lastSnap = {
+        ...ctrl.lastSnap,
+        phase: 'saving',
+        elapsed_ms: (dirs.length + (compute ? 5 : 1)) * delayMs,
+        eta_seconds: 0,
+        current_path: 'Writing local library index…',
+      };
+      await emit('tau://vault-scan-progress', ctrl.lastSnap);
+
+      let existingForSource = mockVaultItems.filter((it) => it.source_id === id);
+      if (existingForSource.length === 0) {
+        existingForSource = SEED_VAULT_ITEMS.map((it) => ({ ...it, source_id: id }));
+        mockVaultItems = [...mockVaultItems, ...existingForSource];
+      }
+      if (compute) {
+        mockVaultItems = mockVaultItems.map((it) =>
+          it.source_id === id
+            ? {
+                ...it,
+                hash_method: it.platform_id === 'snes' ? 'headerless_smc' : 'raw',
+                raw_crc32: it.raw_crc32 ?? 'a1b2c3d4',
+                raw_sha256: it.raw_sha256 ?? 'f'.repeat(64),
+                normalized_crc32: it.normalized_crc32 ?? 'a1b2c3d4',
+                normalized_sha256: it.normalized_sha256 ?? 'f'.repeat(64),
+                dat_verified: true,
+              }
+            : it,
+        );
+      }
+
+      ctrl.lastSnap = { ...ctrl.lastSnap, phase: 'done', current_path: '' };
+      await emit('tau://vault-scan-progress', ctrl.lastSnap);
+      return mockVaultItems.filter((it) => it.source_id === id);
+    } finally {
+      mockVaultScans.delete(scanId);
     }
-    return mockVaultItems.filter((it) => it.source_id === id);
   },
   vault_list_items: (a) => {
     const plat = a.platformId ? String(a.platformId) : null;
@@ -1611,7 +1752,7 @@ const handlers: Record<string, (args: any) => unknown> = {
         confirmed_at: nowSecs() - 100,
       });
     }
-    const existing = mockCardBindings.get(key) ?? null;
+    let existing = mockCardBindings.get(key) ?? null;
     const candidates: import('./generated').DetectionCandidate[] = /dspico/i.test(key)
       ? [{
           hardware_id: 'dspico',
@@ -1621,12 +1762,36 @@ const handlers: Record<string, (args: any) => unknown> = {
         }]
       : /blank/i.test(key)
         ? []
-        : [{
-            hardware_id: isGameBubMode ? 'game_bub' : 'analogue_pocket',
-            stack_id: null,
-            confidence: 'high',
-            reasons: ['Found system cores directory'],
-          }];
+        : /ambiguous/i.test(key)
+          ? [
+              { hardware_id: 'analogue_pocket', stack_id: null, confidence: 'high', reasons: ['Found /Cores'] },
+              { hardware_id: 'game_bub', stack_id: null, confidence: 'high', reasons: ['Found /cores'] },
+            ]
+          : [{
+              hardware_id: isGameBubMode ? 'game_bub' : 'analogue_pocket',
+              stack_id: null,
+              confidence: 'high',
+              reasons: ['Found system cores directory'],
+            }];
+    const highCandidates = candidates.filter((c) => c.confidence === 'high');
+    if (!existing && highCandidates.length === 1) {
+      const auto = highCandidates[0];
+      mockPacks = mockPacks.map((p) =>
+        p.id === auto.hardware_id || (auto.stack_id && p.id === auto.stack_id)
+          ? { ...p, enabled: true }
+          : p,
+      );
+      existing = {
+        card_key: key,
+        card_label: key.split('/').pop() ?? key,
+        hardware_id: auto.hardware_id,
+        revision_id: null,
+        stack_id: auto.stack_id,
+        layout_mode: 'keep_existing',
+        confirmed_at: nowSecs(),
+      };
+      mockCardBindings.set(key, existing);
+    }
     return { card_key: key, binding: existing, candidates, needs_wizard: !existing };
   },
   card_confirm_binding: (a) => {
@@ -1706,6 +1871,10 @@ const handlers: Record<string, (args: any) => unknown> = {
         already_satisfied++;
       } else if (item.verdict === 'ready' || (item.verdict === 'drift_conflict' && includeConflicts)) {
         if (target) { target.status = 'applied'; target.updated_at = nowSecs(); }
+        if (item.intent.op_kind === 'copy_to_card' && /^Assets\/gba\/common\//i.test(item.intent.dest_rel_path)) {
+          const fname = item.intent.dest_rel_path.split('/').pop();
+          if (fname && !mockRoms.includes(fname)) mockRoms.push(fname);
+        }
         applied++;
         if (item.bytes_delta > 0) bytes_written += item.bytes_delta;
       } else {

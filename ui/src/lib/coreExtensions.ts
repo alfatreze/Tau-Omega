@@ -24,7 +24,7 @@ export type CorePluginHost = {
   revision: number;
   refreshedAt: string;
   refresh: () => void | Promise<void>;
-  openSettings: (tab?: 'general' | 'appearance' | 'sync' | 'artwork') => void;
+  openSettings: (tab?: 'general' | 'appearance' | 'library' | 'sync' | 'artwork') => void;
   connected: boolean | null;
   ejectedSafely: boolean;
   openHistory: (id?: string) => void;

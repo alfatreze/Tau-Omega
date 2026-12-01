@@ -318,8 +318,18 @@ export type VaultIdentifyResult = {
   dat_match: import('./generated').DatMatch | null;
 };
 
-export const vaultScanSource = (sourceId: string, computeHashes = false) =>
-  invoke<import('./generated').VaultItemRecord[]>('vault_scan_source', { sourceId, computeHashes });
+export const vaultScanSource = (sourceId: string, computeHashes = false, scanId?: string) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_scan_source', {
+    sourceId,
+    computeHashes,
+    scanId: scanId ?? null,
+  });
+export const vaultScanPause = (scanId: string) =>
+  invoke<boolean>('vault_scan_pause', { scanId });
+export const vaultScanResume = (scanId: string) =>
+  invoke<boolean>('vault_scan_resume', { scanId });
+export const vaultScanCancel = (scanId: string) =>
+  invoke<boolean>('vault_scan_cancel', { scanId });
 export const vaultListItems = (platformId: string | null = null, query: string | null = null) =>
   invoke<import('./generated').VaultItemRecord[]>('vault_list_items', { platformId, query });
 export const vaultIdentifyFile = (path: string, platformId: string | null = null, datPath: string | null = null) =>

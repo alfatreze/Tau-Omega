@@ -36,23 +36,24 @@ const ok = (msg) => {
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
 
   // Open Library lens directly from top-level sidebar
-  const libBtn = p.locator('#sidebar nav > button', { hasText: /^Library$/ });
+  const libBtn = p.locator('#sidebar nav > button[aria-label="Library"]');
   assert.equal(await libBtn.count(), 1, 'Library sidebar button present');
   await libBtn.click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
   ok('Library vault view opens from main sidebar');
 
   // Filter by SNES platform & verify headerless SMC identity evidence
-  await p.locator('.libv-chips button', { hasText: 'SNES' }).click();
+  await p.locator('[data-testid="lib-systems-nav"] [data-system-id="snes"]').click();
   const detailTitle = await p.locator('#libv-detail-title').innerText();
   assert.ok(detailTitle.includes('Chrono Trigger'), 'Filtered SNES item shown');
-  const factsText = await p.locator('.libv-facts').innerText();
+  const factsText = await p.locator('.libv-card', { hasText: 'Layer-2 content identity' }).locator('.libv-facts').innerText();
   assert.ok(factsText.includes('headerless_smc'), 'Layer-2 headerless hash method displayed');
   assert.ok(factsText.includes('2d201c90'), 'Headerless CRC32 displayed');
   ok('Platform filter and Layer-2 headerless hash identity render cleanly');
 
-  // Preview and apply non-destructive patch inside LibraryView
-  await p.locator('.libv-chips button', { hasText: /^All/ }).click();
+  // Preview and apply non-destructive patch inside LibraryView (Patcher tab)
+  await p.locator('[data-testid="lib-systems-nav"] button', { hasText: 'All systems' }).click();
+  await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: 'Patcher' }).click();
   await p.locator('input[aria-label="Patch file path"]').fill('/patches/Reloaded.bps');
   await p.locator('button', { hasText: /^Preview$/ }).click();
   await p.locator('.patch-preview').waitFor({ state: 'visible' });

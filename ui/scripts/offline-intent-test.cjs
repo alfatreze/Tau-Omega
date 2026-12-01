@@ -21,7 +21,7 @@ const ok = (msg) => {
 };
 
 (async () => {
-  const baseUrl = process.env.UI || process.env.URL || 'http://127.0.0.1:5173';
+  const baseUrl = process.env.UI || process.env.URL || 'http://localhost:5173';
   const executablePath = process.env.CHROMIUM_PATH || findBrowser();
   const browser = await chromium.launch({ executablePath });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -37,7 +37,7 @@ const ok = (msg) => {
 
   // a) Open app, go to Library, verify offline-intent-queue-card and default dest path
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
-  await p.locator('#sidebar nav > button', { hasText: /^Library$/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
 
   const queueCard = p.locator('[data-testid="offline-intent-queue-card"]');
@@ -95,7 +95,7 @@ const ok = (msg) => {
   ok('queued Ready, [conflict], [satisfied], and [missing] intents for Pocket card');
 
   // d) Navigate to Cards view and trigger card refresh/reconnect -> SystemAlertsHost banner appears
-  await p.locator('#sidebar nav > button', { hasText: /^Card$/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Card"]').click();
   await p.locator('#cards').waitFor({ state: 'visible' });
   await p.locator('.known-card', { hasText: 'Pocket' }).first().click();
 

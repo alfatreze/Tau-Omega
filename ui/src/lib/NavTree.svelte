@@ -19,10 +19,12 @@
     refreshCores,
   } from './coresStore';
 
-  /** The open card folder (empty when none). */
+  /** Open card path (empty when none). */
   export let card = '';
   /** True while the Cores page is the one showing. */
   export let active = false;
+  /** True when the left navigation is collapsed to an icon rail. */
+  export let collapsed = false;
   /** Called after a selection so the app can switch to the Cores page. */
   export let show: () => void;
 
@@ -119,20 +121,29 @@
   }
 </script>
 
-<div class="nt" data-fav-drop="true">
+<div class="nt" class:collapsed data-fav-drop="true">
   <div
     class="nt-head"
-    class:drop-ready={!open && !!$coreDrag?.active}
-    class:drop-hot={!open && !!$coreDrag?.overDropZone}
+    class:drop-ready={!collapsed && !open && !!$coreDrag?.active}
+    class:drop-hot={!collapsed && !open && !!$coreDrag?.overDropZone}
   >
-    <button class="nav-group nt-head-btn" class:has-active={active} on:click={openOverview}>
-      <span>Cores{#if $coresTotal}<span class="nt-count" aria-label={`${$coresTotal} cores`}>{$coresTotal}</span>{/if}{#if $coresAttention}<span class="nt-dot" role="img" aria-label={`${$coresAttention} need attention`} title="Some cores need a file"></span>{/if}</span>
+    <button
+      class="nav-group nt-head-btn"
+      class:has-active={active}
+      title={collapsed ? ($coresTotal ? `Cores (${$coresTotal})` : 'Cores') : undefined}
+      aria-label="Cores"
+      on:click={openOverview}
+    >
+      <Icon name="cpu" size={16} />
+      <span class="nav-label">Cores{#if $coresTotal}<span class="nt-count" aria-label={`${$coresTotal} cores`}>{$coresTotal}</span>{/if}{#if $coresAttention}<span class="nt-dot" role="img" aria-label={`${$coresAttention} need attention`} title="Some cores need a file"></span>{/if}</span>
     </button>
-    <button class="nt-chev nt-head-chev" aria-expanded={open} aria-controls="cores-tree" aria-label={open ? 'Collapse cores' : 'Expand cores'} on:click={toggleSection}>
-      <Icon name="caret-right" size={13} className={open ? 'open' : ''} />
-    </button>
+    {#if !collapsed}
+      <button class="nt-chev nt-head-chev" aria-expanded={open} aria-controls="cores-tree" aria-label={open ? 'Collapse cores' : 'Expand cores'} on:click={toggleSection}>
+        <Icon name="caret-right" size={13} className={open ? 'open' : ''} />
+      </button>
+    {/if}
   </div>
-  {#if open}
+  {#if open && !collapsed}
     <div
       class="nt-body"
       class:drop-ready={!!$coreDrag?.active}
@@ -213,7 +224,10 @@
   .nt-head{display:flex;align-items:center;gap:2px;border-radius:8px;transition:background .12s ease,box-shadow .12s ease}
   .nt-head.drop-ready{background:color-mix(in srgb,var(--accent-soft-bg) 55%,transparent);box-shadow:inset 0 0 0 1px dashed var(--accent-soft-border)}
   .nt-head.drop-hot{background:var(--accent-soft-bg);box-shadow:inset 0 0 0 1.5px var(--accent)}
-  .nt-head-btn{flex:1;min-width:0}
+  .nt-head-btn{flex:1;min-width:0;display:flex;align-items:center;gap:9px}
+  .nt.collapsed .nt-head-btn{justify-content:center;padding:9px;margin-top:0}
+  .nt-head-btn .nav-label{display:inline-flex;align-items:center;flex:1;min-width:0}
+  .nt.collapsed .nt-head-btn .nav-label{display:none}
   .nt-head-chev{margin-top:6px}
   .nt-body{margin:2px 0 4px 6px;padding:2px 0 2px 6px;border-left:1px solid var(--border);border-radius:6px;min-width:0;transition:background .12s ease,box-shadow .12s ease}
   .nt-body.drop-ready{background:color-mix(in srgb,var(--accent-soft-bg) 55%,transparent);box-shadow:inset 0 0 0 1px dashed var(--accent-soft-border)}

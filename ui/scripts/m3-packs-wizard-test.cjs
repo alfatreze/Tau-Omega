@@ -44,7 +44,7 @@ const ok = (msg) => {
   assert.deepEqual(initialUpdaterLabels.map((s) => s.trim()), ['Pocket']);
   ok('FirmwarePanel initially lists only Pocket when optional packs are disabled');
 
-  await p.locator('#sidebar nav > button', { hasText: /^Marketplace/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Marketplace"]').click();
   await p.locator('#market-title').waitFor({ state: 'visible' });
 
   const deviceSwitch = p.locator('[data-testid="mk-device-switch"]');
@@ -83,7 +83,7 @@ const ok = (msg) => {
   ok('Enabling DSpico enables both DSpico and Pico Loader');
 
   // FirmwarePanel dynamically exposes Pocket + DSpico (without Game Bub yet)
-  await p.locator('#sidebar nav > button', { hasText: /^Card$/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Card"]').click();
   await fwPanel.waitFor({ state: 'visible' });
   const twoUpdaters = await fwPanel.getByRole('group', { name: 'Installed system updaters' }).locator('button').allInnerTexts();
   assert.equal(twoUpdaters.length, 2);
@@ -97,13 +97,13 @@ const ok = (msg) => {
   ok('FirmwarePanel switches between Pocket and DSpico when DSpico is enabled');
 
   // Enable Game Bub too and verify FirmwarePanel exposes all 3 modules
-  await p.locator('#sidebar nav > button', { hasText: /^Marketplace/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Marketplace"]').click();
   await p.getByRole('tab', { name: 'Systems & Packs' }).click();
   await gamebubCard.getByRole('button', { name: 'Enable' }).click();
   await p.waitForFunction(() =>
     (document.querySelector('[data-testid="pack-card-game_bub"]')?.textContent ?? '').includes('Enabled'),
   );
-  await p.locator('#sidebar nav > button', { hasText: /^Card$/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Card"]').click();
   await fwPanel.waitFor({ state: 'visible' });
   const threeUpdaters = await fwPanel.getByRole('group', { name: 'Installed system updaters' }).locator('button').allInnerTexts();
   assert.equal(threeUpdaters.length, 3);
@@ -112,25 +112,13 @@ const ok = (msg) => {
   assert.match(await fwPanel.innerText(), /USB update drive not connected/);
   ok('FirmwarePanel exposes and switches to Game Bub once Game Bub pack is enabled');
 
-  // 2. Card Setup Wizard + DSpico Card View (?card=/Volumes/DSPICO)
+  // 2. Silent high-confidence auto-bind + DSpico Card View (?card=/Volumes/DSPICO)
   await p.goto(`${baseUrl}?card=${encodeURIComponent('/Volumes/DSPICO')}`, { waitUntil: 'networkidle' });
   const wizDialog = p.getByRole('dialog', { name: 'Identify & confirm card system' });
-  await wizDialog.waitFor({ state: 'visible' });
-
-  const banner = wizDialog.locator('[data-testid="wiz-detect-banner"]');
-  await banner.waitFor({ state: 'visible' });
-  const bannerText = await banner.innerText();
-  assert.ok(bannerText.toLowerCase().includes('high confidence'), `Expected high confidence, got: ${bannerText}`);
-  assert.ok(bannerText.includes('_picoboot.nds'));
-  assert.ok(bannerText.includes('picoLoader9.bin'));
-  assert.ok(bannerText.includes('aplist.bin'));
-  ok('Card Setup Wizard auto-detects DSpico markers with high confidence');
-
-  await wizDialog.getByRole('button', { name: 'Confirm system' }).click();
-  await wizDialog.waitFor({ state: 'hidden' });
-
   const targetSummary = p.locator('[data-testid="card-target-summary"]');
   await targetSummary.waitFor({ state: 'visible' });
+  assert.equal(await wizDialog.count(), 0, 'High-confidence DSpico card auto-binds silently without opening wizard');
+
   const summaryText = await targetSummary.innerText();
   assert.ok(summaryText.includes('DSpico'), 'Summary shows DSpico');
   assert.ok(summaryText.includes('Pico Loader'), 'Summary shows Pico Loader');
@@ -139,23 +127,30 @@ const ok = (msg) => {
   assert.ok(summaryText.includes('_picoboot.nds') && summaryText.includes('_pico/savelist.bin'), 'Checklist lists loader files');
   assert.ok(summaryText.includes('DSpico.uf2') && summaryText.includes('RPI-RP2'), 'Summary shows UF2 firmware hint');
   assert.ok(!summaryText.includes('0 cores installed'), 'Does not render multi-core 0 cores installed');
-  ok('Confirming DSpico renders descriptor target summary in CardsView');
+  ok('High-confidence DSpico card auto-binds silently and renders descriptor target summary immediately');
 
-  // SystemAlertsHost renders scoped DSpico banner and omits Pocket / Game Bub alerts
+  // SystemAlertsHost renders scoped DSpico banner immediately and omits Pocket / Game Bub alerts
   const dspicoAlert = p.locator('[data-system-alert="dspico"]');
   await dspicoAlert.waitFor({ state: 'visible' });
   assert.match(await dspicoAlert.innerText(), /DSpico card active \(14 ROMs\)/);
   assert.equal(await p.locator('[data-system-alert="game_bub"]').count(), 0);
   await dspicoAlert.getByRole('button', { name: 'DSpico updater' }).click();
-  assert.match(await fwPanel.locator('#fw-title').innerText(), /DSpico firmware/);
+  await fwPanel.locator('#fw-title', { hasText: 'DSpico firmware' }).waitFor({ state: 'visible', timeout: 5000 });
   ok('SystemAlertsHost renders scoped DSpico alert banner and links to DSpico updater');
 
-  // Change system re-opens wizard and Escape closes it
+  // Change system still opens Card Setup Wizard showing high-confidence detection banner, and Escape closes it
   await p.locator('[data-testid="card-bind-bar"]').getByRole('button', { name: 'Change system' }).click();
   await wizDialog.waitFor({ state: 'visible' });
+  const banner = wizDialog.locator('[data-testid="wiz-detect-banner"]');
+  await banner.waitFor({ state: 'visible' });
+  const bannerText = await banner.innerText();
+  assert.ok(bannerText.toLowerCase().includes('high confidence'), `Expected high confidence, got: ${bannerText}`);
+  assert.ok(bannerText.includes('_picoboot.nds'));
+  assert.ok(bannerText.includes('picoLoader9.bin'));
+  assert.ok(bannerText.includes('aplist.bin'));
   await p.keyboard.press('Escape');
   await wizDialog.waitFor({ state: 'hidden' });
-  ok('Change system re-opens Card Setup Wizard and Escape closes it');
+  ok('Change system opens Card Setup Wizard with high-confidence markers and Escape closes it');
 
   // 3. Blank Card Wizard flow (?card=/Volumes/BLANK_SD)
   await p.goto(`${baseUrl}?card=${encodeURIComponent('/Volumes/BLANK_SD')}`, { waitUntil: 'networkidle' });
@@ -190,29 +185,47 @@ const ok = (msg) => {
 
   // 4. Library 1G1R, RomM Connect, and 3-Way Save Sync
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
-  await p.locator('#sidebar nav > button', { hasText: /^Library$/ }).click();
+  await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
 
-  await p.locator('.libv-chips button', { hasText: 'All (4)' }).waitFor({ state: 'visible' });
-  const initialListText = await p.locator('.libv-list').innerText();
-  assert.ok(initialListText.includes('Mario Kart DS (USA)'));
-  assert.ok(initialListText.includes('Mario Kart DS (Japan)'));
+  const summaryBar = p.locator('.libv-summary');
+  await summaryBar.waitFor({ state: 'visible' });
+  const initialSummaryText = await summaryBar.innerText();
+  assert.ok(initialSummaryText.includes('3 titles') && initialSummaryText.includes('4 ROMs'), `Expected 3 titles / 4 ROMs, got: ${initialSummaryText}`);
+
+  const mkRow = p.locator('[data-testid="libv-title-row"]', { hasText: 'Mario Kart DS' });
+  await mkRow.waitFor({ state: 'visible' });
+  assert.ok((await mkRow.innerText()).includes('2 variants'));
+  await mkRow.click();
+
+  await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Variants/ }).click();
+  const variantsCard = p.locator('[data-testid="libv-variants"]');
+  await variantsCard.waitFor({ state: 'visible' });
+  assert.ok((await variantsCard.innerText()).includes('Detected variants (2)'));
+  assert.ok((await variantsCard.innerText()).includes('Mario Kart DS (USA)'));
+  assert.ok((await variantsCard.innerText()).includes('Mario Kart DS (Japan)'));
 
   // 1G1R Filter toggle on/off non-destructively
   await p.getByRole('button', { name: '1G1R Filter' }).click();
   const oneG1rSummary = p.locator('[data-testid="one-g1r-summary"]');
   await oneG1rSummary.waitFor({ state: 'visible' });
   assert.ok((await oneG1rSummary.innerText()).includes('keeping 3 of 4 ROMs'));
-  assert.equal(await p.locator('.libv-list li').count(), 3);
+  assert.equal(await p.locator('[data-testid="libv-title-row"]').count(), 3);
+  assert.ok((await variantsCard.innerText()).includes('Detected variants (1)'));
 
   await p.getByRole('button', { name: '1G1R On' }).click();
   await oneG1rSummary.waitFor({ state: 'hidden' });
-  assert.equal(await p.locator('.libv-list li').count(), 4);
-  ok('1G1R filter non-destructively narrows to 3 of 4 ROMs and restores all 4 when toggled off');
+  assert.equal(await p.locator('[data-testid="libv-title-row"]').count(), 3);
+  assert.ok((await variantsCard.innerText()).includes('Detected variants (2)'));
+  ok('1G1R filter non-destructively narrows to 3 of 4 ROMs (1 variant) and restores 2 variants when toggled off');
 
-  // Connect RomM validation & sync
-  await p.getByRole('button', { name: 'Connect RomM' }).click();
-  const rommForm = p.getByRole('region', { name: 'Connect RomM server' });
+  // Connect RomM validation & sync via Settings -> Library (`Manage sources`)
+  assert.equal(await p.getByRole('button', { name: 'Connect RomM' }).count(), 0, 'Configured LibraryView hides inline Connect RomM');
+  await p.getByRole('button', { name: 'Manage sources' }).click();
+  const libProviders = p.locator('[data-testid="library-providers-settings"]');
+  await libProviders.waitFor({ state: 'visible' });
+
+  const rommForm = libProviders.locator('[aria-label="Connect RomM server"]');
   await rommForm.waitFor({ state: 'visible' });
 
   await rommForm.getByRole('button', { name: 'Sync RomM library' }).click();
@@ -223,12 +236,16 @@ const ok = (msg) => {
   await rommForm.getByLabel('RomM server URL').fill('http://romm.local:8080');
   await rommForm.getByLabel('RomM API token').fill('tok-secret-123');
   await rommForm.getByRole('button', { name: 'Sync RomM library' }).click();
+  await rommForm.locator('[role="status"]').filter({ hasText: /Connected to Test RomM/ }).waitFor({ state: 'visible' });
 
-  await p.locator('.libv-chips button', { hasText: 'All (5)' }).waitFor({ state: 'visible' });
-  assert.ok((await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version (USA)'));
-  ok('Connect RomM validates empty URL and syncs RomM item into Vault');
+  await p.locator('#sidebar nav > button[aria-label="Library"]').click();
+  await summaryBar.filter({ hasText: '4 titles' }).waitFor({ state: 'visible' });
+  assert.ok((await summaryBar.innerText()).includes('5 ROMs'));
+  assert.ok((await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version'));
+  ok('Settings -> Library validates empty RomM URL, syncs RomM source, and populates Library');
 
-  // 3-Way Save Sync card
+  // 3-Way Save Sync card (Save data tab)
+  await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Save data/ }).click();
   const saveCard = p.locator('[data-testid="save-sync-card"]');
   await saveCard.waitFor({ state: 'visible' });
   await saveCard.getByRole('button', { name: 'Preview save sync' }).click();

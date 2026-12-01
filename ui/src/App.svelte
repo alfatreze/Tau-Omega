@@ -19,6 +19,7 @@
   import LibrarySettings from './lib/LibrarySettings.svelte';
   import ThemeSettings from './lib/ThemeSettings.svelte';
   import GeneralSettings from './lib/GeneralSettings.svelte';
+  import LibraryProvidersSettings from './lib/LibraryProvidersSettings.svelte';
   import SyncSettings from './lib/SyncSettings.svelte';
   import ArtworkSettings from './lib/ArtworkSettings.svelte';
   import { Button, Icon, Modal } from '@ui';
@@ -106,6 +107,12 @@
   function toggleMore() { moreOpen = !moreOpen; }
   let helpOpen = false;
   function toggleHelp() { helpOpen = !helpOpen; }
+  let railCollapsed = false;
+  try { railCollapsed = localStorage.getItem('tau.nav.railCollapsed') === '1'; } catch { /* ignore */ }
+  function toggleRail() {
+    railCollapsed = !railCollapsed;
+    try { localStorage.setItem('tau.nav.railCollapsed', railCollapsed ? '1' : '0'); } catch { /* ignore */ }
+  }
   // The selected core's media root: what the Library screen lists and writes.
   // What each opened card is plugged in as (the Pocket itself or a reader), for the sidebar icon.
   let connectionKinds: Record<string, ConnectionKind> = {};
@@ -356,7 +363,7 @@
   $: if (activeCore && !isMusicCoreAllowed(activeCore, $musicFeatures)) activeCore = audioCores[0] ?? null;
   $: if (!activeCore && audioCores.length) activeCore = audioCores[0];
   let cardTab: 'overview' | 'history' = 'overview';
-  let settingsTab: 'general' | 'appearance' | 'sync' | 'artwork' = 'general';
+  let settingsTab: 'general' | 'appearance' | 'library' | 'sync' | 'artwork' = 'general';
   $: if (
     (page === 'workbench' && !$musicFeatures.music) ||
     (page === 'playlists' && !$musicFeatures.playlists) ||
@@ -406,12 +413,27 @@
 </script>
 
 <svelte:window on:keydown={onWindowKey} />
-<main>
+<main class:rail-collapsed={railCollapsed}>
   <button class="nav-toggle" aria-label="Menu" aria-expanded={navOpen} aria-controls="sidebar" bind:this={navToggleEl} on:click={() => (navOpen = !navOpen)}><Icon name="list" size={20} /></button>
   {#if navOpen}<div class="nav-backdrop" role="presentation" on:click={() => (navOpen = false)}></div>{/if}
-  <aside id="sidebar" class:open={navOpen} aria-label="Primary navigation" use:trap={navOpen}><div class="brand"><span class="mark">τ</span><span>Tau Omega<small>Library companion</small></span></div>
+  <aside id="sidebar" class:open={navOpen} class:collapsed={railCollapsed} aria-label="Primary navigation" use:trap={navOpen}>
+  <div class="brand">
+    <span class="mark">τ</span>
+    <span class="brand-text">Tau Omega<small>Library companion</small></span>
+    <button
+      type="button"
+      class="rail-toggle"
+      data-testid="nav-rail-toggle"
+      aria-label={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+      aria-expanded={!railCollapsed}
+      title={railCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      on:click={toggleRail}
+    >
+      <Icon name={railCollapsed ? 'caret-right' : 'caret-left'} size={14} />
+    </button>
+  </div>
   <div class="active-context">
-    <button class="active-context-btn" on:click={() => showSwitcher = !showSwitcher} aria-expanded={showSwitcher} aria-label="Switch card">
+    <button class="active-context-btn" on:click={() => showSwitcher = !showSwitcher} aria-expanded={showSwitcher} aria-label="Switch card" title={railCollapsed ? (path ? cardName(path) : 'No card open') : undefined}>
       <span class="active-context-icon" aria-hidden="true"><CardIcon kind={connectionKinds[path]} /></span>
       <span class="active-context-text">
         <strong>{path ? cardName(path) : 'No card open'}</strong>
@@ -432,29 +454,59 @@
     {/if}
   </div>
   <nav aria-label="Main">
-    <button class:active={page === 'cards'} on:click={() => page = 'cards'}>Card</button>
-    <NavTree card={path} active={page === 'cores'} show={() => (page = 'cores')} />
-    <button class:active={page === 'library'} on:click={() => page = 'library'}>Library</button>
-    <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'}>Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</button>
-    <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
-    {#if moreOpen || moreItems.includes(page)}
-      <div class="nav-sub" id="more-tools">
-        <button class:active={page === 'activity'} on:click={() => page = 'activity'}>Activity</button>
-        {#if SHOW_LEGACY_TOOLS}
-          <button class:active={page === 'compare'} on:click={() => page = 'compare'}>Compare cores</button>
-          <button class:active={page === 'backup'} on:click={() => page = 'backup'}>Backup</button>
-          <button class:active={page === 'package'} on:click={() => page = 'package'}>Packages</button>
-          <button class:active={page === 'problems'} on:click={() => page = 'problems'}>Problems</button>
-        {/if}
-        <button class:active={page === 'settings'} on:click={() => page = 'settings'}>Settings</button>
-      </div>
-    {/if}
-    <button class="nav-group" class:has-active={helpItems.includes(page)} aria-expanded={helpOpen || helpItems.includes(page)} aria-controls="help-nav" on:click={toggleHelp}><span>Help</span><Icon name="caret-down" size={14} className={helpOpen || helpItems.includes(page) ? 'open' : ''} /></button>
-    {#if helpOpen || helpItems.includes(page)}
-      <div class="nav-sub" id="help-nav">
-        <button class:active={page === 'help'} on:click={() => page = 'help'}>Using Tau Omega</button>
-        {#if feedbackOn}<button class:active={page === 'feedback'} on:click={() => page = 'feedback'}>Send feedback</button>{/if}
-      </div>
+    <button class:active={page === 'cards'} on:click={() => page = 'cards'} title={railCollapsed ? 'Card' : undefined} aria-label="Card">
+      <Icon name="sd-card" size={16} />
+      <span class="nav-label">Card</span>
+    </button>
+    <NavTree card={path} active={page === 'cores'} collapsed={railCollapsed} show={() => (page = 'cores')} />
+    <button class:active={page === 'library'} on:click={() => page = 'library'} title={railCollapsed ? 'Library' : undefined} aria-label="Library">
+      <Icon name="squares-four" size={16} />
+      <span class="nav-label">Library</span>
+    </button>
+    <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'} title={railCollapsed ? 'Marketplace' : undefined} aria-label="Marketplace">
+      <Icon name="package" size={16} />
+      <span class="nav-label">Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</span>
+    </button>
+    {#if railCollapsed}
+      <button class:active={page === 'activity'} on:click={() => page = 'activity'} title="Activity" aria-label="Activity">
+        <Icon name="clock-counter-clockwise" size={16} />
+        <span class="nav-label">Activity</span>
+      </button>
+      <button class:active={page === 'settings'} on:click={() => page = 'settings'} title="Settings" aria-label="Settings">
+        <Icon name="gear" size={16} />
+        <span class="nav-label">Settings</span>
+      </button>
+      <button class:active={page === 'help'} on:click={() => page = 'help'} title="Using Tau Omega" aria-label="Using Tau Omega">
+        <Icon name="info" size={16} />
+        <span class="nav-label">Using Tau Omega</span>
+      </button>
+      {#if feedbackOn}
+        <button class:active={page === 'feedback'} on:click={() => page = 'feedback'} title="Send feedback" aria-label="Send feedback">
+          <Icon name="warning" size={16} />
+          <span class="nav-label">Send feedback</span>
+        </button>
+      {/if}
+    {:else}
+      <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
+      {#if moreOpen || moreItems.includes(page)}
+        <div class="nav-sub" id="more-tools">
+          <button class:active={page === 'activity'} on:click={() => page = 'activity'}>Activity</button>
+          {#if SHOW_LEGACY_TOOLS}
+            <button class:active={page === 'compare'} on:click={() => page = 'compare'}>Compare cores</button>
+            <button class:active={page === 'backup'} on:click={() => page = 'backup'}>Backup</button>
+            <button class:active={page === 'package'} on:click={() => page = 'package'}>Packages</button>
+            <button class:active={page === 'problems'} on:click={() => page = 'problems'}>Problems</button>
+          {/if}
+          <button class:active={page === 'settings'} on:click={() => page = 'settings'}>Settings</button>
+        </div>
+      {/if}
+      <button class="nav-group" class:has-active={helpItems.includes(page)} aria-expanded={helpOpen || helpItems.includes(page)} aria-controls="help-nav" on:click={toggleHelp}><span>Help</span><Icon name="caret-down" size={14} className={helpOpen || helpItems.includes(page) ? 'open' : ''} /></button>
+      {#if helpOpen || helpItems.includes(page)}
+        <div class="nav-sub" id="help-nav">
+          <button class:active={page === 'help'} on:click={() => page = 'help'}>Using Tau Omega</button>
+          {#if feedbackOn}<button class:active={page === 'feedback'} on:click={() => page = 'feedback'}>Send feedback</button>{/if}
+        </div>
+      {/if}
     {/if}
   </nav></aside>
   <div class="content">
@@ -495,7 +547,7 @@
   {:else if page === 'marketplace'}
     <MarketplaceView card={path} {openCore} />
   {:else if page === 'library'}
-    <LibraryView />
+    <LibraryView openLibrarySettings={() => { moreOpen = true; settingsTab = 'library'; page = 'settings'; }} />
   {:else if page === 'activity'}
     <ActivityView {historyEntries} refreshHistory={loadHistory} openCards={() => (page = 'cards')} />
   {:else if page === 'feedback'}
@@ -514,6 +566,7 @@
     <SettingsView bind:tab={settingsTab} showMusicTab={$musicFeatures.music}>
       <div slot="general"><GeneralSettings card={path} /></div>
       <div slot="appearance"><ThemeSettings /></div>
+      <div slot="library"><LibraryProvidersSettings /></div>
       <div slot="sync"><LibrarySettings openHistory={() => openHistory()} /><SyncSettings card={path} {mediaRoot} /></div>
       <div slot="artwork"><ArtworkSettings card={path} /></div>
     </SettingsView>

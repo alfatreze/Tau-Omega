@@ -1,0 +1,300 @@
+<script lang="ts">
+  // Modal for sending 1 or more Library titles (primary or all variants) to any bound card / system / core.
+  import { onMount } from 'svelte';
+  import { Badge, Button, Modal, Select } from '@ui';
+  import { errorMessage } from './backend';
+  import { size } from './coresFormat';
+  import type { GameGroup, GameVariantFile } from './gameVariants';
+  import {
+    coresTree,
+    listMountedCards,
+    offlineIntentExecute,
+    offlineIntentQueue,
+    offlineIntentReconcile,
+  } from './tau-api';
+  import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
+  import type { CardBindingRecord, LibrarySourceConfig, VaultItemRecord } from './generated';
+  import type { PlatformNode } from './types';
+
+  export let groups: GameGroup[] = [];
+  export let vaultByKey: Map<string, VaultItemRecord> = new Map();
+  export let sources: LibrarySourceConfig[] = [];
+  export let bindings: CardBindingRecord[] = [];
+  export let onClose: () => void = () => {};
+  export let onSent: (summary: string) => void | Promise<void> = () => {};
+
+  let selectedCardKey = '';
+  let mountedCards: string[] = [];
+  let coreNodes: PlatformNode[] = [];
+  let selectedCoreId = '';
+  let variantMode: 'primary' | 'all' = 'primary';
+  let destFolderOverride = '';
+  let loading = true;
+  let busy = false;
+  let error = '';
+  let lastCoresCard = '';
+
+  const normPath = (p: string) => p.replace(/\/+$/, '');
+  const fileNameOnly = (p: string) => p.split(/[/\\]/).filter(Boolean).pop() ?? p;
+
+  function absPathFor(item: VaultItemRecord): string {
+    const src = sources.find((s) => s.id === item.source_id);
+    if (!src) return item.rel_path;
+    return `${src.location.replace(/\/+$/, '')}/${item.rel_path.replace(/^\/+/, '')}`;
+  }
+
+  onMount(async () => {
+    loading = true;
+    try {
+      mountedCards = (await listMountedCards().catch(() => [] as string[])).map(normPath);
+      const activeKey = $cardBindingStore?.card_key;
+      if (activeKey && bindings.some((b) => normPath(b.card_key) === normPath(activeKey))) {
+        selectedCardKey = activeKey;
+      } else if (bindings.length > 0) {
+        selectedCardKey = bindings[0].card_key;
+      }
+    } finally {
+      loading = false;
+    }
+  });
+
+  $: targetBinding =
+    bindings.find((b) => normPath(b.card_key) === normPath(selectedCardKey)) ?? bindings[0] ?? null;
+  $: isConnected = !!targetBinding && mountedCards.includes(normPath(targetBinding.card_key));
+
+  async function loadCoresForCard(cardKey: string, hwId: string) {
+    lastCoresCard = cardKey;
+    coreNodes = [];
+    selectedCoreId = '';
+    if (!cardKey || (hwId !== 'analogue_pocket' && hwId !== 'game_bub')) return;
+    if (!mountedCards.includes(normPath(cardKey))) return;
+    try {
+      coreNodes = (await coresTree(cardKey)) ?? [];
+    } catch {
+      coreNodes = [];
+    }
+  }
+
+  $: if (targetBinding && targetBinding.card_key !== lastCoresCard) {
+    void loadCoresForCard(targetBinding.card_key, targetBinding.hardware_id);
+  }
+
+  $: compatibleCoreOptions = (() => {
+    const groupPlats = new Set(groups.map((g) => g.platformId.toLowerCase()));
+    const opts: { id: string; label: string; platformId: string; preferred: boolean }[] = [];
+    for (const node of coreNodes) {
+      const pid = node.platform.id.toLowerCase();
+      for (const c of node.cores) {
+        if (c.disabled) continue;
+        opts.push({
+          id: c.id,
+          label: `${node.platform.name} — ${c.shortname || c.id}`,
+          platformId: pid,
+          preferred: groupPlats.has(pid),
+        });
+      }
+    }
+    return opts.sort((a, b) => Number(b.preferred) - Number(a.preferred) || a.label.localeCompare(b.label));
+  })();
+
+  $: chosenCore = compatibleCoreOptions.find((c) => c.id === selectedCoreId) ?? null;
+
+  $: selectedVariants = (() => {
+    const out: { group: GameGroup; variant: GameVariantFile; item: VaultItemRecord }[] = [];
+    for (const g of groups) {
+      const list = variantMode === 'all' ? g.variants : [g.primary];
+      for (const v of list) {
+        const item = vaultByKey.get(v.relPath);
+        if (item) out.push({ group: g, variant: v, item });
+      }
+    }
+    return out;
+  })();
+
+  $: totalBytes = selectedVariants.reduce((sum, x) => sum + x.item.bytes, 0);
+
+  function defaultDestRel(binding: CardBindingRecord, item: VaultItemRecord): string {
+    const fname = fileNameOnly(item.rel_path);
+    const cleanOverride = destFolderOverride.trim().replace(/^\/+|\/+$/g, '');
+    if (cleanOverride) return `${cleanOverride}/${fname}`;
+    const plat = (chosenCore?.platformId || item.platform_id || 'common').trim() || 'common';
+    if (binding.hardware_id === 'dspico') {
+      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
+    }
+    if (binding.hardware_id === 'game_bub') {
+      return chosenCore ? `ROMs/${fname}` : `roms/${plat}/${fname}`;
+    }
+    return `Assets/${plat}/common/${fname}`;
+  }
+
+  async function queueAllForCard(executeImmediately: boolean) {
+    if (!targetBinding || selectedVariants.length === 0) return;
+    busy = true;
+    error = '';
+    try {
+      const intentIds: string[] = [];
+      for (const { group, item } of selectedVariants) {
+        const rec = await offlineIntentQueue({
+          cardKey: targetBinding.card_key,
+          cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
+          targetId: targetBinding.hardware_id,
+          opKind: 'copy_to_card',
+          title: group.title || fileNameOnly(item.rel_path),
+          sourcePath: absPathFor(item),
+          destRelPath: defaultDestRel(targetBinding, item),
+        });
+        intentIds.push(rec.id);
+      }
+
+      if (executeImmediately) {
+        const plan = await offlineIntentReconcile(targetBinding.card_key);
+        const report = await offlineIntentExecute({
+          card: targetBinding.card_key,
+          confirmation: plan.plan_id,
+          includeConflicts: false,
+          intentIds,
+        });
+        if ($cardBindingStore && normPath($cardBindingStore.card_key) === normPath(targetBinding.card_key)) {
+          await refreshOfflineReconcile(targetBinding.card_key);
+        }
+        const label = targetBinding.card_label || fileNameOnly(targetBinding.card_key);
+        const msg = `Sent to ${label}: ${report.applied} written, ${report.already_satisfied} already on card${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
+        await onSent(msg);
+      } else {
+        if ($cardBindingStore && normPath($cardBindingStore.card_key) === normPath(targetBinding.card_key)) {
+          await refreshOfflineReconcile(targetBinding.card_key);
+        }
+        const label = targetBinding.card_label || fileNameOnly(targetBinding.card_key);
+        await onSent(`Queued ${intentIds.length} ${intentIds.length === 1 ? 'ROM' : 'ROMs'} for ${label}.`);
+      }
+      onClose();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<Modal
+  eyebrow="LIBRARY TRANSFER"
+  title={groups.length === 1 ? `Send "${groups[0].title}" to card or core` : `Send ${groups.length} selected titles`}
+  size="md"
+  {busy}
+  closeLabel="Cancel"
+  on:close={onClose}
+>
+  <div class="lsm" data-testid="library-send-modal">
+    {#if bindings.length === 0}
+      <p class="lsm-note">No bound SD cards yet. Open an SD card under <strong>Card</strong> first so Tau Omega knows where to send these games.</p>
+    {:else}
+      <div class="lsm-field">
+        <label for="lsm-card-select">Target card / system</label>
+        <div class="lsm-card-row">
+          <Select id="lsm-card-select" bind:value={selectedCardKey} ariaLabel="Target card or system">
+            {#each bindings as b (b.card_key)}
+              <option value={b.card_key}>
+                {b.card_label || fileNameOnly(b.card_key)} ({b.hardware_id})
+              </option>
+            {/each}
+          </Select>
+          {#if targetBinding}
+            <Badge tone={isConnected ? 'accent' : 'neutral'} size="sm">
+              {isConnected ? 'Connected' : 'Offline'}
+            </Badge>
+          {/if}
+        </div>
+      </div>
+
+      {#if compatibleCoreOptions.length > 0}
+        <div class="lsm-field">
+          <label for="lsm-core-select">Target core (optional)</label>
+          <Select id="lsm-core-select" bind:value={selectedCoreId} ariaLabel="Target core">
+            <option value="">Default platform folder</option>
+            {#each compatibleCoreOptions as opt (opt.id)}
+              <option value={opt.id}>
+                {opt.label}{opt.preferred ? ' ★' : ''}
+              </option>
+            {/each}
+          </Select>
+        </div>
+      {/if}
+
+      <fieldset class="lsm-mode">
+        <legend>Variants to send</legend>
+        <label>
+          <input type="radio" name="lsm-vmode" value="primary" bind:group={variantMode} />
+          <span>Primary variant per title ({groups.length} {groups.length === 1 ? 'file' : 'files'})</span>
+        </label>
+        <label>
+          <input type="radio" name="lsm-vmode" value="all" bind:group={variantMode} />
+          <span>All detected variants ({groups.reduce((n, g) => n + g.variants.length, 0)} files)</span>
+        </label>
+      </fieldset>
+
+      <div class="lsm-field">
+        <label for="lsm-dest-folder">Destination folder override on card (optional)</label>
+        <input
+          id="lsm-dest-folder"
+          type="text"
+          bind:value={destFolderOverride}
+          placeholder={selectedVariants[0] && targetBinding ? defaultDestRel(targetBinding, selectedVariants[0].item).replace(/\/[^/]+$/, '') : 'Assets/gba/common'}
+        />
+      </div>
+
+      <div class="lsm-summary">
+        <strong>{selectedVariants.length} {selectedVariants.length === 1 ? 'file' : 'files'}</strong>
+        <span>{size(totalBytes)} total · staged via verified SHA-256 transfer</span>
+      </div>
+    {/if}
+
+    {#if error}
+      <p class="lsm-err" role="alert">{error}</p>
+    {/if}
+  </div>
+
+  <svelte:fragment slot="footer">
+    {#if bindings.length > 0}
+      <Button
+        variant="secondary"
+        size="md"
+        disabled={busy || loading || selectedVariants.length === 0}
+        on:click={() => queueAllForCard(false)}
+      >
+        Queue for reconnect
+      </Button>
+      <Button
+        variant="primary"
+        size="md"
+        disabled={busy || loading || !isConnected || selectedVariants.length === 0}
+        on:click={() => queueAllForCard(true)}
+      >
+        {busy ? 'Sending…' : 'Send to card now'}
+      </Button>
+    {/if}
+  </svelte:fragment>
+</Modal>
+
+<style>
+  .lsm { display: grid; gap: 14px; }
+  .lsm-note { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+  .lsm-field { display: grid; gap: 5px; }
+  .lsm-field label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .lsm-field input {
+    width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-input); color: var(--text); font-size: 13px;
+  }
+  .lsm-card-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lsm-mode {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0;
+    display: grid; gap: 6px;
+  }
+  .lsm-mode legend { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 0 4px; }
+  .lsm-mode label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+  .lsm-summary {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 9px 12px; border-radius: 9px; background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12.5px;
+  }
+  .lsm-summary span { color: var(--text-muted); }
+  .lsm-err { margin: 0; font-size: 12.5px; color: var(--danger-text); }
+</style>

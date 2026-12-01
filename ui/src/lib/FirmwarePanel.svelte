@@ -3,6 +3,7 @@
   // Renders only the systems enabled/installed in the app (`installedSystemUpdaters`),
   // supporting Analogue Pocket (.bin on SD root), Game Bub (USB UF2), and DSpico (RPI-RP2 UF2 + Pico Loader).
   import { save } from '@tauri-apps/plugin-dialog';
+  import { derived } from 'svelte/store';
   import { Badge, Button } from '@ui';
   import { errorMessage } from './backend';
   import { showToast } from './toastStore';
@@ -26,18 +27,27 @@
 
   export let card = '';
 
+  const currentUpdater = derived(
+    [installedSystemUpdaters, selectedFirmwareModule],
+    ([$list, $sel]) => $list.find((u) => u.id === $sel) ?? $list[0] ?? null,
+  );
+
   $: selectedModule = $selectedFirmwareModule;
+  $: effectiveBackendDevice = ($selectedFirmwareModule === 'game_bub'
+    ? 'game_bub'
+    : 'analogue_pocket') as DeviceKind;
+
+  let lastCardHardware = '';
+  $: {
+    const hw = $cardTargetInspectStore?.hardware_id ?? '';
+    if (hw && hw !== lastCardHardware && $installedSystemUpdaters.some((u) => u.id === hw)) {
+      lastCardHardware = hw;
+      selectedFirmwareModule.set(hw as SystemModuleId);
+    }
+  }
   $: if ($installedSystemUpdaters.length && !$installedSystemUpdaters.some((u) => u.id === $selectedFirmwareModule)) {
     selectedFirmwareModule.set($installedSystemUpdaters[0].id);
   }
-  $: if ($cardTargetInspectStore?.hardware_id === 'dspico' && $installedSystemUpdaters.some((u) => u.id === 'dspico')) {
-    selectedFirmwareModule.set('dspico');
-  } else if (($activeSystem === 'analogue_pocket' || $activeSystem === 'game_bub') && $installedSystemUpdaters.some((u) => u.id === $activeSystem) && $selectedFirmwareModule !== 'dspico') {
-    selectedFirmwareModule.set($activeSystem);
-  }
-
-  $: currentUpdater = $installedSystemUpdaters.find((u) => u.id === selectedModule) ?? $installedSystemUpdaters[0];
-  $: effectiveBackendDevice = (selectedModule === 'game_bub' ? 'game_bub' : 'analogue_pocket') as DeviceKind;
 
   let status: FirmwareCardStatus | null = null;
   let release: FirmwareRelease | null = null;
@@ -203,7 +213,7 @@
     <div class="fw-head">
       <div>
         <p class="eyebrow">SYSTEM UPDATER</p>
-        <h2 id="fw-title">{currentUpdater?.name ?? 'System'} firmware</h2>
+        <h2 id="fw-title">{$currentUpdater?.name ?? 'System'} firmware</h2>
       </div>
       <div class="fw-head-right">
         <div class="fw-switch" role="group" aria-label="Installed system updaters">
@@ -236,7 +246,7 @@
           <h3>Pico Loader on SD Card</h3>
           <p class="fw-val"><strong><code>_pico/</code> Menu Assets</strong></p>
           <p class="fw-sub">
-            Place Pico Loader release files alongside ROMs on the DSpico microSD card. Source: <code>{currentUpdater?.releaseRepo}</code>.
+            Place Pico Loader release files alongside ROMs on the DSpico microSD card. Source: <code>{$currentUpdater?.releaseRepo}</code>.
           </p>
         </div>
       </div>

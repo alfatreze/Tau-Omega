@@ -253,6 +253,7 @@ export function parseVariantFilename(filename: string): ParsedVariantMeta {
 function primaryScore(v: GameVariantFile): number {
   let score = 0;
   if (!v.isPatched) score += 100;
+  if (v.patchTags.length === 0) score += 25;
   if (v.verified) score += 20;
   if (v.regions.includes('USA')) score += 40;
   else if (v.regions.includes('World')) score += 35;

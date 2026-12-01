@@ -8,8 +8,9 @@ use tau_engine::{
     },
     staging::ApprovedTempRoot,
     target_pack::{
-        DetectionConfidence, FirmwareMethodV2, FirmwareSpec, HardwarePackManifest, SaveAdapterSpec,
-        SaveLocationMode, SavePaddingMode, StackPackManifest, TargetTopology, TargetTransport,
+        DetectionCandidate, DetectionConfidence, FirmwareMethodV2, FirmwareSpec,
+        HardwarePackManifest, HardwareRevision, SaveAdapterSpec, SaveLocationMode, SavePaddingMode,
+        StackPackManifest, TargetTopology, TargetTransport, auto_bind_candidate,
         rank_card_candidates,
     },
 };
@@ -506,5 +507,112 @@ fn filter_1g1r_enforces_region_priority_revisions_exclusions_and_platforms() {
             .kept_items
             .iter()
             .any(|i| i.title == "Homebrew Cart (World) (Unl)")
+    );
+}
+
+#[test]
+fn auto_bind_candidate_handles_unambiguous_ambiguous_multi_revision_and_missing_stack() {
+    let (hw, _) = test_packs();
+
+    let cand = |hardware_id: &str, stack_id: Option<&str>, confidence| DetectionCandidate {
+        hardware_id: hardware_id.into(),
+        stack_id: stack_id.map(str::to_string),
+        confidence,
+        reasons: vec!["marker".into()],
+    };
+
+    // Single High candidate auto-binds for Pocket, Game Bub, and DSpico+Pico Loader
+    let pocket_cands = [
+        cand("analogue_pocket", None, DetectionConfidence::High),
+        cand("game_bub", None, DetectionConfidence::Low),
+    ];
+    let pocket_hit =
+        auto_bind_candidate(&pocket_cands, &hw).expect("single high pocket candidate auto-binds");
+    assert_eq!(pocket_hit.hardware_id, "analogue_pocket");
+
+    let gb_cands = [cand("game_bub", None, DetectionConfidence::High)];
+    let gb_hit =
+        auto_bind_candidate(&gb_cands, &hw).expect("single high game_bub candidate auto-binds");
+    assert_eq!(gb_hit.hardware_id, "game_bub");
+
+    let ds_cands = [cand(
+        "dspico",
+        Some("pico_loader"),
+        DetectionConfidence::High,
+    )];
+    let ds_hit =
+        auto_bind_candidate(&ds_cands, &hw).expect("single high dspico + pico_loader auto-binds");
+    assert_eq!(ds_hit.hardware_id, "dspico");
+    assert_eq!(ds_hit.stack_id.as_deref(), Some("pico_loader"));
+
+    // Empty, Low/Medium only, or competing High candidates must return None
+    assert!(auto_bind_candidate(&[], &hw).is_none());
+    assert!(
+        auto_bind_candidate(
+            &[
+                cand("analogue_pocket", None, DetectionConfidence::Medium),
+                cand("game_bub", None, DetectionConfidence::Low),
+            ],
+            &hw
+        )
+        .is_none()
+    );
+    assert!(
+        auto_bind_candidate(
+            &[
+                cand("analogue_pocket", None, DetectionConfidence::High),
+                cand("game_bub", None, DetectionConfidence::High),
+            ],
+            &hw
+        )
+        .is_none()
+    );
+
+    // Compatible stack required when !hw.compatible_stacks.is_empty()
+    assert!(
+        auto_bind_candidate(&[cand("dspico", None, DetectionConfidence::High)], &hw).is_none(),
+        "missing stack_id must prevent auto-bind when compatible_stacks is non-empty"
+    );
+
+    // Single revision still auto-binds; >1 revisions requires user disambiguation
+    let mut hw_one_rev = hw.clone();
+    hw_one_rev[2].revisions = vec![HardwareRevision {
+        id: "rp2040_std".into(),
+        label: "Standard".into(),
+        visual_cue: String::new(),
+        incompatible_stacks: Vec::new(),
+        firmware_filename_override: None,
+    }];
+    assert!(
+        auto_bind_candidate(
+            &[cand(
+                "dspico",
+                Some("pico_loader"),
+                DetectionConfidence::High
+            )],
+            &hw_one_rev
+        )
+        .is_some()
+    );
+
+    let mut hw_multi_rev = hw_one_rev;
+    hw_multi_rev[2].revisions.push(HardwareRevision {
+        id: "rp2040_alt".into(),
+        label: "Alt".into(),
+        visual_cue: String::new(),
+        incompatible_stacks: Vec::new(),
+        firmware_filename_override: None,
+    });
+    assert!(
+        auto_bind_candidate(
+            &[cand(
+                "dspico",
+                Some("pico_loader"),
+                DetectionConfidence::High
+            )],
+            &hw_multi_rev
+        )
+        .is_none(),
+        "multiple hardware revisions must require wizard confirmation"
     );
 }

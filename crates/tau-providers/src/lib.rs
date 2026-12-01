@@ -2,7 +2,12 @@
 
 pub mod metadata;
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    sync::{Condvar, Mutex},
+    time::{Duration, Instant},
+};
 use tau_engine::{
     library_source::{
         LibraryItemSummary, LibrarySourceAdapter, LibrarySourceCapabilities, LibrarySourceConfig,
@@ -10,6 +15,89 @@ use tau_engine::{
     },
     platforms,
 };
+
+/// Sentinel error returned by `LocalVaultAdapter::list_items_with_progress` when cancelled.
+pub const VAULT_SCAN_CANCELLED: &str = "VAULT_SCAN_CANCELLED";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultScanRunState {
+    Running,
+    Paused,
+    Cancelled,
+}
+
+/// Cooperative Pause / Resume / Cancel synchronization handle for local vault scans.
+#[derive(Debug)]
+pub struct VaultScanControl {
+    state: Mutex<VaultScanRunState>,
+    cv: Condvar,
+}
+
+impl Default for VaultScanControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VaultScanControl {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(VaultScanRunState::Running),
+            cv: Condvar::new(),
+        }
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard == VaultScanRunState::Cancelled {
+            return;
+        }
+        *guard = if paused {
+            VaultScanRunState::Paused
+        } else {
+            VaultScanRunState::Running
+        };
+        self.cv.notify_all();
+    }
+
+    pub fn cancel(&self) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = VaultScanRunState::Cancelled;
+        self.cv.notify_all();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        *guard == VaultScanRunState::Paused
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        *guard == VaultScanRunState::Cancelled
+    }
+
+    /// Blocks while paused; returns `false` if cancelled and `true` to continue.
+    pub fn wait_if_paused(&self) -> bool {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard == VaultScanRunState::Paused {
+            guard = self.cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        *guard != VaultScanRunState::Cancelled
+    }
+}
+
+/// Live discovery counters reported while walking a local ROM vault directory tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalVaultWalkProgress {
+    pub dirs_scanned: u64,
+    pub files_seen: u64,
+    pub roms_found: u64,
+    pub bytes_found: u64,
+    pub current_dir: String,
+    pub current_file: Option<String>,
+    pub top_dirs_done: u64,
+    pub top_dirs_total: u64,
+}
 
 /// Capability trait for content identification (DATs, Hasheous, No-Intro / Redump).
 pub trait IdentifySource: Send + Sync {
@@ -97,6 +185,85 @@ pub fn builtin_providers() -> Vec<ProviderDescriptor> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LocalVaultAdapter;
 
+impl LocalVaultAdapter {
+    /// Streams live folder/file progress and supports cooperative Pause / Resume / Cancel.
+    pub fn list_items_with_progress<F>(
+        &self,
+        config: &LibrarySourceConfig,
+        control: Option<&VaultScanControl>,
+        mut on_progress: F,
+    ) -> Result<Vec<LibraryItemSummary>, String>
+    where
+        F: FnMut(&LocalVaultWalkProgress),
+    {
+        let root = Path::new(&config.location);
+        if !root.is_dir() {
+            return Err(format!(
+                "local vault folder does not exist: {}",
+                config.location
+            ));
+        }
+
+        if let Some(ctrl) = control
+            && !ctrl.wait_if_paused()
+        {
+            return Err(VAULT_SCAN_CANCELLED.into());
+        }
+
+        let entries = fs::read_dir(root).map_err(|e| e.to_string())?;
+        let mut root_files = Vec::new();
+        let mut top_dirs = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                top_dirs.push(path);
+            } else if meta.is_file() {
+                root_files.push((path, name, meta.len()));
+            }
+        }
+        top_dirs.sort();
+
+        let mut walk = WalkState {
+            root,
+            source_id: &config.id,
+            control,
+            progress: LocalVaultWalkProgress {
+                dirs_scanned: 1,
+                current_dir: ".".into(),
+                top_dirs_total: top_dirs.len() as u64,
+                ..LocalVaultWalkProgress::default()
+            },
+            out: Vec::new(),
+            last_emit: Instant::now(),
+            on_progress: &mut on_progress,
+        };
+        (walk.on_progress)(&walk.progress);
+
+        for (path, name, len) in root_files {
+            walk.visit_file(&path, &name, len)?;
+        }
+
+        for dir in top_dirs {
+            scan_dir_recursive(&dir, &mut walk)?;
+            walk.progress.top_dirs_done += 1;
+            walk.emit_force();
+        }
+
+        walk.out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+        Ok(walk.out)
+    }
+}
+
 impl LibrarySourceAdapter for LocalVaultAdapter {
     fn kind(&self) -> LibrarySourceKind {
         LibrarySourceKind::LocalVault
@@ -112,28 +279,95 @@ impl LibrarySourceAdapter for LocalVaultAdapter {
     }
 
     fn list_items(&self, config: &LibrarySourceConfig) -> Result<Vec<LibraryItemSummary>, String> {
-        let root = Path::new(&config.location);
-        if !root.is_dir() {
-            return Err(format!(
-                "local vault folder does not exist: {}",
-                config.location
-            ));
-        }
-        let mut out = Vec::new();
-        scan_dir_recursive(root, root, &config.id, &mut out)?;
-        out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        Ok(out)
+        self.list_items_with_progress(config, None, |_| {})
     }
 }
 
-fn scan_dir_recursive(
-    root: &Path,
+struct WalkState<'a, F: FnMut(&LocalVaultWalkProgress)> {
+    root: &'a Path,
+    source_id: &'a str,
+    control: Option<&'a VaultScanControl>,
+    progress: LocalVaultWalkProgress,
+    out: Vec<LibraryItemSummary>,
+    last_emit: Instant,
+    on_progress: &'a mut F,
+}
+
+impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
+    fn check_control(&self) -> Result<(), String> {
+        if let Some(ctrl) = self.control
+            && !ctrl.wait_if_paused()
+        {
+            return Err(VAULT_SCAN_CANCELLED.into());
+        }
+        Ok(())
+    }
+
+    fn emit_throttled(&mut self) {
+        if self.last_emit.elapsed() >= Duration::from_millis(100) {
+            self.emit_force();
+        }
+    }
+
+    fn emit_force(&mut self) {
+        self.last_emit = Instant::now();
+        (self.on_progress)(&self.progress);
+    }
+
+    fn visit_file(&mut self, path: &Path, name: &str, len: u64) -> Result<(), String> {
+        self.check_control()?;
+        self.progress.files_seen += 1;
+        let rel = path
+            .strip_prefix(self.root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        self.progress.current_file = Some(rel.clone());
+
+        if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            let ext_lc = ext.to_ascii_lowercase();
+            let platform_id = platforms::PLATFORMS
+                .iter()
+                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
+                .map(|p| p.id.to_string());
+            if let Some(plat) = platform_id {
+                self.progress.roms_found += 1;
+                self.progress.bytes_found += len;
+                let title = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| name.to_string());
+                self.out.push(LibraryItemSummary {
+                    source_id: self.source_id.to_string(),
+                    platform_id: Some(plat),
+                    title,
+                    rel_path: rel,
+                    bytes: len,
+                    sha256: None,
+                });
+            }
+        }
+        self.emit_throttled();
+        Ok(())
+    }
+}
+
+fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
     dir: &Path,
-    source_id: &str,
-    out: &mut Vec<LibraryItemSummary>,
+    walk: &mut WalkState<'_, F>,
 ) -> Result<(), String> {
+    walk.check_control()?;
+    walk.progress.dirs_scanned += 1;
+    walk.progress.current_dir = dir
+        .strip_prefix(walk.root)
+        .unwrap_or(dir)
+        .to_string_lossy()
+        .replace('\\', "/");
+    walk.emit_throttled();
+
     let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
     for entry in entries.flatten() {
+        walk.check_control()?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
@@ -146,40 +380,13 @@ fn scan_dir_recursive(
             continue;
         }
         if meta.is_dir() {
-            scan_dir_recursive(root, &path, source_id, out)?;
+            scan_dir_recursive(&path, walk)?;
             continue;
         }
         if !meta.is_file() {
             continue;
         }
-        let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let ext_lc = ext.to_ascii_lowercase();
-        let platform_id = platforms::PLATFORMS
-            .iter()
-            .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-            .map(|p| p.id.to_string());
-        if platform_id.is_none() {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let title = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| name.clone());
-        out.push(LibraryItemSummary {
-            source_id: source_id.to_string(),
-            platform_id,
-            title,
-            rel_path: rel,
-            bytes: meta.len(),
-            sha256: None,
-        });
+        walk.visit_file(&path, &name, meta.len())?;
     }
     Ok(())
 }

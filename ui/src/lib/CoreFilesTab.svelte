@@ -5,6 +5,9 @@
   import { open as pick } from '@tauri-apps/plugin-dialog';
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
+  import LibraryPullModal from './LibraryPullModal.svelte';
+  import { cardBindingStore } from './systemStore';
+  import { showToast } from './toastStore';
   import { Badge, Button, Icon, Input, OverflowMenu, Select, ViewToggle } from '@ui';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import UserDirTransferSheet from './UserDirTransferSheet.svelte';
@@ -50,6 +53,7 @@
   let selectMode = false;
   let picked: Record<string, string[]> = {};
   let artTarget: { platformId: string; platformName: string; romName: string } | null = null;
+  let pullFolder: FolderListing | null = null;
 
   const isGameEntry = (item: FileEntry) =>
     item.kind === 'Rom' || item.kind === 'Disk' || item.kind === 'Tape';
@@ -343,6 +347,11 @@
           <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
         {/if}
         <span class="cf-actions">
+          {#if card && f.folder.platform}
+            <Button variant="ghost" size="sm" data-testid="cf-pull-library-btn" on:click={() => (pullFolder = f)}>
+              Pull from Library…
+            </Button>
+          {/if}
           <Button variant="secondary" size="sm" on:click={() => choose(f, false)}>
             Add files…
           </Button>
@@ -597,6 +606,23 @@
     romName={artTarget.romName}
     current={$gameArtMap[gameArtCacheKey(artTarget.platformId, artTarget.romName)] ?? null}
     close={() => (artTarget = null)}
+  />
+{/if}
+
+{#if pullFolder && card}
+  <LibraryPullModal
+    {card}
+    cardLabel={$cardBindingStore?.card_label ?? (card.split(/[/\\]/).filter(Boolean).pop() || card)}
+    hardwareId={$cardBindingStore?.hardware_id ?? (device === 'game_bub' ? 'game_bub' : 'analogue_pocket')}
+    platformId={pullFolder.folder.platform}
+    destFolderRel={pullFolder.folder.rel_path}
+    existingFilenames={pullFolder.entries.map((e) => e.name)}
+    gameGroup={null}
+    onClose={() => (pullFolder = null)}
+    onPulled={(msg) => {
+      showToast(msg, 'success');
+      changed();
+    }}
   />
 {/if}
 

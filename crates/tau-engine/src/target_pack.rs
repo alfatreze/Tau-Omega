@@ -537,3 +537,29 @@ pub fn rank_card_candidates(
     });
     scored.into_iter().map(|(_, c)| c).collect()
 }
+
+/// Returns the single candidate safe to silently auto-bind (`KeepExisting`) when
+/// detection is unambiguous and no user decision is required:
+/// - exactly one `High`-confidence candidate (no competing `High` ties),
+/// - matching `HardwarePackManifest` exists with `revisions.len() <= 1`, and
+/// - `compatible_stacks.is_empty()` or a compatible `stack_id` was resolved.
+pub fn auto_bind_candidate<'a>(
+    candidates: &'a [DetectionCandidate],
+    hardware_packs: &[HardwarePackManifest],
+) -> Option<&'a DetectionCandidate> {
+    let mut highs = candidates
+        .iter()
+        .filter(|c| c.confidence == DetectionConfidence::High);
+    let first = highs.next()?;
+    if highs.next().is_some() {
+        return None;
+    }
+    let hw = hardware_packs.iter().find(|h| h.id == first.hardware_id)?;
+    if hw.revisions.len() > 1 {
+        return None;
+    }
+    if !hw.compatible_stacks.is_empty() && first.stack_id.is_none() {
+        return None;
+    }
+    Some(first)
+}

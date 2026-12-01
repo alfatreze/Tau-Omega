@@ -11,17 +11,21 @@
   import { Badge, Button, EmptyState, Icon, Tabs } from '@ui';
   import { open } from '@tauri-apps/plugin-dialog';
   import Lightbox from './Lightbox.svelte';
+  import LibraryPullModal from './LibraryPullModal.svelte';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
   import { gameArtCacheKey, gameArtMap, lazyGameArt } from './gameArtStore';
   import { addGameNote, deleteGameNote, gameNotesKey, gameNotesMap, updateGameNote } from './gameNotesStore';
   import { isKnownPatcherPlatform, matchesGameGroup, type GameGroup, type GameSaveItem, type GameVariantFile } from './gameVariants';
+  import { cardBindingStore } from './systemStore';
+  import { showToast } from './toastStore';
   import {
     coreScreenshots,
     gameDetailsRead,
     screenshotThumbnail,
     vaultApplyPatch,
     vaultListDerivations,
+    vaultListItems,
     vaultPreviewPatch,
   } from './tau-api';
   import type { DerivationRecipe, PatchPreview } from './generated';
@@ -41,6 +45,11 @@
   export let onOpenArtwork: (platformId: string, platformName: string, romName: string) => void = () => {};
   export let onAddVariation: (variant: GameVariantFile) => void = () => {};
   export let onRemoveFiles: (relPaths: string[]) => void = () => {};
+  export let onPulledFromLibrary: () => void = () => {};
+
+  let pullModalOpen = false;
+  let newFromLibraryCount = 0;
+  let lastLibCheckKey = '';
 
   type TabId = 'overview' | 'files' | 'media' | 'notes' | 'saves' | 'patcher';
 
@@ -152,6 +161,31 @@
 
   $: if (activeVariant && `${activeVariant.platformId}|${activeVariant.name}` !== detailsLoadedFor) {
     void loadDetails(activeVariant.platformId, activeVariant.name);
+  }
+
+  async function refreshLibraryMatchCount(game: GameGroup) {
+    const reqKey = `${game.key}|${game.variants.length}`;
+    lastLibCheckKey = reqKey;
+    newFromLibraryCount = 0;
+    if (!game.platformId) return;
+    try {
+      const vaultItems = await vaultListItems(game.platformId, null);
+      if (lastLibCheckKey !== reqKey) return;
+      const existing = new Set(game.variants.map((v) => v.name.toLowerCase()));
+      let count = 0;
+      for (const it of vaultItems) {
+        const fname = it.rel_path.split(/[/\\]/).filter(Boolean).pop() ?? it.rel_path;
+        if (!matchesGameGroup(game, fname) && !matchesGameGroup(game, it.title)) continue;
+        if (!existing.has(fname.toLowerCase())) count++;
+      }
+      newFromLibraryCount = count;
+    } catch {
+      if (lastLibCheckKey === reqKey) newFromLibraryCount = 0;
+    }
+  }
+
+  $: if (activeGame && `${activeGame.key}|${activeGame.variants.length}` !== lastLibCheckKey) {
+    void refreshLibraryMatchCount(activeGame);
   }
 
   function onArtChanged(e: Event) {
@@ -609,7 +643,21 @@
         <Button variant="ghost" size="xs" className="gv-back" on:click={onBack}>
           <Icon name="arrow-left" size={14} /> Back to Files
         </Button>
-        <span class="gv-pos">{visualIndex + 1} of {games.length}</span>
+        <div class="gv-topbar-right">
+          {#if card}
+            <Button
+              variant={newFromLibraryCount > 0 ? 'primary' : 'secondary'}
+              size="xs"
+              data-testid="gv-sync-library-btn"
+              on:click={() => (pullModalOpen = true)}
+            >
+              {newFromLibraryCount > 0
+                ? `Sync from Library (${newFromLibraryCount} new)`
+                : 'Sync from Library'}
+            </Button>
+          {/if}
+          <span class="gv-pos">{visualIndex + 1} of {games.length}</span>
+        </div>
       </div>
 
       <!-- Coverflow strip -->
@@ -864,11 +912,18 @@
                 {plural(activeGame.variants.length, 'variation')} · {size(activeGame.totalBytes)} total
               </p>
             </div>
-            {#if canAddVariation}
-              <Button variant="secondary" size="sm" on:click={() => onAddVariation(activeVariant)}>
-                Add variation…
-              </Button>
-            {/if}
+            <div class="gv-card-head-actions">
+              {#if card}
+                <Button variant="secondary" size="sm" on:click={() => (pullModalOpen = true)}>
+                  Sync from Library{newFromLibraryCount > 0 ? ` (${newFromLibraryCount} new)` : ''}
+                </Button>
+              {/if}
+              {#if canAddVariation}
+                <Button variant="secondary" size="sm" on:click={() => onAddVariation(activeVariant)}>
+                  Add variation…
+                </Button>
+              {/if}
+            </div>
           </div>
 
           {#if activeGame.variants.length > 1}
@@ -1301,6 +1356,24 @@
   />
 {/if}
 
+{#if pullModalOpen && card && activeGame && activeVariant}
+  <LibraryPullModal
+    {card}
+    cardLabel={$cardBindingStore?.card_label ?? (card.split(/[/\\]/).filter(Boolean).pop() || card)}
+    hardwareId={$cardBindingStore?.hardware_id ?? 'analogue_pocket'}
+    platformId={activeGame.platformId}
+    destFolderRel={activeVariant.folderRel || `Assets/${activeGame.platformId}/common`}
+    existingFilenames={activeGame.variants.map((v) => v.name)}
+    gameGroup={activeGame}
+    onClose={() => (pullModalOpen = false)}
+    onPulled={(msg) => {
+      showToast(msg, 'success');
+      if (activeGame) void refreshLibraryMatchCount(activeGame);
+      onPulledFromLibrary();
+    }}
+  />
+{/if}
+
 <style>
   .gv {
     display: flex;
@@ -1316,6 +1389,17 @@
     border-radius: 16px;
     background: var(--bg-card);
     padding: 12px 18px 0;
+  }
+  .gv-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .gv-card-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .gv-backdrop {

@@ -588,6 +588,7 @@
           onBack={() => { activeGameKey = ''; activeVariantRel = ''; }}
           onOpenArtwork={(platformId, platformName, romName) => { gameArtTarget = { platformId, platformName, romName }; }}
           onAddVariation={(variant) => { void addVariationFor(variant); }}
+          onPulledFromLibrary={() => { void reload(); }}
           onRemoveFiles={(relPaths) => {
             if (capabilities?.rom_transfer_mode === 'user_chosen_dir') {
               userGameTransfer = { mode: 'remove', relPaths };

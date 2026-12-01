@@ -84,8 +84,8 @@ function contrastRatio(rgb1, rgb2) {
   await openSettings();
 
   const tabs = await p.locator('.settings-tabs [role=tab]').allInnerTexts();
-  assert.deepEqual(tabs, ['General', 'Appearance', 'Music & Sync', 'Artwork']);
-  ok('Settings is organized into General, Appearance, Music & Sync, and Artwork tabs');
+  assert.deepEqual(tabs, ['General', 'Appearance', 'Library', 'Music & Sync', 'Artwork']);
+  ok('Settings is organized into General, Appearance, Library, Music & Sync, and Artwork tabs');
 
   // Switch to Appearance tab
   await p.getByRole('tab', { name: 'Appearance' }).click();
@@ -124,7 +124,7 @@ function contrastRatio(rgb1, rgb2) {
   await appCard.getByRole('radio', { name: 'Blue' }).check();
   await p.waitForTimeout(150);
   assert.equal(await p.evaluate(() => localStorage.getItem('tau.accent')), 'cobalt');
-  await p.locator('nav button', { hasText: /^Card$/ }).click();
+  await p.locator('nav button[aria-label="Card"]').click();
   await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('button.primary')).backgroundColor), 'rgb(40, 93, 199)');
   await p.reload();
@@ -135,7 +135,7 @@ function contrastRatio(rgb1, rgb2) {
   // Verify Blue in Dark mode as well
   await openSettings('Appearance');
   await appCard.getByRole('radio', { name: /^Dark/ }).check();
-  await p.locator('nav button', { hasText: /^Card$/ }).click();
+  await p.locator('nav button[aria-label="Card"]').click();
   await p.waitForTimeout(250);
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('button.primary')).backgroundColor), 'rgb(158, 195, 255)');
   ok('Blue primary preset switches to accessible light tint in Dark mode');
@@ -149,7 +149,7 @@ function contrastRatio(rgb1, rgb2) {
   for (const modeName of ['Light', 'Dark']) {
     await appCard.getByRole('radio', { name: new RegExp('^' + modeName) }).check();
     await p.waitForTimeout(100);
-    await p.locator('nav button', { hasText: /^Card$/ }).click();
+    await p.locator('nav button[aria-label="Card"]').click();
     await p.waitForTimeout(200);
     const btnCheck = await p.evaluate(() => {
       const bEl = document.querySelector('button.primary');
@@ -172,8 +172,8 @@ function contrastRatio(rgb1, rgb2) {
 
   // 8. Check contrast across main views in Light mode
   const viewsToCheck = [
-    { nav: /^Card$/ },
-    { nav: /^Cores/ },
+    { nav: /^\s*Card$/ },
+    { nav: /^\s*Cores/ },
     { nav: 'Marketplace' },
     { expand: 'Help', nav: 'Using Tau Omega' },
     { expand: 'Tools & settings', nav: /^Settings$/ },

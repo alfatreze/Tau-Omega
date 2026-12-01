@@ -13,8 +13,8 @@ use tau_engine::{
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
     staging::ApprovedTempRoot,
     target_pack::{
-        CardBindingRecord, CardDetectionResult, CardLayoutMode, InstalledPackRecord,
-        PackCatalogEntry, PackKind, TargetCardInspect, rank_card_candidates,
+        auto_bind_candidate, rank_card_candidates, CardBindingRecord, CardDetectionResult,
+        CardLayoutMode, InstalledPackRecord, PackCatalogEntry, PackKind, TargetCardInspect,
     },
 };
 use tau_targets::{
@@ -208,10 +208,36 @@ pub fn card_detect_candidates(
             message: "Card path cannot be empty.".into(),
         });
     }
-    let binding = state.store.get_card_binding(&key).map_err(map_host_err)?;
+    let mut binding = state.store.get_card_binding(&key).map_err(map_host_err)?;
     let hws = builtin_hardware_packs();
     let stacks = builtin_stack_packs();
     let candidates = rank_card_candidates(Path::new(&card), &hws, &stacks);
+
+    if binding.is_none()
+        && let Some(auto) = auto_bind_candidate(&candidates, &hws)
+    {
+        let hw = find_hardware_pack(&auto.hardware_id);
+        let revision_id = hw
+            .as_ref()
+            .and_then(|h| h.revisions.first().map(|r| r.id.clone()));
+        let now = unix_now();
+        let rec = CardBindingRecord {
+            card_key: key.clone(),
+            card_label: card_label_for(&card),
+            hardware_id: auto.hardware_id.clone(),
+            revision_id,
+            stack_id: auto.stack_id.clone(),
+            layout_mode: CardLayoutMode::KeepExisting,
+            confirmed_at: now,
+        };
+        state.store.upsert_card_binding(&rec).map_err(map_host_err)?;
+        let _ = persist_pack_state(&state, &rec.hardware_id, true, now);
+        if let Some(st_id) = rec.stack_id.as_deref() {
+            let _ = persist_pack_state(&state, st_id, true, now);
+        }
+        binding = Some(rec);
+    }
+
     let needs_wizard = binding.is_none();
 
     Ok(CardDetectionResult {

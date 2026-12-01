@@ -3,20 +3,114 @@
 
 use crate::{host_cmds::HostState, TauError};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tauri::Emitter;
 use tau_core::ErrorCode;
 use tau_engine::{
     bound_artifacts::{self, BoundMovePlan},
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
     identity::{self, ContentIdentity, DatMatch},
-    library_source::{LibrarySourceAdapter, LibrarySourceKind, VaultItemRecord},
+    library_source::{LibrarySourceKind, VaultItemRecord},
     patch::{self, DerivationRecipe, PatchPreview},
     staging::ApprovedTempRoot,
 };
-use tau_providers::LocalVaultAdapter;
+use tau_providers::{LocalVaultAdapter, VAULT_SCAN_CANCELLED, VaultScanControl};
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct VaultScanProgress {
+    pub scan_id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub location: String,
+    pub phase: String,
+    pub paused: bool,
+    pub compute_hashes: bool,
+    pub dirs_scanned: u64,
+    pub files_seen: u64,
+    pub roms_found: u64,
+    pub top_dirs_done: u64,
+    pub top_dirs_total: u64,
+    pub items_done: u64,
+    pub items_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub elapsed_ms: u64,
+    pub eta_seconds: Option<u64>,
+    pub current_path: String,
+}
+
+struct ActiveVaultScan {
+    control: Arc<VaultScanControl>,
+    started_at: Instant,
+    paused_at: Option<Instant>,
+    paused_total: Duration,
+    last_snapshot: VaultScanProgress,
+}
+
+static ACTIVE_VAULT_SCANS: OnceLock<Mutex<HashMap<String, ActiveVaultScan>>> = OnceLock::new();
+
+fn scan_registry() -> &'static Mutex<HashMap<String, ActiveVaultScan>> {
+    ACTIVE_VAULT_SCANS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct ScanCleanupGuard {
+    scan_id: String,
+}
+
+impl Drop for ScanCleanupGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = scan_registry().lock() {
+            map.remove(&self.scan_id);
+        }
+    }
+}
+
+fn active_pause_snapshot(scan: &ActiveVaultScan, now: Instant) -> Duration {
+    scan.paused_total
+        + scan
+            .paused_at
+            .map_or(Duration::ZERO, |p| now.saturating_duration_since(p))
+}
+
+fn update_and_emit(app: &tauri::AppHandle, scan_id: &str, mut snap: VaultScanProgress) {
+    let payload = {
+        let mut map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = map.get_mut(scan_id) {
+            let now = Instant::now();
+            let paused_dur = active_pause_snapshot(entry, now);
+            snap.elapsed_ms = now
+                .saturating_duration_since(entry.started_at)
+                .saturating_sub(paused_dur)
+                .as_millis() as u64;
+            snap.paused = entry.control.is_paused();
+            entry.last_snapshot = snap.clone();
+            snap
+        } else {
+            snap
+        }
+    };
+    let _ = app.emit("tau://vault-scan-progress", &payload);
+}
+
+fn active_elapsed_and_pause_for(scan_id: &str) -> (u64, Duration) {
+    let map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = map.get(scan_id) {
+        let now = Instant::now();
+        let pause_dur = active_pause_snapshot(entry, now);
+        let elapsed = now
+            .saturating_duration_since(entry.started_at)
+            .saturating_sub(pause_dur)
+            .as_millis() as u64;
+        (elapsed, pause_dur)
+    } else {
+        (0, Duration::ZERO)
+    }
+}
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -31,10 +125,76 @@ pub struct VaultIdentifyResult {
 }
 
 #[tauri::command(async)]
+pub fn vault_scan_pause(app: tauri::AppHandle, scan_id: String) -> Result<bool, TauError> {
+    let snapshot = {
+        let mut map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(scan_id.trim()) else {
+            return Ok(false);
+        };
+        if entry.paused_at.is_none() {
+            entry.paused_at = Some(Instant::now());
+        }
+        entry.control.set_paused(true);
+        let now = Instant::now();
+        let pause_dur = active_pause_snapshot(entry, now);
+        entry.last_snapshot.paused = true;
+        entry.last_snapshot.elapsed_ms = now
+            .saturating_duration_since(entry.started_at)
+            .saturating_sub(pause_dur)
+            .as_millis() as u64;
+        entry.last_snapshot.clone()
+    };
+    let _ = app.emit("tau://vault-scan-progress", &snapshot);
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn vault_scan_resume(app: tauri::AppHandle, scan_id: String) -> Result<bool, TauError> {
+    let snapshot = {
+        let mut map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(scan_id.trim()) else {
+            return Ok(false);
+        };
+        if let Some(paused_at) = entry.paused_at.take() {
+            entry.paused_total += paused_at.elapsed();
+        }
+        entry.control.set_paused(false);
+        let now = Instant::now();
+        let pause_dur = active_pause_snapshot(entry, now);
+        entry.last_snapshot.paused = false;
+        entry.last_snapshot.elapsed_ms = now
+            .saturating_duration_since(entry.started_at)
+            .saturating_sub(pause_dur)
+            .as_millis() as u64;
+        entry.last_snapshot.clone()
+    };
+    let _ = app.emit("tau://vault-scan-progress", &snapshot);
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn vault_scan_cancel(app: tauri::AppHandle, scan_id: String) -> Result<bool, TauError> {
+    let snapshot = {
+        let mut map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(scan_id.trim()) else {
+            return Ok(false);
+        };
+        entry.control.cancel();
+        entry.last_snapshot.paused = false;
+        entry.last_snapshot.phase = "cancelled".into();
+        entry.last_snapshot.clone()
+    };
+    let _ = app.emit("tau://vault-scan-progress", &snapshot);
+    Ok(true)
+}
+
+#[tauri::command(async)]
 pub fn vault_scan_source(
+    app: tauri::AppHandle,
     state: tauri::State<'_, HostState>,
     source_id: String,
     compute_hashes: bool,
+    scan_id: Option<String>,
 ) -> Result<Vec<VaultItemRecord>, TauError> {
     let sources = state.store.library_source_list().map_err(|e| TauError {
         code: ErrorCode::Io,
@@ -54,18 +214,216 @@ pub fn vault_scan_source(
         });
     }
 
-    let items = LocalVaultAdapter
-        .list_items(&source)
-        .map_err(|msg| TauError {
-            code: ErrorCode::Io,
-            message: msg,
-        })?;
     let now = unix_now();
+    let scan_key = scan_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("vscan-{}-{now}", source.id));
+
+    let control = Arc::new(VaultScanControl::new());
+    let initial_snap = VaultScanProgress {
+        scan_id: scan_key.clone(),
+        source_id: source.id.clone(),
+        source_name: source.name.clone(),
+        location: source.location.clone(),
+        phase: "discovering".into(),
+        paused: false,
+        compute_hashes,
+        dirs_scanned: 0,
+        files_seen: 0,
+        roms_found: 0,
+        top_dirs_done: 0,
+        top_dirs_total: 0,
+        items_done: 0,
+        items_total: 0,
+        bytes_done: 0,
+        bytes_total: 0,
+        elapsed_ms: 0,
+        eta_seconds: None,
+        current_path: source.location.clone(),
+    };
+    {
+        let mut map = scan_registry().lock().unwrap_or_else(|e| e.into_inner());
+        map.insert(
+            scan_key.clone(),
+            ActiveVaultScan {
+                control: Arc::clone(&control),
+                started_at: Instant::now(),
+                paused_at: None,
+                paused_total: Duration::ZERO,
+                last_snapshot: initial_snap.clone(),
+            },
+        );
+    }
+    let _guard = ScanCleanupGuard {
+        scan_id: scan_key.clone(),
+    };
+    update_and_emit(&app, &scan_key, initial_snap.clone());
+
+    let mut latest_walk = tau_providers::LocalVaultWalkProgress::default();
+    let items = LocalVaultAdapter
+        .list_items_with_progress(&source, Some(&control), |wp| {
+            latest_walk = wp.clone();
+            let (active_ms, _) = active_elapsed_and_pause_for(&scan_key);
+            let eta_seconds = if wp.top_dirs_done >= 1
+                && wp.top_dirs_total > wp.top_dirs_done
+                && active_ms >= 500
+            {
+                let per_dir = active_ms as f64 / wp.top_dirs_done as f64;
+                let rem_dirs = (wp.top_dirs_total - wp.top_dirs_done) as f64;
+                Some(((per_dir * rem_dirs) / 1000.0).round() as u64)
+            } else {
+                None
+            };
+            let cur = wp
+                .current_file
+                .clone()
+                .unwrap_or_else(|| wp.current_dir.clone());
+            update_and_emit(
+                &app,
+                &scan_key,
+                VaultScanProgress {
+                    scan_id: scan_key.clone(),
+                    source_id: source.id.clone(),
+                    source_name: source.name.clone(),
+                    location: source.location.clone(),
+                    phase: "discovering".into(),
+                    paused: false,
+                    compute_hashes,
+                    dirs_scanned: wp.dirs_scanned,
+                    files_seen: wp.files_seen,
+                    roms_found: wp.roms_found,
+                    top_dirs_done: wp.top_dirs_done,
+                    top_dirs_total: wp.top_dirs_total,
+                    items_done: 0,
+                    items_total: wp.roms_found,
+                    bytes_done: 0,
+                    bytes_total: wp.bytes_found,
+                    elapsed_ms: active_ms,
+                    eta_seconds,
+                    current_path: cur,
+                },
+            );
+        })
+        .map_err(|msg| {
+            if msg == VAULT_SCAN_CANCELLED {
+                let (elapsed_ms, _) = active_elapsed_and_pause_for(&scan_key);
+                update_and_emit(
+                    &app,
+                    &scan_key,
+                    VaultScanProgress {
+                        phase: "cancelled".into(),
+                        elapsed_ms,
+                        eta_seconds: None,
+                        ..initial_snap.clone()
+                    },
+                );
+                TauError {
+                    code: ErrorCode::Cancelled,
+                    message: "Scan cancelled.".into(),
+                }
+            } else {
+                TauError {
+                    code: ErrorCode::Io,
+                    message: msg,
+                }
+            }
+        })?;
+
+    let items_total = items.len() as u64;
+    let bytes_total: u64 = items.iter().map(|i| i.bytes).sum();
     let root = Path::new(&source.location);
     let mut records = Vec::with_capacity(items.len());
+    let mut bytes_done = 0u64;
+    let hash_started_at = Instant::now();
+    let (_, hash_pause_baseline) = active_elapsed_and_pause_for(&scan_key);
+    let mut last_hash_emit = Instant::now() - Duration::from_millis(200);
 
-    for item in items {
+    for (idx, item) in items.into_iter().enumerate() {
+        if !control.wait_if_paused() {
+            let (elapsed_ms, _) = active_elapsed_and_pause_for(&scan_key);
+            update_and_emit(
+                &app,
+                &scan_key,
+                VaultScanProgress {
+                    scan_id: scan_key.clone(),
+                    source_id: source.id.clone(),
+                    source_name: source.name.clone(),
+                    location: source.location.clone(),
+                    phase: "cancelled".into(),
+                    paused: false,
+                    compute_hashes,
+                    dirs_scanned: latest_walk.dirs_scanned,
+                    files_seen: latest_walk.files_seen,
+                    roms_found: items_total,
+                    top_dirs_done: latest_walk.top_dirs_done,
+                    top_dirs_total: latest_walk.top_dirs_total,
+                    items_done: idx as u64,
+                    items_total,
+                    bytes_done,
+                    bytes_total,
+                    elapsed_ms,
+                    eta_seconds: None,
+                    current_path: item.rel_path.clone(),
+                },
+            );
+            return Err(TauError {
+                code: ErrorCode::Cancelled,
+                message: "Scan cancelled.".into(),
+            });
+        }
+
         let id = if compute_hashes {
+            if last_hash_emit.elapsed() >= Duration::from_millis(100) || idx == 0 {
+                last_hash_emit = Instant::now();
+                let (elapsed_ms, total_pause_now) = active_elapsed_and_pause_for(&scan_key);
+                let hash_pause_delta = total_pause_now.saturating_sub(hash_pause_baseline);
+                let hash_active_ms = hash_started_at
+                    .elapsed()
+                    .saturating_sub(hash_pause_delta)
+                    .as_millis() as u64;
+                let eta_seconds = if bytes_done > 0 && bytes_total > bytes_done && hash_active_ms >= 300
+                {
+                    let rate = bytes_done as f64 / (hash_active_ms as f64 / 1000.0);
+                    if rate > 0.0 {
+                        Some(((bytes_total - bytes_done) as f64 / rate).round() as u64)
+                    } else {
+                        None
+                    }
+                } else if idx > 0 && (idx as u64) < items_total && hash_active_ms >= 300 {
+                    let per_item = hash_active_ms as f64 / idx as f64;
+                    Some(((per_item * (items_total - idx as u64) as f64) / 1000.0).round() as u64)
+                } else {
+                    None
+                };
+                update_and_emit(
+                    &app,
+                    &scan_key,
+                    VaultScanProgress {
+                        scan_id: scan_key.clone(),
+                        source_id: source.id.clone(),
+                        source_name: source.name.clone(),
+                        location: source.location.clone(),
+                        phase: "hashing".into(),
+                        paused: false,
+                        compute_hashes,
+                        dirs_scanned: latest_walk.dirs_scanned,
+                        files_seen: latest_walk.files_seen,
+                        roms_found: items_total,
+                        top_dirs_done: latest_walk.top_dirs_done,
+                        top_dirs_total: latest_walk.top_dirs_total,
+                        items_done: idx as u64,
+                        items_total,
+                        bytes_done,
+                        bytes_total,
+                        elapsed_ms,
+                        eta_seconds,
+                        current_path: item.rel_path.clone(),
+                    },
+                );
+            }
             let full = root.join(&item.rel_path);
             fs::read(&full)
                 .ok()
@@ -73,6 +431,8 @@ pub fn vault_scan_source(
         } else {
             None
         };
+
+        bytes_done += item.bytes;
         records.push(VaultItemRecord {
             source_id: item.source_id,
             rel_path: item.rel_path,
@@ -91,6 +451,33 @@ pub fn vault_scan_source(
         });
     }
 
+    let (elapsed_saving, _) = active_elapsed_and_pause_for(&scan_key);
+    update_and_emit(
+        &app,
+        &scan_key,
+        VaultScanProgress {
+            scan_id: scan_key.clone(),
+            source_id: source.id.clone(),
+            source_name: source.name.clone(),
+            location: source.location.clone(),
+            phase: "saving".into(),
+            paused: false,
+            compute_hashes,
+            dirs_scanned: latest_walk.dirs_scanned,
+            files_seen: latest_walk.files_seen,
+            roms_found: items_total,
+            top_dirs_done: latest_walk.top_dirs_done,
+            top_dirs_total: latest_walk.top_dirs_total,
+            items_done: items_total,
+            items_total,
+            bytes_done: bytes_total,
+            bytes_total,
+            elapsed_ms: elapsed_saving,
+            eta_seconds: Some(0),
+            current_path: "Writing local library index…".into(),
+        },
+    );
+
     state
         .store
         .vault_replace_source_items(&source.id, &records)
@@ -98,6 +485,33 @@ pub fn vault_scan_source(
             code: ErrorCode::Io,
             message: e.to_string(),
         })?;
+
+    let (elapsed_done, _) = active_elapsed_and_pause_for(&scan_key);
+    update_and_emit(
+        &app,
+        &scan_key,
+        VaultScanProgress {
+            scan_id: scan_key.clone(),
+            source_id: source.id.clone(),
+            source_name: source.name.clone(),
+            location: source.location.clone(),
+            phase: "done".into(),
+            paused: false,
+            compute_hashes,
+            dirs_scanned: latest_walk.dirs_scanned,
+            files_seen: latest_walk.files_seen,
+            roms_found: items_total,
+            top_dirs_done: latest_walk.top_dirs_done,
+            top_dirs_total: latest_walk.top_dirs_total,
+            items_done: items_total,
+            items_total,
+            bytes_done: bytes_total,
+            bytes_total,
+            elapsed_ms: elapsed_done,
+            eta_seconds: Some(0),
+            current_path: String::new(),
+        },
+    );
     Ok(records)
 }
 

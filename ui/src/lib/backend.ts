@@ -1,6 +1,6 @@
 import { invoke as tauriInvoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { ApiError, ProgressEvent } from './types';
+import type { ApiError, ProgressEvent, VaultScanProgress } from './types';
 
 /** Thin shell adapter; feature code should depend on this function, not Tauri directly. */
 export function invoke<T>(command: string, payload: InvokeArgs = {}): Promise<T> {
@@ -58,6 +58,11 @@ export function newJobId(): string {
  * `handler` is called for every job, so callers should check `job_id`. */
 export function onProgress(handler: (event: ProgressEvent) => void) {
   return listen<ProgressEvent>('tau://progress', (event) => handler(event.payload));
+}
+
+/** Subscribes to streaming library vault scan progress events (`tau://vault-scan-progress`). */
+export function onVaultScanProgress(handler: (event: VaultScanProgress) => void) {
+  return listen<VaultScanProgress>('tau://vault-scan-progress', (event) => handler(event.payload));
 }
 
 /** Asks a running job to stop. It is cooperative: the engine checks between

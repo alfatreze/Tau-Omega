@@ -45,7 +45,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await list.getByRole('button', { name: 'Remove a.png' }).click(); assert.equal(await list.locator('li').count(), 3); assert.equal(await p.getByRole('button', { name: 'Add pictures or files…' }).isDisabled(), false); ok('a file can be removed');
 
   // a draft survives other pages
-  await p.locator('nav button', { hasText: /^Card$/ }).click(); await p.waitForTimeout(300); await openPage();
+  await p.locator('nav button[aria-label="Card"]').click(); await p.waitForTimeout(300); await openPage();
   assert.equal(await title().inputValue(), 'Marketplace crash'); assert.equal(await list.locator('li').count(), 3); assert.equal(await p.getByRole('radio', { name: /An idea/ }).isChecked(), true); ok('what is written and attached is still there after visiting another page');
 
   // sending
@@ -64,7 +64,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   assert.equal(await title().inputValue(), ''); assert.equal(await text().inputValue(), ''); assert.equal(await p.getByRole('list', { name: 'Attached files' }).count(), 0); ok('a new message starts empty');
 
   // not connected (the real build today)
-  await p.evaluate(() => { globalThis.__feedback = 'off'; }); await p.locator('nav button', { hasText: /^Card$/ }).click(); await p.waitForTimeout(300); await openPage();
+  await p.evaluate(() => { globalThis.__feedback = 'off'; }); await p.locator('nav button[aria-label="Card"]').click(); await p.waitForTimeout(300); await openPage();
   assert.match(await p.locator('.fb-callout').first().innerText(), /Sending is not connected yet/); await fill();
   assert.equal(await send().isDisabled(), true); assert.match(await p.locator('.fb-send').innerText(), /not connected yet/); ok('when sending is not connected, the page says so and Send stays off while writing still works');
 

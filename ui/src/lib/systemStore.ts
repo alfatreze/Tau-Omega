@@ -154,6 +154,9 @@ export async function inspectAndMaybeWizard(card: string, forceWizard = false): 
   try {
     const det = await cardDetectCandidates(card);
     cardBindingStore.set(det.binding);
+    if (det.binding) {
+      void refreshPackCatalog();
+    }
     const insp = await cardInspectTarget(card).catch(() => null);
     cardTargetInspectStore.set(insp);
     if (det.needs_wizard || forceWizard) {

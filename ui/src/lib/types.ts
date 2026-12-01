@@ -583,3 +583,27 @@ export type GameDetailsView = {
   images: GameArtCandidate[];
   has_override: boolean;
 };
+
+export type VaultScanPhase = 'discovering' | 'hashing' | 'saving' | 'done' | 'cancelled';
+
+export type VaultScanProgress = {
+  scan_id: string;
+  source_id: string;
+  source_name: string;
+  location: string;
+  phase: VaultScanPhase;
+  paused: boolean;
+  compute_hashes: boolean;
+  dirs_scanned: number;
+  files_seen: number;
+  roms_found: number;
+  top_dirs_done: number;
+  top_dirs_total: number;
+  items_done: number;
+  items_total: number;
+  bytes_done: number;
+  bytes_total: number;
+  elapsed_ms: number;
+  eta_seconds: number | null;
+  current_path: string;
+};

@@ -2,13 +2,14 @@
   import { Badge, Tabs } from '@ui';
   import OmegaUpdate from './OmegaUpdate.svelte';
 
-  type SettingsTab = 'general' | 'appearance' | 'sync' | 'artwork';
+  type SettingsTab = 'general' | 'appearance' | 'library' | 'sync' | 'artwork';
   export let tab: SettingsTab = 'general';
   export let showMusicTab = true;
 
   const TABS: [SettingsTab, string][] = [
     ['general', 'General'],
     ['appearance', 'Appearance'],
+    ['library', 'Library'],
     ['sync', 'Music & Sync'],
     ['artwork', 'Artwork'],
   ];
@@ -62,6 +63,8 @@
       </section>
     {:else if tab === 'appearance'}
       <slot name="appearance" />
+    {:else if tab === 'library'}
+      <slot name="library" />
     {:else if tab === 'sync'}
       <slot name="sync" />
     {:else if tab === 'artwork'}
