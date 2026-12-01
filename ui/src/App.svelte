@@ -51,6 +51,7 @@
   import { cardDevice, loadSystems, syncSystemForCard } from './lib/systemStore';
   import { autoCheckUpdates } from './lib/updatesStore';
   import { isMusicCoreAllowed, musicFeatures, syncDetectedMusicCores } from './lib/musicFlagsStore';
+  import type { CorePluginHost } from './lib/coreExtensions';
   import { get } from 'svelte/store';
   let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'diagnostics' | 'marketplace' | 'cores' | 'builds' | 'results' | 'check' | 'builder' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = ''; let settingsPath = ''; let settings: Setting[] = []; let settingsNotice = 'Choose a persisted settings file to inspect it.';
   let backupSourcePath = ''; let backupDestPath = ''; let backupPlanResult: BackupPlan | null = null; let backupNotice = ''; let backupCapacity: CapacityCheck | null = null;
@@ -375,6 +376,23 @@
   async function runCoreCopy() { if (!coreCopyPlan) return; if (moveSource && !approveDeletion) { compareNotice = 'Confirm that the source will be backed up and deleted before moving.'; return; } if (moveSource && !moveBackupPath.trim()) { compareNotice = 'Choose a visible external backup folder before moving.'; return; } const jobId = newJobId(); const manifest = reportsDir ? autoJournalPath(moveSource ? 'core_move' : 'core_copy') : copyReportPath; try { const result = moveSource ? await executeCoreMove(leftCore, rightCore, coreCopyPlan.id, moveBackupPath, manifest, jobId) : await executeCoreCopy(leftCore, rightCore, coreCopyPlan.id, manifest, jobId); compareNotice = `Verified ${moveSource ? 'move' : 'copy'}: ${result.copied} copied, ${result.unchanged} unchanged. Index: ${result.index_path}`; coreCopyPlan = null; if (reportsDir) await loadHistory(); } catch (error) { compareNotice = `Nothing was reported as complete: ${errorMessage(error)}`; if (reportsDir) await loadHistory(); } }
   const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   async function reviewBackup() { backupPlanResult = null; backupCapacity = null; backupNotice = ''; try { backupPlanResult = await planBackup(backupSourcePath, backupDestPath); backupNotice = `${backupPlanResult.items.length} files compared. Nothing was changed. This is a preview only -- copying isn't enabled yet.`; try { backupCapacity = await checkStorageCapacity(backupDestPath, backupPlanResult.bytes_to_write); } catch { /* capacity check is informational; a plan still reviews without it */ } } catch (error) { backupNotice = `Could not plan this backup: ${errorMessage(error)}`; } }
+  $: corePluginHost = {
+    cardLabel: path ? cardName(path) : 'No card open',
+    cores,
+    audioCores,
+    otherTargets,
+    revision: cardRevision,
+    refreshedAt,
+    refresh: forceRefresh,
+    openSettings: (tab = 'sync') => {
+      moreOpen = true;
+      settingsTab = tab;
+      page = 'settings';
+    },
+    connected: cardMounted,
+    ejectedSafely: !!ejectedSafely && ejectedSafely === path,
+    openHistory,
+  } as CorePluginHost;
 </script>
 
 <svelte:window on:keydown={onWindowKey} />
@@ -485,7 +503,7 @@
   {:else if page === 'help'}
     <HelpView {feedbackOn} openFeedback={() => { helpOpen = true; page = 'feedback'; }} />
   {:else if page === 'cores'}
-    <CoresView card={path} {cores} openLibrary={openCoreLibrary} reloadCard={() => { void openFolder(); }} />
+    <CoresView card={path} {cores} openLibrary={openCoreLibrary} reloadCard={() => { void openFolder(); }} pluginHost={corePluginHost} />
   {:else if page === 'meters'}
     <MetersView {mediaRoot} cardLabel={path ? cardName(path) : ''} card={path} />
   {:else if page === 'diagnostics'}

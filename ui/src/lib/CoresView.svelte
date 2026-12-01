@@ -25,7 +25,12 @@
     type UnifiedCoreData,
   } from './coreAdapter';
   import { gameGroupKeyFor, groupGameEntries, type GameSaveItem, type GameVariantFile, type GameVariantInput } from './gameVariants';
-  import { extensionsForCore, extensionsForPlatform } from './coreExtensions';
+  import {
+    extensionsForCore,
+    extensionsForPlatform,
+    type CoreExtensionRenderContext,
+    type CorePluginHost,
+  } from './coreExtensions';
   import { errorMessage } from './backend';
   import { artworkReadOverride, coreKeep, gamebubSetRomFolder, readPlatformImage } from './tau-api';
   import { gameArtCacheKey, gameArtMap } from './gameArtStore';
@@ -51,7 +56,10 @@
   import type { Core, DeviceKind, FileEntry, FolderListing, PlatformNode } from './types';
   export let card = '';
   /** The card-level core records (library facts) and what to do with them. */
-  export let cores: Core[] = []; export let openLibrary: (c: Core) => void = () => {}; export let reloadCard: () => void = () => {};
+  export let cores: Core[] = [];
+  export let openLibrary: (c: Core) => void = () => {};
+  export let reloadCard: () => void = () => {};
+  export let pluginHost: CorePluginHost | null = null;
 
   let tab = 'files';
   let platTab = 'cores';
@@ -164,8 +172,17 @@
 
   $: node = $coresTreeStore.find((n) => n.platform.id === $coresSelection.platform);
   $: activeDevice = ($coresSelection.platform === 'gamebub' ? 'game_bub' : 'analogue_pocket') as DeviceKind;
+  $: matchedLib = detail ? (cores.find((c) => c.id === detail.id) ?? null) : null;
   $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id) : [];
-  $: coreExts = detail ? extensionsForCore({ device: activeDevice, coreId: detail.id, platformIds: detail.platforms.map((p) => p.id) }) : [];
+  $: coreExts = detail
+    ? extensionsForCore({
+        device: activeDevice,
+        coreId: detail.id,
+        platformIds: detail.platforms.map((p) => p.id),
+        core: matchedLib,
+        musicFeatures: $musicFeatures,
+      })
+    : [];
   $: visibleTabs = [
     ['files', 'Files'],
     ['saves', 'Saves'],
@@ -176,6 +193,19 @@
     ['core', 'Core'],
     ...coreExts.map((ext): [string, string] => [ext.id, ext.label]),
   ] as [string, string][];
+  $: if (detail && !visibleTabs.some(([id]) => id === tab)) tab = 'files';
+  $: coreMediaPlatform = matchedLib?.media_platform || matchedLib?.platform || detail?.platforms[0]?.id || '';
+  $: coreMediaRoot = card && coreMediaPlatform ? `${card.replace(/\/+$/, '')}/Assets/${coreMediaPlatform}/common` : '';
+  $: pluginRenderCtx = {
+    card,
+    cardLabel: pluginHost?.cardLabel || card.split('/').filter(Boolean).pop() || '',
+    coreId: detail?.id ?? '',
+    coreLabel: row?.shortname ?? detail?.shortname ?? matchedLib?.shortname ?? detail?.id ?? '',
+    mediaRoot: coreMediaRoot,
+    core: matchedLib,
+    host: pluginHost,
+  } as CoreExtensionRenderContext;
+  $: activeExt = coreExts.find((e) => e.id === tab) ?? null;
   $: if (node && platTabFor !== node.platform.id) { platTabFor = node.platform.id; platTab = 'cores'; }
   $: row = $coresSelection.core ? findCore($coresTreeStore, $coresSelection.core)?.core : undefined;
   $: if (card && $coresSelection.core && `${card}|${activeDevice}|${$coresSelection.core}` !== loadedFor) void load(activeDevice, $coresSelection.core);
@@ -544,7 +574,6 @@
         />
       </div>
     {:else}
-      {@const matchedLib = cores.find((c) => c.id === detail?.id) ?? null}
       <div class="cores-main">
         <div class="cp-head-card">
           <div class="cp-art" class:is-pocket-art={!!unified?.isPocketBanner} aria-hidden="true">
@@ -629,7 +658,7 @@
           }))}
           bind:value={tab}
         />
-        <div class="cores-scroll" id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
+        <div class="cores-scroll" class:is-plugin-fill={!!activeExt?.fillHeight} id={`cores-panel-${tab}`} role="tabpanel" aria-labelledby={`cores-tab-${tab}`} tabindex="-1">
           {#if tab === 'files'}
             <CoreFilesTab
               bind:this={filesTab}
@@ -683,7 +712,13 @@
               hardwareTargets={unified.hardwareTargets}
               extraFacts={unified.extraFacts}
               license={unified.license}
-              {openLibrary}
+              openLibrary={(c) => {
+                if (detail && c.id === detail.id && coreExts.some((e) => e.id === 'music')) {
+                  tab = 'music';
+                } else {
+                  openLibrary(c);
+                }
+              }}
               libraryChanged={reloadCard}
               onOpenArtwork={() => (showCoreArtPicker = true)}
               onCoreRemoved={() => {
@@ -697,7 +732,11 @@
             />
           {:else}
             {#each coreExts as ext (ext.id)}
-              {#if tab === ext.id}<svelte:component this={ext.component} {card} />{/if}
+              {#if tab === ext.id}
+                {#key `${detail.id}|${ext.id}`}
+                  <svelte:component this={ext.component} {...ext.props(pluginRenderCtx)} />
+                {/key}
+              {/if}
             {/each}
           {/if}
         </div>
@@ -778,7 +817,20 @@
     {#if platTab !== 'cores' && platExts.some((e) => e.id === platTab)}
       <div id={`plat-panel-${platTab}`} role="tabpanel" aria-labelledby={`plat-tab-${platTab}`} tabindex="-1">
         {#each platExts as ext (ext.id)}
-          {#if platTab === ext.id}<svelte:component this={ext.component} {card} />{/if}
+          {#if platTab === ext.id}
+            <svelte:component
+              this={ext.component}
+              {...ext.props({
+                card,
+                cardLabel: pluginHost?.cardLabel ?? '',
+                coreId: '',
+                coreLabel: '',
+                mediaRoot: '',
+                core: null,
+                host: pluginHost,
+              })}
+            />
+          {/if}
         {/each}
       </div>
     {:else}
@@ -1152,6 +1204,7 @@
   .cores.has-core{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;max-width:none;padding:20px 28px 0}
   .cores-main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
   .cores-scroll{flex:1;min-height:0;overflow:auto;padding:2px 8px 36px 0}
+  .cores-scroll.is-plugin-fill{display:flex;flex-direction:column}
   .cores-game-scroll{flex:1;min-height:0;overflow:auto;padding:4px 4px 0 0}
   .crumbs{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--text-muted);margin:0 0 4px -8px}.crumb-cur{padding:4px 6px;color:var(--text-secondary);font-weight:600}
   .cores-main :global(.ui-tabs),:global(.ov-tabs){flex:none;margin:0 0 16px}

@@ -41,6 +41,8 @@
   export let ejectedSafely = false;
   /** Opens the sync history page, optionally on one entry (`'latest'` = the newest). */
   export let openHistory: (id?: string) => void = () => {};
+  /** True when mounted inside a core's plugin tab rather than the standalone page. */
+  export let embedded = false;
 
   type Pending =
     | { key: string; kind: 'add'; id: string; destId: string; title: string; artist: string; tracks: number; bytes: number }
@@ -677,12 +679,14 @@
 </script>
 <svelte:window on:keydown={key} />
 
-<section class="wb" aria-labelledby="wb-title">
+<section class="wb" class:wb-embedded={embedded} aria-labelledby={embedded ? undefined : 'wb-title'} aria-label={embedded ? 'Music library' : undefined}>
   {#if !noCard}<a class="wb-skip" href="#cap-start-desc" on:click|preventDefault={focusTray}>Skip to Start sync</a>{/if}
   <header class="wb-top">
     <div class="wb-ctx">
-      <p class="eyebrow">LIBRARY</p>
-      <h1 id="wb-title">{cardLabel}</h1>
+      {#if !embedded}
+        <p class="eyebrow">LIBRARY</p>
+        <h1 id="wb-title">{cardLabel}</h1>
+      {/if}
       <div class="wb-sub"><span class="wb-dot" aria-hidden="true"></span>
         {#if targets.length + otherTargets.length > 1}
           <label class="wb-target"><span>Target core</span>
@@ -1020,6 +1024,8 @@
 <style>
   .wb-note{font-size:12px;color:var(--text-muted);margin:0 0 8px}.wb-note.bad{color:var(--danger-text)}
   .wb{padding:24px 40px 20px;display:flex;flex-direction:column;gap:14px;height:100vh;position:relative}
+  .wb.wb-embedded{padding:4px 0 12px;height:100%;min-height:540px}
+  .wb.wb-embedded .wb-refresh{margin-right:0}
   .wb-top{display:flex;justify-content:space-between;align-items:flex-start;margin:0;padding:0;flex-shrink:0}
   .wb-top h1{margin:0 0 4px;font-size:26px}.wb-ctx .eyebrow{margin:0 0 2px}
   .wb-target{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-muted)}.wb-target select{max-width:260px}
@@ -1033,7 +1039,7 @@
   .wb-refresh.spin :global(svg){animation:wb-spin .7s linear}
   @keyframes wb-spin{to{transform:rotate(360deg)}}
   .wb-panes{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;min-height:0}
-  @media(max-width:1100px){.wb-panes{grid-template-columns:1fr}.wb{height:auto;min-height:100vh}.wb-list{max-height:320px}}
+  @media(max-width:1100px){.wb-panes{grid-template-columns:1fr}.wb{height:auto;min-height:100vh}.wb.wb-embedded{height:auto;min-height:540px}.wb-list{max-height:320px}}
   .wb-pane{position:relative;min-height:0;background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
   .wb-drop.active{border-color:var(--accent);background:var(--accent-soft-bg)}
   .wb-dropveil{position:absolute;inset:8px;border:2px dashed var(--accent);border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent-soft-bg) 92%,transparent);color:var(--accent);font-weight:700;pointer-events:none}

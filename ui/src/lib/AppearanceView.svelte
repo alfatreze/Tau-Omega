@@ -13,6 +13,7 @@
   /** The open card's media folder (`Assets/<platform>/common`), or '' when no card is open. */
   export let mediaRoot = '';
   export let cardLabel = '';
+  export let embedded = false;
 
   let themes: ThemeInput[] = [newTheme('MY THEME')];
   let current = 0;
@@ -109,8 +110,12 @@
   const label = (c: { text: string; against: string }) => `${c.text.replace('_', ' ')} on ${c.against.replace('ramp', 'background').replace(/\//g, ' / ')}`;
 </script>
 
-<section class="page ap" aria-labelledby="ap-title">
-  <header><div><p class="eyebrow">THEMES</p><h1 id="ap-title">Appearance</h1><p class="lede">Design extra themes for the Pocket. Each has a Dark and a Light version. Colours are shown as the Pocket will draw them.</p></div></header>
+<section class="page ap" class:embedded aria-labelledby={embedded ? undefined : 'ap-title'} aria-label={embedded ? 'Appearance' : undefined}>
+  {#if embedded}
+    <p class="lede embedded-lede">Design extra themes for the Pocket. Each has a Dark and a Light version. Colours are shown as the Pocket will draw them.</p>
+  {:else}
+    <header><div><p class="eyebrow">THEMES</p><h1 id="ap-title">Appearance</h1><p class="lede">Design extra themes for the Pocket. Each has a Dark and a Light version. Colours are shown as the Pocket will draw them.</p></div></header>
+  {/if}
 
   <div class="ap-bar">
     <div class="ap-tabs-row">
@@ -220,6 +225,8 @@
   .ap input[type=range]{width:100%;accent-color:var(--accent)}
   .ap-field{font-size:12px;font-weight:650;color:var(--text-secondary)}
   .ap{display:grid;gap:14px;align-content:start}
+  .page.embedded{max-width:none;padding:4px 0 16px;margin:0}
+  .embedded-lede{margin:0 0 4px;font-size:13.5px}
   .ap-bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
   .ap-tabs-row,.ap-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .ap-notice{margin:0;padding:8px 12px;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px}

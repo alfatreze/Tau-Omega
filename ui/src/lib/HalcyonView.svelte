@@ -11,6 +11,7 @@
 
   export let mediaRoot = '';
   export let cardLabel = '';
+  export let embedded = false;
 
   const MAX = 8;
   const CONTROLS = [
@@ -123,8 +124,12 @@
   revalidate();
 </script>
 
-<section class="page hx" aria-labelledby="hx-title">
-  <header><div><p class="eyebrow">SOUND</p><h1 id="hx-title">Halcyon EQ</h1><p class="lede">Your own sound presets for the Pocket. Make one from six simple controls, or import an Equalizer APO / AutoEQ headphone profile.</p></div></header>
+<section class="page hx" class:embedded aria-labelledby={embedded ? undefined : 'hx-title'} aria-label={embedded ? 'Halcyon EQ' : undefined}>
+  {#if embedded}
+    <p class="lede embedded-lede">Your own sound presets for the Pocket. Make one from six simple controls, or import an Equalizer APO / AutoEQ headphone profile.</p>
+  {:else}
+    <header><div><p class="eyebrow">SOUND</p><h1 id="hx-title">Halcyon EQ</h1><p class="lede">Your own sound presets for the Pocket. Make one from six simple controls, or import an Equalizer APO / AutoEQ headphone profile.</p></div></header>
+  {/if}
 
   <div class="hx-bar">
     <div class="hx-tabs-row">
@@ -205,6 +210,8 @@
 
 <style>
   .hx{display:grid;gap:14px;align-content:start}
+  .page.embedded{max-width:none;padding:4px 0 16px;margin:0}
+  .embedded-lede{margin:0 0 4px;font-size:13.5px}
   .hx-bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
   .hx-tabs-row,.hx-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .hx-notice{margin:0;padding:8px 12px;border:1px solid var(--border);background:var(--bg-surface);border-radius:8px}

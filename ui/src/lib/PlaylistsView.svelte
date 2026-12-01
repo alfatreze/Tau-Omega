@@ -15,11 +15,16 @@
   export let createFile = ''; export let createTracksText = ''; export let createPlan: PlaylistPlan | null = null; export let createNotice = '';
   export let reviewCreate: () => void; export let confirmCreate: () => void;
 
+  export let embedded = false;
   export let importSource = ''; export let importDestFile = ''; export let importPlan: PlaylistPlan | null = null; export let importNotice = '';
   export let chooseImportSource: () => void; export let reviewImport: () => void; export let confirmImport: () => void;
 </script>
-<section class="page" aria-labelledby="playlists-title">
-  <header><div><p class="eyebrow">PLAYLISTS</p><h1 id="playlists-title">Playlists</h1><p class="lede">Read, create, rename, reorder, and import ordinary `.m3u` files. Every change is planned and reviewed before anything is written.</p></div></header>
+<section class="page" class:embedded aria-labelledby={embedded ? undefined : 'playlists-title'} aria-label={embedded ? 'Playlists' : undefined}>
+  {#if embedded}
+    <p class="lede embedded-lede">Read, create, rename, reorder, and import ordinary <code>.m3u</code> files. Every change is planned and reviewed before anything is written.</p>
+  {:else}
+    <header><div><p class="eyebrow">PLAYLISTS</p><h1 id="playlists-title">Playlists</h1><p class="lede">Read, create, rename, reorder, and import ordinary `.m3u` files. Every change is planned and reviewed before anything is written.</p></div></header>
+  {/if}
   <section class="settings-card"><div class="picker-row"><input bind:value={path} placeholder="/Users/me/Music"/><Button on:click={choose}>Choose</Button><Button variant="primary" on:click={scan}>Scan</Button></div><p class="notice" role="status">{notice}</p></section>
 
   {#if result}
@@ -92,6 +97,8 @@
   {/if}
 </section>
 <style>
+  .page.embedded { padding: 4px 0 16px; max-width: none; margin: 0; }
+  .embedded-lede { margin: 0 0 14px; font-size: 13.5px; }
   .track-order { list-style: none; margin: 10px 0; padding: 0; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; max-height: 320px; overflow-y: auto; }
   .track-order li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--bg-card); font-size: 12px; color: var(--text-secondary); background: var(--bg-input); }
   .track-order li:last-child { border-bottom: 0; }
