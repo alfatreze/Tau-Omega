@@ -23,8 +23,6 @@ for suffix in ("aarch64.app.tar.gz", "x64.app.tar.gz"):
     if not any(n.endswith(suffix) for n in names): missing.append(suffix)
 if not any(n.endswith("-setup.exe") for n in names): missing.append("a Windows -setup.exe")
 if not any(n.endswith(".AppImage") for n in names): missing.append("a Linux .AppImage")
-sigs = [n for n in names if n.endswith(".sig")]
-if len(sigs) < 4: missing.append(f"4 update signatures (found {len(sigs)})")
 if missing: sys.exit(f"{tag} is not complete: missing {', '.join(missing)}")
 if not d["isDraft"]: print(f"note: {tag} is already published; only the dev feed is updated")
 PY
@@ -36,6 +34,8 @@ import json, sys
 d = json.load(open(sys.argv[1])); tag = sys.argv[2]
 if d["version"] != tag.lstrip("v"): sys.exit(f"latest.json says version {d['version']}, not {tag}")
 if len(d["platforms"]) != 4: sys.exit(f"latest.json has {len(d['platforms'])} platforms, expected 4")
+for k, v in d["platforms"].items():
+    if not v.get("signature"): sys.exit(f"latest.json platform {k} has no updater signature")
 PY
 
 if [ "$(echo "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin)["isDraft"])')" = "True" ]; then

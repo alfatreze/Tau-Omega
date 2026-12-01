@@ -112,6 +112,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ls dist/*.sig >/dev/null 2>&1; then python3 tools/make_latest_json.py dist "${{ github.ref_name }}" "${{ github.repository }}" >/dev/null; else echo "no updater signatures: latest.json not made, no in-app update is published"; fi
+          rm -f dist/*.sig
           cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
           PRE=""; case "${{ github.ref_name }}" in *-*) PRE="--prerelease";; esac
           gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft $PRE --title "Tau Omega ${{ github.ref_name }}" --generate-notes *
