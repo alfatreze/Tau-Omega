@@ -109,7 +109,7 @@
   });
   // Rarely-used tools and settings live in a collapsible sidebar section; it
   // stays open while one of its pages is showing and remembers the user's choice.
-  const moreItems = ['compare', 'backup', 'package', 'problems', 'diagnostics', 'settings'];
+  const moreItems = ['activity', 'compare', 'backup', 'package', 'problems', 'diagnostics', 'settings'];
   const helpItems = ['help', 'feedback'];
   const devItems = ['builds', 'results', 'check', 'builder'];
   let devOpen = false;
@@ -441,7 +441,6 @@
     <button class:active={page === 'cards'} on:click={() => page = 'cards'}>Card</button>
     <NavTree card={path} active={page === 'cores'} show={() => (page = 'cores')} />
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'}>Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</button>
-    <button class:active={page === 'activity'} on:click={() => page = 'activity'}>Activity</button>
     {#if $developerTools}
       <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><Icon name="caret-down" size={14} className={devOpen || devItems.includes(page) ? 'open' : ''} /></button>
       {#if devOpen || devItems.includes(page)}
@@ -456,6 +455,7 @@
     <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
     {#if moreOpen || moreItems.includes(page)}
       <div class="nav-sub" id="more-tools">
+        <button class:active={page === 'activity'} on:click={() => page = 'activity'}>Activity</button>
         {#if SHOW_LEGACY_TOOLS}
           <button class:active={page === 'compare'} on:click={() => page = 'compare'}>Compare cores</button>
           <button class:active={page === 'backup'} on:click={() => page = 'backup'}>Backup</button>

@@ -34,11 +34,20 @@ const ok = (msg) => {
 
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
 
-  const activityBtn = p.locator('#sidebar nav button', { hasText: /^Activity$/ });
-  assert.ok((await activityBtn.count()) === 1, 'Activity sidebar button present');
+  assert.equal(
+    await p.locator('#sidebar nav > button', { hasText: /^Activity$/ }).count(),
+    0,
+    'Activity should live inside Tools & settings, not loose in main nav',
+  );
+  const moreBtn = p.locator('#sidebar nav button.nav-group', { hasText: /Tools & settings/ });
+  if ((await moreBtn.getAttribute('aria-expanded')) !== 'true') {
+    await moreBtn.click();
+  }
+  const activityBtn = p.locator('#more-tools button', { hasText: /^Activity$/ });
+  assert.equal(await activityBtn.count(), 1, 'Activity present inside Tools & settings');
   await activityBtn.click();
   await p.locator('#act-title').waitFor({ state: 'visible' });
-  ok('Activity page opens from sidebar');
+  ok('Activity page opens from Tools & settings');
 
   // Verify filter pills and both seeded items appear
   const filters = await p.locator('.act-filters button').allInnerTexts();
