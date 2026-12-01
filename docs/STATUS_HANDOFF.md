@@ -1,6 +1,15 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-11-30): `v0.6.3` published; Music Core feature flags & Light-mode Pocket art on `main`
+## LATEST (2026-12-01): `v0.6.4` published; Architecture v3 locked (`D-027`..`D-030`)
+**State.** **`v0.6.4`** (`65943cc` / tag `v0.6.4`, https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.4, `latest.json` live across macOS/Windows/Linux) is published. `v0.6.4` introduced the declarative Core Plugin Registry (`ui/src/lib/coreExtensions.ts`) ordering `Music`, `Playlists`, `Meter Lab`, `Halcyon EQ`, and `Appearance` as dynamic tabs inside Core Details ahead of `Files`, removed them from the main sidebar, defaulted sidebar accordions closed, removed the `Local only` sidebar footer note, and kept signatures inside `latest.json` without uploading standalone `.sig` release assets.
+- **Architecture v3 locked (`2026-12-01`):** Deep structural audit of PocketSyncNEO (`Architecture v2` + abandoned folder) vs. Tau Omega `v0.6.4` and ecosystem peers (Libretro, RomM, Igir/Retool) completed. New 7-board blueprint lives on Figma page `Tau Omega / Architecture v3` (`uFln7lSYyopPg3WGyHgBQO`, node `60:56`), codified in `docs/DECISIONS.md` (`D-027`..`D-030`) and `ROADMAP.md` (`M1 v0.7 → M4 v1.0`). `releases/dev-builds/TARGET` moved to `0.7.0`.
+
+**Next, in order (`M1 — v0.7` kick-off):**
+1. **Approve `M1` dependencies (per `CLAUDE.md` rule):** Confirm adding Host SQLite (`rusqlite` / bundled sqlite), OS Keychain (`keyring` or platform store), and Rust→TypeScript IPC codegen (`ts-rs` or `tauri-specta`) — zero new crates added yet.
+2. **Start zero-dependency crate extraction (`D-027`):** Extract pure domain modules (`tau-engine` keeping `wasm32-wasip1` per `D-023`), `tau-targets` (`SystemDriver`, Pocket, Game Bub), `tau-modules` (Music, Meter Lab, Halcyon, Appearance), and `tau-providers` (Libretro, Homebrew Hub, OpenFPGA) out of `crates/tau-core/src`.
+3. **Unify host persistence & Activity lens:** Migrate `localStorage`/loose JSON state into Host SQLite + Keychain and expose unified Activity + Durability Ladder views.
+
+## (older) 2026-11-30: `v0.6.3` published; Music Core feature flags & Light-mode Pocket art on `main`
 **State.** **v0.6.2** (2026-11-27) and **v0.6.3** (2026-11-28, https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.3, 14 assets, marked latest) are published:
 - **`v0.6.2`:** Game Bub G0–G3 support, platform artwork packs & picker, canonical 75-system platform registry, live Cloudflare Feedback Worker.
 - **`v0.6.3`:** Per-game Libretro artwork (boxart, titles, snaps), List/Grid view, Game Details sidebar, Light/Dark/System neutral themes + custom WCAG AA primary color selector, reorganized tabbed Settings (`General`, `Appearance`, `Music & Sync`, `Artwork`, `Diagnostics`), Help section, opt-in Select multiselect, Marketplace-style Core Inspector with version switcher & safe core removal, Cores overview Category/Status/Manufacturer filters with platform banners & clearer disabled badges, and minimal single-scrollbar scrolling.
