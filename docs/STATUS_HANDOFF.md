@@ -8,7 +8,7 @@
 
 **Next, in order (`M3 — v0.9`):**
 1. **Push `M2` to `main` when ready** and confirm CI `Verify` green across macOS/Windows/Linux, WASI, and Playwright.
-2. **Start `M3 — v0.9` (`D-029`, `D-030`):** Add **`DspicoDriver`** (`tau-targets`), pluggable **`RommAdapter`** implementing `LibrarySourceAdapter` + Keychain credentials, capability-scoped multi-provider metadata waterfall (IGDB, ScreenScraper, SteamGridDB, Hasheous) with provenance locks, non-destructive 1G1R deployment filters, and 3-Way Cross-Device Save Sync (`.sav ↔ .srm`).
+2. **Start `M3 — v0.9` (`D-029`, `D-030`):** Open `TargetId` + `TargetRegistry` + `DescriptorTargetDriver` (`Analogue Pocket` built-in default, user-selectable systems, Card Identification & Confirmation Wizard persisted in Host SQLite), ship the first composable **`DSpico` Hardware Pack + `Pico Loader` Software Stack Pack** pilot, plus pluggable **`RommAdapter`** implementing `LibrarySourceAdapter` + Keychain credentials, capability-scoped multi-provider metadata waterfall (IGDB, ScreenScraper, SteamGridDB, Hasheous) with provenance locks, non-destructive 1G1R deployment filters, and 3-Way Cross-Device Save Sync (`.sav ↔ .srm`).
 
 ## (older) 2026-12-01: `M1 — v0.7` Modular Spine, Unified SQLite/Keychain State & Activity View built locally on `main`
 **State.** **`v0.6.4`** (`65943cc` / tag `v0.6.4`, https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.4, `latest.json` live) is published. **Architecture v3** is locked (`D-027`..`D-030`, Figma `Tau Omega / Architecture v3`, `ROADMAP.md` `M1 v0.7 → M4 v1.0`), and **`M1 — v0.7` Modular Spine** is now built and verified locally on `main` (`releases/dev-builds/TARGET` is `0.7.0`, unpushed):
