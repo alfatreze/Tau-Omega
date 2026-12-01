@@ -128,6 +128,38 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.match(await panel().innerText(), /Boktai 2 \(USA\)[\s\S]*Mother 3[\s\S]*Save states[\s\S]*Boktai 2 \(USA\)/); ok('saves and save states are listed with their game names');
   assert.match(await panel().innerText(), /1 Pocket Sync save backup[\s\S]*not listed here/); ok('a Pocket Sync backup zip is counted, not mistaken for a save');
 
+  // Export, rename, and delete saves in CoreSavesTab
+  await panel().getByRole('button', { name: 'Actions for Boktai 2 (USA).sav' }).click();
+  await p.getByRole('menuitem', { name: 'Export…' }).click();
+  await panel().locator('.cs-status').waitFor({ state: 'visible' });
+  assert.match(await panel().locator('.cs-status').innerText(), /Exported 1 file/);
+  ok('CoreSavesTab Export shows exported status banner');
+
+  await panel().getByRole('button', { name: 'Actions for Boktai 2 (USA).sav' }).click();
+  await p.getByRole('menuitem', { name: 'Rename…' }).click();
+  const renSaveDlg = p.getByRole('dialog', { name: 'Rename save file' });
+  await renSaveDlg.waitFor({ state: 'visible' });
+  await renSaveDlg.getByLabel('New file name').fill('Boktai 2 (EU).sav');
+  await renSaveDlg.getByRole('button', { name: 'Review rename' }).click();
+  await renSaveDlg.locator('.cm-plan').waitFor({ state: 'visible' });
+  assert.match(await renSaveDlg.locator('.cm-plan').innerText(), /Saves\/gba\/common\/Boktai 2 \(EU\)\.sav/);
+  await renSaveDlg.getByRole('button', { name: 'Confirm rename' }).click();
+  await renSaveDlg.waitFor({ state: 'hidden' });
+  assert.match(await panel().locator('.cs-status').innerText(), /Renamed to Boktai 2 \(EU\)\.sav/);
+  assert.equal(await panel().getByRole('button', { name: 'Actions for Boktai 2 (EU).sav' }).count(), 1);
+  ok('CoreSavesTab Rename reviews and updates row to renamed save');
+
+  await panel().getByRole('button', { name: 'Actions for Mother 3.sav' }).click();
+  await p.getByRole('menuitem', { name: 'Delete…' }).click();
+  const delSaveDlg = p.getByRole('dialog', { name: 'Delete save from card' });
+  await delSaveDlg.waitFor({ state: 'visible' });
+  assert.match(await delSaveDlg.innerText(), /shared folder that other cores of this platform also read[\s\S]*also read by 1 other core/);
+  await delSaveDlg.getByRole('button', { name: 'Delete file' }).click();
+  await delSaveDlg.waitFor({ state: 'hidden' });
+  assert.match(await panel().locator('.cs-status').innerText(), /Deleted 1 file/);
+  assert.equal(await panel().getByRole('button', { name: 'Actions for Mother 3.sav' }).count(), 0);
+  ok('CoreSavesTab Delete shows shared warning and removes row from list');
+
   // ---- Screenshots
   await tab('Screenshots').click(); await p.waitForTimeout(700);
   assert.match(await panel().innerText(), /5 screenshots from this core, plus 2 older ones marked “probably”/); ok('the tab counts exact screenshots and the older ones marked probably');
@@ -142,6 +174,39 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await panel().locator('.ct-shot').count(), 0); assert.match(await panel().innerText(), /No screenshots from this core yet[\s\S]*Say cheese/); ok('a core with no screenshots of its own shows the friendly empty state');
   await p.locator('.crumbs button', { hasText: 'Game Boy Advance' }).first().click(); await p.waitForTimeout(300);
   await p.locator('.pv-open', { hasText: 'Spiritualized.GBA' }).first().click(); await p.waitForTimeout(600); await tab('Screenshots').click(); await p.waitForTimeout(300);
+
+  // Export, rename, and delete screenshots from CoreScreenshotsTab lightbox
+  assert.equal(await panel().locator('.ct-shot').count(), 7);
+  await panel().locator('.ct-shot').first().click();
+  const shotLightbox = p.getByRole('dialog', { name: /Screenshot taken/ });
+  await shotLightbox.waitFor({ state: 'visible' });
+  await shotLightbox.getByRole('button', { name: 'Export…' }).click();
+  await panel().locator('.ct-status').waitFor({ state: 'visible' });
+  assert.match(await panel().locator('.ct-status').innerText(), /Exported 1 file/);
+  ok('CoreScreenshotsTab lightbox Export shows exported status banner');
+
+  await shotLightbox.getByRole('button', { name: 'Rename…' }).click();
+  const renShotDlg = p.getByRole('dialog', { name: 'Rename screenshot' });
+  await renShotDlg.waitFor({ state: 'visible' });
+  await renShotDlg.getByLabel('New file name').fill('20260128_100000_boss.png');
+  await renShotDlg.getByRole('button', { name: 'Review rename' }).click();
+  await renShotDlg.locator('.cm-plan').waitFor({ state: 'visible' });
+  assert.match(await renShotDlg.locator('.cm-plan').innerText(), /Memories\/Screenshots\/20260128_100000_boss\.png/);
+  assert.match(await renShotDlg.locator('.cm-plan').innerText(), /YYYYMMDD_HHMMSS\.png/);
+  await renShotDlg.getByRole('button', { name: 'Confirm rename' }).click();
+  await renShotDlg.waitFor({ state: 'hidden' });
+  assert.match(await panel().locator('.ct-status').innerText(), /Renamed to 20260128_100000_boss\.png/);
+  ok('CoreScreenshotsTab lightbox Rename updates screenshot cleanly');
+
+  await shotLightbox.getByRole('button', { name: 'Delete…' }).click();
+  const delShotDlg = p.getByRole('dialog', { name: 'Delete screenshot from card' });
+  await delShotDlg.waitFor({ state: 'visible' });
+  await delShotDlg.getByRole('button', { name: 'Delete file' }).click();
+  await delShotDlg.waitFor({ state: 'hidden' });
+  await shotLightbox.waitFor({ state: 'hidden' });
+  assert.match(await panel().locator('.ct-status').innerText(), /Deleted 1 file/);
+  assert.equal(await panel().locator('.ct-shot').count(), 6);
+  ok('CoreScreenshotsTab lightbox Delete closes lightbox and decrements shown shots');
 
   // ---- Settings
   await tab('Settings').click(); await p.waitForTimeout(500);

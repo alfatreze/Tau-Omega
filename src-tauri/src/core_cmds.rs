@@ -7,8 +7,12 @@ use std::path::{Path, PathBuf};
 use tau_core::{
     TauError,
     core_add::{AddPlan, AddReport, Destination},
-    core_remove::{RemoveFilesPlan, RemoveFilesReport},
     core_files::CoreFiles,
+    core_media_ops::{
+        MediaDeletePlan, MediaDeleteReport, MediaExportReport, MediaRenamePlan, MediaRenameReport,
+        MediaScope,
+    },
+    core_remove::{RemoveFilesPlan, RemoveFilesReport},
     core_screens::ScreenshotView,
     core_settings::CoreSettings,
     corehub::{CoreDetail, PlatformNode},
@@ -88,4 +92,92 @@ pub fn execute_core_remove(app: tauri::AppHandle, card: String, core_id: String,
     let _write = crate::begin_card_write(&app, &card)?;
     let backup = crate::install_backup_root(&app)?;
     tau_core::core_remove::execute_remove_files(Path::new(&card), &core_id, &files, &confirmation, &backup)
+}
+
+#[tauri::command(async)]
+pub fn export_core_media(
+    card: String,
+    core_id: String,
+    scope: MediaScope,
+    files: Vec<String>,
+    dest_dir: String,
+) -> Result<MediaExportReport, TauError> {
+    tau_core::core_media_ops::export_core_media(
+        Path::new(&card),
+        &core_id,
+        scope,
+        &files,
+        Path::new(&dest_dir),
+    )
+}
+
+#[tauri::command(async)]
+pub fn plan_delete_core_media(
+    card: String,
+    core_id: String,
+    scope: MediaScope,
+    files: Vec<String>,
+) -> Result<MediaDeletePlan, TauError> {
+    tau_core::core_media_ops::plan_delete_core_media(Path::new(&card), &core_id, scope, &files)
+}
+
+#[tauri::command(async)]
+pub fn execute_delete_core_media(
+    app: tauri::AppHandle,
+    card: String,
+    core_id: String,
+    scope: MediaScope,
+    files: Vec<String>,
+    confirmation: String,
+) -> Result<MediaDeleteReport, TauError> {
+    let _write = crate::begin_card_write(&app, &card)?;
+    let backup = crate::install_backup_root(&app)?;
+    tau_core::core_media_ops::execute_delete_core_media(
+        Path::new(&card),
+        &core_id,
+        scope,
+        &files,
+        &confirmation,
+        &backup,
+    )
+}
+
+#[tauri::command(async)]
+pub fn plan_rename_core_media(
+    card: String,
+    core_id: String,
+    scope: MediaScope,
+    rel_path: String,
+    new_name: String,
+) -> Result<MediaRenamePlan, TauError> {
+    tau_core::core_media_ops::plan_rename_core_media(
+        Path::new(&card),
+        &core_id,
+        scope,
+        &rel_path,
+        &new_name,
+    )
+}
+
+#[tauri::command(async)]
+pub fn execute_rename_core_media(
+    app: tauri::AppHandle,
+    card: String,
+    core_id: String,
+    scope: MediaScope,
+    rel_path: String,
+    new_name: String,
+    confirmation: String,
+) -> Result<MediaRenameReport, TauError> {
+    let _write = crate::begin_card_write(&app, &card)?;
+    let backup = crate::install_backup_root(&app)?;
+    tau_core::core_media_ops::execute_rename_core_media(
+        Path::new(&card),
+        &core_id,
+        scope,
+        &rel_path,
+        &new_name,
+        &confirmation,
+        &backup,
+    )
 }

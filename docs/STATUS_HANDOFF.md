@@ -1,6 +1,11 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-01): Analogue Pocket Dev Tools extracted (MIT) & per-system updaters modularized
+## LATEST (2026-12-01): Cores Save & Screenshot actions (Export / Rename / Delete) & roadmap doc sync
+**State.** `origin/main` sits at `b377f7f` (`Verify` CI run `46678803109` green across macOS/Windows/Linux, WASI, and Playwright). Local `main` adds:
+- **Save, Save State & Screenshot Management (`core_media_ops` + `CoreMediaActionModals`):** Added verified SHA-256 export (`Export…` outside the card), two-step reviewed rename (`Rename…` with FAT32/extension validation and verified outside-card backup), and reviewed deletion (`Delete…` with shared-folder warnings and verified outside-card backup) for saves, save states (`CoreSavesTab.svelte`), and screenshots (`CoreScreenshotsTab.svelte` lightbox). Refuses `Assets/`, `Cores/`, `System/`, Pocket Sync backup zips, and card-internal backups/exports.
+- **Doc corrections (`ROADMAP.md`):** Updated `1j` (Feedback Worker `https://tau-omega-feedback.alfatreze.workers.dev` deployed & enabled by default) and `1h` (GitHub-sourced manual-core update checks already live in `marketplace_core_updates` / `CoreUpdates.svelte`).
+
+## (older) 2026-12-01: Analogue Pocket Dev Tools extracted (MIT) & per-system updaters modularized
 **State.** **`v0.6.4`** is published, `M1 — v0.7` (`ec51dc0`) is on `origin/main`, and local `main` holds `M2 — v0.8`, `M3 — v0.9`, and **`D-031` Dev Tools extraction + modular System Updaters** (unpushed):
 - **Extracted standalone MIT repo (`alfatreze/analogue-pocket-dev-tools`, `595f635`):** Moved Pocket Developer Tools (`Builds`, `Results`, `Check`, `Builder`, `.omega-role` Real/Test role), Pocket Diagnostics (`Send diagnostics`, persisted settings/Check/QR/TPG decoders), a copy of the monochrome `.bin` image converter (`icon.bin` / `platform.bin`), and a new **Package Editor Studio** (full openFPGA package editor + live openFPGA Library card preview + GitHub account linking & direct submission) into `https://github.com/alfatreze/analogue-pocket-dev-tools`.
 - **Leaner `Tau Omega` backend & UI:** Removed 13 Pocket-only dev/diag modules and `rqrr` from `tau-core`, removed dev/diag CLI & Tauri commands (`builds_cmds`, `results_cmds`, `check_cmds`, `builder_cmds`, `card_role`), trimmed `diag_cmds.rs` to user-facing card media commands (`list_screenshots`, `read_core_icon`, `read_platform_image`, `preview_art_sidecar`), and removed 10 dev/diag Svelte views/stores + 5 obsolete Playwright scripts while keeping `General -> Pocket Image Converter`.

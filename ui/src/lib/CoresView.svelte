@@ -701,7 +701,7 @@
               changed={reload}
             />
           {:else if tab === 'saves'}
-            <CoreSavesTab {files} unmatchedSaves={unified.unmatchedSaves} emptyHint={unified.savesEmptyHint} />
+            <CoreSavesTab {card} coreId={detail.id} {files} unmatchedSaves={unified.unmatchedSaves} emptyHint={unified.savesEmptyHint} changed={reload} />
           {:else if tab === 'screens' && capabilities.has_screenshots}
             {#key detail.id}<CoreScreenshotsTab {card} coreId={detail.id} />{/key}
           {:else if tab === 'settings'}

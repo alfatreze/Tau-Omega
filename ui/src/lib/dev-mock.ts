@@ -105,6 +105,13 @@ const fe = (rel: string, bytes: number, kind: string, slot: string | null, extra
 const mockRoms: string[] = ['Advance Wars (USA).gba', 'Boktai 2 (USA).gba', 'Golden Sun (USA).gba', 'Metroid Fusion (USA).gba', 'Mother 3.gba', 'Zelda - Minish Cap (USA).gba'];
 let mockGbPalettes: string[] = ['Analogue Palettes/Analogue Green.pal'];
 let mockBios = false; const mockAdded: string[] = []; const mockGone: string[] = [];
+const mockSavesCommon = [
+  { ...fe('Boktai 2 (USA).sav', 65536, 'Save', 'Save RAM'), game: 'Boktai 2 (USA)' as string | null },
+  { ...fe('Mother 3.sav', 131072, 'Save', 'Save RAM'), game: 'Mother 3' as string | null },
+];
+const mockSaveStates = [
+  { ...fe('20260101_120000_USR_00000000_Boktai 2 (USA).sta', 900000, 'State', null), game: 'Boktai 2 (USA)' as string | null, taken: '2026-01-01 12:00:00' as string | null },
+];
 const filesFor = (id: string) => {
   const d = detailFor(id); const gba = id === 'Spiritualized.GBA';
   const roms = gba ? [...mockRoms, ...mockAdded].filter((n) => !mockGone.includes(n)).map((n) => fe(n, 8 * MB, 'Rom', 'Cartridge')).concat(mockBios ? [fe('gba_bios.bin', 16384, 'Bios', 'BIOS', { group: 'BIOS and system', support: true, purpose_source: 'known', purpose: 'The Game Boy Advance boot ROM (16 KB). The core needs it to start any game. Slot "BIOS": required, exactly 16 KB.' })] : []).sort((a, b) => a.name.localeCompare(b.name)) : [];
@@ -114,8 +121,8 @@ const filesFor = (id: string) => {
     folders: [
       folder('AssetsShared', `Shared by every ${d.platforms[0]?.name ?? ''} core`, `Assets/${pid}/common`, roms),
       folder('AssetsCore', `Only ${d.shortname}`, `Assets/${pid}/${id}`, gba ? [fe('C2C03.PAL', 192, 'Bios', 'VS Pal', { group: 'Palettes', support: true, purpose_source: 'core', purpose: 'Colour palette for Nintendo Vs. System arcade games (the RP2C03 picture chip). Only used when playing Vs. System games. Slot "VS Pal": optional, exactly 192 bytes, only this core reads it.' }), fe('mpu.bin', 31616, 'Other', null, { group: 'Other files', support: true, purpose_source: 'guess', purpose: "Not named in the core's file list. It is in the core's own folder, so the core or its helper firmware probably reads it directly." })] : [], !!gba),
-      folder('SavesShared', `Saves shared by every ${d.platforms[0]?.name ?? ''} core`, `Saves/${pid}/common`, gba ? [fe('Boktai 2 (USA).sav', 65536, 'Save', 'Save RAM', { game: 'Boktai 2 (USA)' }), fe('Mother 3.sav', 131072, 'Save', 'Save RAM', { game: 'Mother 3' })] : []),
-      folder('SaveStates', 'Save states', `Memories/Save States/${id}`, gba ? [fe('20260101_120000_USR_00000000_Boktai 2 (USA).sta', 900000, 'State', null, { game: 'Boktai 2 (USA)', taken: '2026-01-01 12:00:00' })] : []),
+      folder('SavesShared', `Saves shared by every ${d.platforms[0]?.name ?? ''} core`, `Saves/${pid}/common`, gba ? [...mockSavesCommon] : []),
+      folder('SaveStates', 'Save states', `Memories/Save States/${id}`, gba ? [...mockSaveStates] : []),
     ],
     missing: gba && !mockBios ? [{ slot: 'BIOS', filename: 'gba_bios.bin', folder_rel: 'Assets/gba/common', size_exact: 16384 }] : [],
     save_backups: [{ name: 'pocket-sync-save-backup__1791411688.zip', bytes: 2.4 * MB, modified: 1767225600 }],
@@ -882,6 +889,75 @@ const handlers: Record<string, (args: any) => unknown> = {
   manual_register: () => null,
   plan_core_add: (a) => addPlanFor(a),
   plan_core_remove: (a) => { const files = (a.files as string[]) ?? []; return { id: 'rm' + files.join('|'), core_id: a.coreId, items: files.map((f) => ({ rel_path: f, bytes: 8 * MB, shared_with: f.includes('/common/') ? ['other.GBAlt'] : [], needed_by: f.endsWith('gba_bios.bin') ? 'BIOS' : null })), total_bytes: files.length * 8 * MB, warnings: files.some((f) => f.endsWith('gba_bios.bin')) ? ['gba_bios.bin is a file this core needs to start.'] : [], blocked: files.length ? null : 'Nothing is selected.' }; },
+  export_core_media: (a) => {
+    const files = (a.files as string[]) ?? [];
+    const dir = String(a.destDir || '/tmp/export');
+    return { exported: files.length, bytes_exported: files.length * 65536, dest_paths: files.map((f) => `${dir}/${f.split('/').pop()}`) };
+  },
+  plan_delete_core_media: (a) => {
+    const files = (a.files as string[]) ?? [];
+    const shared = files.some((f) => f.includes('/common/'));
+    return {
+      id: `mdel-${files.join('|')}`,
+      core_id: a.coreId,
+      scope: a.scope,
+      items: files.map((f) => ({ rel_path: f, bytes: 65536, shared_with: f.includes('/common/') ? ['other.GBAlt'] : [] })),
+      total_bytes: files.length * 65536,
+      warnings: shared ? ['1 save file(s) are in a shared folder that other cores of this platform also read.'] : [],
+      blocked: files.length ? null : 'Nothing is selected.',
+    };
+  },
+  execute_delete_core_media: (a) => {
+    const files = (a.files as string[]) ?? [];
+    for (const rel of files) {
+      const name = rel.split('/').pop() ?? '';
+      if (a.scope === 'screenshot') {
+        const idx = SHOTS.findIndex((s) => s.file === name);
+        if (idx >= 0) SHOTS.splice(idx, 1);
+      } else {
+        let idx = mockSavesCommon.findIndex((s) => s.rel_path === name || rel.endsWith(`/${s.rel_path}`));
+        if (idx >= 0) mockSavesCommon.splice(idx, 1);
+        idx = mockSaveStates.findIndex((s) => s.rel_path === name || rel.endsWith(`/${s.rel_path}`));
+        if (idx >= 0) mockSaveStates.splice(idx, 1);
+      }
+    }
+    return { removed: files.length, bytes_removed: files.length * 65536, backup_dir: '/data/backups/media-del-mock' };
+  },
+  plan_rename_core_media: (a) => {
+    const oldRel = String(a.relPath ?? '');
+    const newName = String(a.newName ?? '').trim();
+    const parent = oldRel.includes('/') ? oldRel.slice(0, oldRel.lastIndexOf('/')) : '';
+    const newRel = parent ? `${parent}/${newName}` : newName;
+    return {
+      id: `mren-${oldRel}->${newName}`,
+      core_id: a.coreId,
+      scope: a.scope,
+      old_rel_path: oldRel,
+      new_rel_path: newRel,
+      bytes: 65536,
+      warnings: a.scope === 'screenshot'
+        ? ['Pocket screenshot timestamps come from the YYYYMMDD_HHMMSS.png prefix; changing the prefix may alter chronological sorting.']
+        : ['Analogue Pocket matches saves to games by filename. Renaming a save means the core will treat it as a new slot unless it matches the ROM name.'],
+      blocked: null,
+    };
+  },
+  execute_rename_core_media: (a) => {
+    const oldRel = String(a.relPath ?? '');
+    const oldName = oldRel.split('/').pop() ?? '';
+    const newName = String(a.newName ?? '').trim();
+    const parent = oldRel.includes('/') ? oldRel.slice(0, oldRel.lastIndexOf('/')) : '';
+    const newRel = parent ? `${parent}/${newName}` : newName;
+    if (a.scope === 'screenshot') {
+      const s = SHOTS.find((x) => x.file === oldName);
+      if (s) s.file = newName;
+    } else {
+      const s1 = mockSavesCommon.find((x) => x.rel_path === oldName || x.name === oldName);
+      if (s1) { s1.rel_path = newName; s1.name = newName; s1.game = newName.replace(/\.[^.]+$/, ''); }
+      const s2 = mockSaveStates.find((x) => x.rel_path === oldName || x.name === oldName);
+      if (s2) { s2.rel_path = newName; s2.name = newName; s2.game = newName.replace(/\.[^.]+$/, ''); }
+    }
+    return { old_rel_path: oldRel, new_rel_path: newRel, backup_dir: '/data/backups/media-ren-mock' };
+  },
   gb_palettes_list: () => [...mockGbPalettes],
   gamebub_inspect_card: () => {
     if ((globalThis as { __device?: string }).__device === 'game_bub') {

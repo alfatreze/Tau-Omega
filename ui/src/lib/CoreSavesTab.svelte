@@ -1,22 +1,50 @@
 <script lang="ts">
-  // Saves and save states of one core, read from the card. Read-only: Pocket Sync (or a copy of the card) is the right tool to back them up;
-  // its backup zips sit in Saves/ and are counted here, never listed as saves.
-  import { Badge, Button, EmptyState, Icon } from '@ui';
+  // Saves and save states of one core, with verified export, rename, and delete actions.
+  import { Badge, Button, EmptyState, Icon, OverflowMenu } from '@ui';
+  import CoreMediaActionModals from './CoreMediaActionModals.svelte';
   import type { UnmatchedSaveItem } from './coreAdapter';
   import { day, plural, size } from './coresFormat';
   import type { CoreFiles, FileEntry, FolderListing } from './types';
+  export let card = '';
+  export let coreId = '';
   export let files: CoreFiles;
   export let unmatchedSaves: UnmatchedSaveItem[] = [];
   export let emptyHint = '';
+  export let changed: () => void = () => {};
 
   let showUnmatched = false;
+  let statusMessage = '';
+  let actionModals: CoreMediaActionModals | undefined;
 
   $: saves = files.folders.filter((f) => f.folder.role === 'SavesShared' || f.folder.role === 'SavesCore');
   $: states = files.folders.find((f) => f.folder.role === 'SaveStates');
   const sorted = (l: FolderListing, byTaken: boolean): FileEntry[] => [...l.entries].sort((a, b) => (byTaken ? (b.taken ?? '').localeCompare(a.taken ?? '') : b.modified - a.modified));
   $: nothing = !saves.some((f) => f.entries.length) && !(states?.entries.length);
+
+  function menuFor(folderRel: string, entry: FileEntry) {
+    const fullRel = `${folderRel}/${entry.rel_path}`;
+    return [
+      { id: 'export', label: 'Export…', onSelect: () => { void actionModals?.exportItem(fullRel); } },
+      { id: 'rename', label: 'Rename…', onSelect: () => { actionModals?.openRename(fullRel); } },
+      { id: 'delete', label: 'Delete…', danger: true, onSelect: () => { void actionModals?.openDelete([fullRel]); } },
+    ];
+  }
 </script>
+<CoreMediaActionModals
+  bind:this={actionModals}
+  {card}
+  {coreId}
+  scope="save"
+  on:notice={(e) => (statusMessage = e.detail)}
+  on:changed={(e) => {
+    statusMessage = e.detail.message;
+    if (e.detail.action !== 'export') changed();
+  }}
+/>
 <div class="cs">
+  {#if statusMessage}
+    <p class="cs-status" role="status">{statusMessage}</p>
+  {/if}
   {#if nothing}
     <EmptyState title="No saves yet" description={emptyHint || "Play this core and save in the game (or make a save state from the Pocket's menu) and they will show up here."} />
   {/if}
@@ -26,7 +54,16 @@
       <p class="cs-sub"><code>{f.folder.rel_path}</code> · {plural(f.total_files, 'save')}, {size(f.total_bytes)}</p>
       <ul class="cs-list" aria-label={f.folder.label}>
         {#each sorted(f, false) as e (e.rel_path)}
-          <li><span class="cs-fi" aria-hidden="true"><Icon name="memory" size={16} /></span><span class="cs-name" title={e.rel_path}>{e.game ?? e.name}</span>{#if e.slot}<Badge>{e.slot}</Badge>{/if}<span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{day(e.modified)}</span></li>
+          <li>
+            <span class="cs-fi" aria-hidden="true"><Icon name="memory" size={16} /></span>
+            <span class="cs-name" title={e.rel_path}>{e.game ?? e.name}</span>
+            {#if e.slot}<Badge>{e.slot}</Badge>{/if}
+            <span class="cs-size">{size(e.bytes)}</span>
+            <span class="cs-date">{day(e.modified)}</span>
+            {#if card && coreId}
+              <OverflowMenu label={`Actions for ${e.name}`} items={menuFor(f.folder.rel_path, e)} />
+            {/if}
+          </li>
         {/each}
       </ul>
     </section>
@@ -37,7 +74,16 @@
       <p class="cs-sub"><code>{states.folder.rel_path}</code> · {plural(states.total_files, 'save state')}, {size(states.total_bytes)}</p>
       <ul class="cs-list" aria-label="Save states">
         {#each sorted(states, true) as e (e.rel_path)}
-          <li><span class="cs-fi" aria-hidden="true"><Icon name="clock-counter-clockwise" size={16} /></span><span class="cs-name" title={e.name}>{e.game ?? e.name}</span><Badge>Save state</Badge><span class="cs-size">{size(e.bytes)}</span><span class="cs-date">{e.taken ? e.taken.slice(0, 16) : day(e.modified)}</span></li>
+          <li>
+            <span class="cs-fi" aria-hidden="true"><Icon name="clock-counter-clockwise" size={16} /></span>
+            <span class="cs-name" title={e.name}>{e.game ?? e.name}</span>
+            <Badge>Save state</Badge>
+            <span class="cs-size">{size(e.bytes)}</span>
+            <span class="cs-date">{e.taken ? e.taken.slice(0, 16) : day(e.modified)}</span>
+            {#if card && coreId}
+              <OverflowMenu label={`Actions for ${e.name}`} items={menuFor(states.folder.rel_path, e)} />
+            {/if}
+          </li>
         {/each}
       </ul>
     </section>
@@ -67,6 +113,7 @@
 </div>
 <style>
   .cs{display:grid;gap:18px}
+  .cs-status{margin:0;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border);font-size:12.5px;color:var(--accent-soft-text)}
   .cs-unmatched{display:grid;gap:8px;justify-items:stretch}
   .cs-unmatched :global(button){justify-self:start}
   .cs-sec{background:transparent;border:0;border-radius:0;padding:0}.cs-sec + .cs-sec{padding-top:18px;border-top:1px solid var(--border-subtle)}.cs-sec h3{margin:0 0 2px;font-size:15px}

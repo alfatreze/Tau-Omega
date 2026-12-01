@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Screenshots. The Pocket keeps every screenshot in one flat folder but writes the core (and the loaded game) inside each file, so the
-  // view is exact and is the only one: other cores' screenshots are not shown here. A file without that block (older firmware) is only shown as "probably" when it was taken near a save state.
+  // Screenshots with inspect modal plus verified Export, Rename, and Delete actions.
   import { onMount } from 'svelte';
-  import { EmptyState, Modal } from '@ui';
+  import { Button, EmptyState, Modal } from '@ui';
+  import CoreMediaActionModals from './CoreMediaActionModals.svelte';
   import { errorMessage } from './backend';
   import { coreScreenshots, screenshotThumbnail } from './tau-api';
   import { plural } from './coresFormat';
@@ -12,12 +12,16 @@
   let view: ScreenshotView | null = null; let error = ''; let loading = true;
   let thumbs: Record<string, string | null | undefined> = {}; const asked = new Set<string>(); let queue: string[] = []; let running = 0;
   let large: Shot | null = null; let largeUrl = '';
+  let statusMessage = '';
+  let actionModals: CoreMediaActionModals | undefined;
 
-  onMount(async () => {
+  async function reload() {
     try { view = await coreScreenshots(card, coreId); }
     catch (e) { error = errorMessage(e); }
     finally { loading = false; }
-  });
+  }
+
+  onMount(reload);
   $: shown = view ? view.shots.filter((s) => s.recorded || s.likely) : [];
 
   function want(file: string) {
@@ -37,8 +41,23 @@
     return { destroy: () => io.disconnect() };
   }
   async function open(s: Shot) { large = s; largeUrl = thumbs[s.file] ?? ''; try { largeUrl = await screenshotThumbnail(card, s.file, 640); } catch { /* the small one stays */ } }
+
+  async function handleActionChanged(e: CustomEvent<{ action: 'export' | 'rename' | 'delete'; relPath: string; newRelPath?: string; message: string }>) {
+    statusMessage = e.detail.message;
+    if (e.detail.action === 'delete') {
+      large = null;
+      await reload();
+    } else if (e.detail.action === 'rename') {
+      const newFile = e.detail.newRelPath?.split('/').pop();
+      await reload();
+      if (newFile && view) {
+        large = view.shots.find((s) => s.file === newFile) ?? null;
+      }
+    }
+  }
 </script>
 <div class="ct">
+  {#if statusMessage}<p class="ct-status" role="status">{statusMessage}</p>{/if}
   {#if loading}<p class="ct-note" role="status">Reading the screenshots…</p>
   {:else if error}<p class="ct-err" role="alert">{error}</p>
   {:else if view}
@@ -81,10 +100,24 @@
   >
     {#if large.meta}<p class="ct-note">{large.meta.core} {large.meta.version} · {large.meta.platform_name}{large.meta.loaded_file ? ` · ${large.meta.loaded_file}` : ''}</p>{:else if large.likely}<p class="ct-note">{large.likely}</p>{:else}<p class="ct-note">Cannot be tied to a core.</p>{/if}
     {#if largeUrl}<img src={largeUrl} alt={`Screenshot taken ${large.taken}`} />{/if}
+    <svelte:fragment slot="footer">
+      <Button variant="ghost" size="sm" on:click={() => large && actionModals?.exportItem(`Memories/Screenshots/${large.file}`)}>Export…</Button>
+      <Button variant="ghost" size="sm" on:click={() => large && actionModals?.openRename(`Memories/Screenshots/${large.file}`)}>Rename…</Button>
+      <Button variant="danger-solid" size="sm" on:click={() => large && actionModals?.openDelete([`Memories/Screenshots/${large.file}`])}>Delete…</Button>
+    </svelte:fragment>
   </Modal>
 {/if}
+<CoreMediaActionModals
+  bind:this={actionModals}
+  {card}
+  {coreId}
+  scope="screenshot"
+  on:notice={(e) => (statusMessage = e.detail)}
+  on:changed={handleActionChanged}
+/>
 <style>
   .ct{display:grid;gap:12px}
+  .ct-status{margin:0;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border);font-size:12.5px;color:var(--accent-soft-text)}
   .ct-note{font-size:12px;color:var(--text-muted);line-height:1.55;margin:0}.ct-err{color:var(--danger-text);font-size:13px}
   .ct-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
   .ct-shot{display:block;position:relative;width:100%;padding:0;background:var(--bg-input);border:1px solid var(--border);border-radius:10px;overflow:hidden;text-align:left;color:inherit}

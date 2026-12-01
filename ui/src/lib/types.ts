@@ -365,6 +365,13 @@ export type AddReport = { written: number; replaced: number; skipped_identical: 
 export type RemoveItem = { rel_path: string; bytes: number; shared_with: string[]; needed_by: string | null };
 export type RemoveFilesPlan = { id: string; core_id: string; items: RemoveItem[]; total_bytes: number; warnings: string[]; blocked: string | null };
 export type RemoveFilesReport = { removed: number; bytes_removed: number; backup_dir: string };
+export type MediaScope = 'save' | 'screenshot';
+export type MediaDeleteItem = { rel_path: string; bytes: number; shared_with: string[] };
+export type MediaDeletePlan = { id: string; core_id: string; scope: MediaScope; items: MediaDeleteItem[]; total_bytes: number; warnings: string[]; blocked: string | null };
+export type MediaDeleteReport = { removed: number; bytes_removed: number; backup_dir: string };
+export type MediaRenamePlan = { id: string; core_id: string; scope: MediaScope; old_rel_path: string; new_rel_path: string; bytes: number; warnings: string[]; blocked: string | null };
+export type MediaRenameReport = { old_rel_path: string; new_rel_path: string; backup_dir: string };
+export type MediaExportReport = { exported: number; bytes_exported: number; dest_paths: string[] };
 
 /** Adding a core that is not in the openFPGA Library (docs/MARKETPLACE_SPEC.md section 7). */
 export type ManualClass = { kind: string; ok: boolean; reason: string };

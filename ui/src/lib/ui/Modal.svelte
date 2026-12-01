@@ -1,3 +1,7 @@
+<script context="module" lang="ts">
+  let nextModalSeq = 0;
+</script>
+
 <script lang="ts">
   // Global accessible modal dialog shell using lib/a11y.ts `use:modal` focus trap and standardized close/header/footer slots.
   import { createEventDispatcher } from 'svelte';
@@ -5,9 +9,11 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
 
+  const defaultTitleId = `ui-modal-title-${++nextModalSeq}`;
+
   export let title = '';
   export let eyebrow = '';
-  export let titleId = 'ui-modal-title';
+  export let titleId = defaultTitleId;
   export let ariaLabel = '';
   export let ariaDescribedby: string | undefined = undefined;
   export let role: 'dialog' | 'alertdialog' = 'dialog';
@@ -49,7 +55,7 @@
     {role}
     tabindex="-1"
     aria-modal="true"
-    aria-labelledby={!ariaLabel && (title || titleId !== 'ui-modal-title') ? titleId : undefined}
+    aria-labelledby={!ariaLabel && (title || titleId !== defaultTitleId) ? titleId : undefined}
     aria-label={ariaLabel || undefined}
     aria-describedby={ariaDescribedby}
     {...$$restProps}
