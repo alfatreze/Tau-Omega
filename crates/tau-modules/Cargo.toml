@@ -1,0 +1,12 @@
+[package]
+name = "tau-modules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "First-party native core plugin module descriptors linking Tau Omega's backend extension capabilities to Core Detail UI tabs."
+
+[dependencies]
+tau-engine = { path = "../tau-engine", features = ["serde"] }
+
+[lints]
+workspace = true

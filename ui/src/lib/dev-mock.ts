@@ -1035,6 +1035,120 @@ const handlers: Record<string, (args: any) => unknown> = {
   set_manual_player: () => null,
   record_recent_card: () => null,
   set_reports_dir: () => null,
+  host_kv_get: (a) => {
+    const key = `tau.mock.hostkv.${a.namespace}.${a.key}`;
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  host_kv_set: (a) => {
+    const key = `tau.mock.hostkv.${a.namespace}.${a.key}`;
+    try { localStorage.setItem(key, String(a.valueJson)); } catch { /* mock */ }
+    return null;
+  },
+  host_kv_list: (a) => {
+    const prefix = `tau.mock.hostkv.${a.namespace}.`;
+    const out: Record<string, string> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) {
+          const val = localStorage.getItem(k);
+          if (val !== null) out[k.slice(prefix.length)] = val;
+        }
+      }
+    } catch { /* mock */ }
+    return out;
+  },
+  host_kv_import_batch: (a) => {
+    let added = 0;
+    const entries = (a.entries ?? {}) as Record<string, string>;
+    for (const [k, v] of Object.entries(entries)) {
+      const mk = `tau.mock.hostkv.${a.namespace}.${k}`;
+      try {
+        if (localStorage.getItem(mk) === null) {
+          localStorage.setItem(mk, v);
+          added += 1;
+        }
+      } catch { /* mock */ }
+    }
+    return added;
+  },
+  host_secret_has: () => false,
+  host_secret_set: () => null,
+  host_secret_delete: () => null,
+  activity_list: () => ([
+    {
+      id: 'act-verified-sync',
+      kind: 'library_sync',
+      title: 'Music library sync · Pock',
+      detail: '42 new tracks · 3 cover sidecars · index rebuilt',
+      target_device: 'analogue_pocket',
+      card_label: 'Pock',
+      stage: 'safe_to_eject',
+      status: 'completed',
+      created_at_unix: nowSecs() - 1800,
+      updated_at_unix: nowSecs() - 1720,
+      completed_at_unix: nowSecs() - 1720,
+      error_code: null,
+      error_message: null,
+      evidence: {
+        plan_token: 'plan-tok-90a1',
+        backup_path: '~/Library/Application Support/Tau Omega/backups/2026-12-01',
+        journal_path: '~/Library/Application Support/Tau Omega/reports/sync-90a1.json',
+        bytes_written: 412000000,
+        verified_files: 42,
+        flushed_at_unix: nowSecs() - 1730,
+        verified_at_unix: nowSecs() - 1725,
+        ejected_at_unix: nowSecs() - 1720,
+        host_verified_only: false,
+      },
+    },
+    {
+      id: 'act-needs-recovery',
+      kind: 'core_update',
+      title: 'Core update interrupted · CARDWRITE',
+      detail: 'Card was unplugged before readback check finished',
+      target_device: 'analogue_pocket',
+      card_label: 'CARDWRITE',
+      stage: 'needs_recovery',
+      status: 'needs_recovery',
+      created_at_unix: nowSecs() - 5400,
+      updated_at_unix: nowSecs() - 5380,
+      completed_at_unix: null,
+      error_code: 19,
+      error_message: 'Card disconnected during commit. Pre-write backup snapshot is intact.',
+      evidence: {
+        plan_token: 'plan-tok-44c2',
+        backup_path: '~/Library/Application Support/Tau Omega/backups/core-44c2',
+        journal_path: '~/Library/Application Support/Tau Omega/reports/core-44c2.json',
+        bytes_written: 107197,
+        verified_files: 0,
+        flushed_at_unix: null,
+        verified_at_unix: null,
+        ejected_at_unix: null,
+        host_verified_only: true,
+      },
+    },
+  ]),
+  activity_record: () => null,
+  activity_advance_stage: () => null,
+  core_modules_list: () => ([]),
+  library_sources_list: () => ([
+    {
+      id: 'local-default',
+      kind: 'local_vault',
+      name: 'Local Host Vault',
+      location: '~/ROMs',
+      enabled: true,
+      capabilities: {
+        offline_available: true,
+        supports_collections: true,
+        supports_saves_sync: true,
+        requires_auth: false,
+      },
+    },
+  ]),
+  library_sources_upsert: () => null,
+  library_sources_delete: () => null,
 };
 
 export function installDevMock() {

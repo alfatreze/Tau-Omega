@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { persistHostKey } from './hostState';
 
 export interface GameNote {
   id: string;
@@ -28,6 +29,11 @@ function writeStoredNotes(map: Record<string, GameNote[]>): void {
   } catch {
     // Ignore storage quota / privacy mode failures
   }
+  void persistHostKey(STORAGE_KEY, map);
+}
+
+export function refreshGameNotesFromStorage(): void {
+  gameNotesMap.set(readStoredNotes());
 }
 
 export const gameNotesMap = writable<Record<string, GameNote[]>>(readStoredNotes());

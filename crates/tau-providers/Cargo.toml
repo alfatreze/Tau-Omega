@@ -1,0 +1,13 @@
+[package]
+name = "tau-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Capability-scoped metadata/artwork providers and pluggable LibrarySourceAdapter implementations (LocalVaultAdapter, future RomM/NAS adapters)."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+tau-engine = { path = "../tau-engine", features = ["serde"] }
+
+[lints]
+workspace = true

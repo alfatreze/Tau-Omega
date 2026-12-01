@@ -325,3 +325,30 @@ export const gameMetaResolveBatch = (platformId: string, romNames: string[]) =>
 
 export const gameDetailsRead = (platformId: string, romName: string) =>
   invoke<import('./types').GameDetailsView>('game_details_read', { platformId, romName });
+
+export const hostKvGet = (namespace: string, key: string) =>
+  invoke<string | null>('host_kv_get', { namespace, key });
+export const hostKvSet = (namespace: string, key: string, valueJson: string) =>
+  invoke<void>('host_kv_set', { namespace, key, valueJson });
+export const hostKvList = (namespace: string) =>
+  invoke<Record<string, string>>('host_kv_list', { namespace });
+export const hostKvImportBatch = (namespace: string, entries: Record<string, string>) =>
+  invoke<number>('host_kv_import_batch', { namespace, entries });
+export const hostSecretHas = (account: string) =>
+  invoke<boolean>('host_secret_has', { account });
+export const hostSecretSet = (account: string, secret: string) =>
+  invoke<void>('host_secret_set', { account, secret });
+export const hostSecretDelete = (account: string) =>
+  invoke<void>('host_secret_delete', { account });
+export const activityList = (limit = 100, problemsOnly = false) =>
+  invoke<import('./generated').ActivityRecord[]>('activity_list', { limit, problemsOnly });
+export const activityRecord = (record: import('./generated').ActivityRecord) =>
+  invoke<void>('activity_record', { record });
+export const coreModulesList = () =>
+  invoke<import('./generated').CoreModuleDescriptor[]>('core_modules_list');
+export const librarySourcesList = () =>
+  invoke<import('./generated').LibrarySourceConfig[]>('library_sources_list');
+export const librarySourcesUpsert = (source: import('./generated').LibrarySourceConfig) =>
+  invoke<void>('library_sources_upsert', { source });
+export const librarySourcesDelete = (id: string) =>
+  invoke<void>('library_sources_delete', { id });

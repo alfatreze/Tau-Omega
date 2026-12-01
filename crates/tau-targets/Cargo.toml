@@ -1,0 +1,17 @@
+[package]
+name = "tau-targets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hardware TargetDriver / SystemDriver implementations for Tau Omega (Analogue Pocket, Game Bub, DSpico, future FPGA & handheld targets)."
+
+[dependencies]
+serde = "1.0"
+tau-core = { path = "../tau-core" }
+tau-engine = { path = "../tau-engine" }
+
+[features]
+serde = ["serde/derive", "tau-engine/serde", "tau-core/serde"]
+
+[lints]
+workspace = true

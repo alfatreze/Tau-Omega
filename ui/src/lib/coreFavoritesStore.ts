@@ -1,4 +1,5 @@
 import { get, writable } from 'svelte/store';
+import { persistHostKey } from './hostState';
 
 const STORAGE_KEY = 'tau.coreFavorites';
 
@@ -33,6 +34,11 @@ function writeStored(list: string[]): void {
   } catch {
     // Ignore storage quota or privacy restrictions
   }
+  void persistHostKey(STORAGE_KEY, list);
+}
+
+export function refreshCoreFavoritesFromStorage(): void {
+  coreFavorites.set(readStored());
 }
 
 export const coreFavorites = writable<string[]>(readStored());

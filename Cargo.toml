@@ -1,5 +1,16 @@
 [workspace]
-members = ["crates/tau-audio", "crates/tau-core", "crates/tau-cli", "crates/tau-net", "crates/testkit"]
+members = [
+    "crates/tau-audio",
+    "crates/tau-core",
+    "crates/tau-cli",
+    "crates/tau-engine",
+    "crates/tau-host",
+    "crates/tau-modules",
+    "crates/tau-net",
+    "crates/tau-providers",
+    "crates/tau-targets",
+    "crates/testkit",
+]
 resolver = "2"
 
 [workspace.package]

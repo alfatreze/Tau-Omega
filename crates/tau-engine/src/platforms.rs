@@ -7,13 +7,17 @@
 /// Canonical metadata and external artwork/folder mappings for one gaming platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
 pub struct PlatformSpec {
     pub id: &'static str,
     pub name: &'static str,
     pub category: &'static str,
     pub manufacturer: &'static str,
     pub year: u32,
+    #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
     pub extensions: &'static [&'static str],
+    #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
     pub libretro_systems: &'static [&'static str],
     pub homebrew_hub: bool,
     pub mister_games_dir: Option<&'static str>,

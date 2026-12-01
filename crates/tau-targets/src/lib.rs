@@ -1,9 +1,13 @@
-//! Device-agnostic `SystemDriver` trait and normalized per-core view (`CoreSummary`, `CoreProfile`,
-//! `CoreCapabilities`, `RomDestination`, `ArtworkTarget`) shared by Analogue Pocket, Game Bub,
-//! and future targets (MiSTer, DSpico, etc.).
+//! Device-agnostic `TargetDriver` / `SystemDriver` trait and normalized per-core view (`CoreSummary`,
+//! `CoreProfile`, `CoreCapabilities`, `RomDestination`, `ArtworkTarget`) shared by Analogue Pocket,
+//! Game Bub, and future targets (DSpico `#3`, MiSTer, handhelds).
 
-use crate::{ErrorCode, TauError, core_files, corehub, device::DeviceKind, gamebub, platforms};
 use std::path::Path;
+use tau_core::{ErrorCode, TauError, core_files, corehub, gamebub};
+use tau_engine::{device::DeviceKind, platforms};
+
+/// Preferred Architecture v3 alias for [`SystemDriver`].
+pub use SystemDriver as TargetDriver;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -399,11 +403,9 @@ impl SystemDriver for GameBubDriver {
             .cores
             .into_iter()
             .find(|x| x.core.id.eq_ignore_ascii_case(core_id))
-            .ok_or_else(|| {
-                TauError::e(
-                    ErrorCode::NotFound,
-                    format!("Game Bub core '{core_id}' was not found on this card."),
-                )
+            .ok_or_else(|| TauError {
+                code: ErrorCode::NotFound,
+                message: format!("Game Bub core '{core_id}' was not found on this card."),
             })?;
 
         let platform_ids = gamebub_platform_ids(&c);
@@ -567,7 +569,9 @@ mod tests {
 
     #[test]
     fn normalizes_pocket_and_gamebub_cores() {
-        let root = std::env::temp_dir().join(format!("tau-sys-{}", crate::test_uniq()));
+        let stage =
+            tau_engine::staging::ApprovedTempRoot::new_in_system_temp("tau-targets").unwrap();
+        let root = stage.path();
         let pocket = root.join("pocket");
         fs::create_dir_all(pocket.join("Cores/Spiritualized.GB")).unwrap();
         fs::create_dir_all(pocket.join("Platforms")).unwrap();
@@ -613,7 +617,5 @@ mod tests {
         let g_prof = inspect_core(&gb, DeviceKind::GameBub, "Retro-Bub.Lynx").unwrap();
         assert_eq!(g_prof.artwork_target.mode, ArtworkMode::AppOverrideOnly);
         assert!(g_prof.rom_destination.unwrap().user_chooses_folder);
-
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1,4 +1,4 @@
-//! Multi-device model (`D-026`): identifies which FPGA handheld a microSD card belongs to.
+//! Multi-device model (`D-026`, `D-029`): identifies which handheld/FPGA target a microSD card belongs to.
 //!
 //! Because macOS and Windows filesystems are case-insensitive (`Cores/` and `cores/` resolve to the same directory),
 //! card detection inspects the structure of `core.json` files and device-specific folders rather than folder casing alone.
@@ -6,10 +6,12 @@
 use serde_json::Value;
 use std::{fs, path::Path};
 
-/// Supported handheld targets in Tau Omega.
+/// Supported hardware targets in Tau Omega.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
 pub enum DeviceKind {
     #[default]
     AnaloguePocket,
@@ -20,6 +22,8 @@ pub enum DeviceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
 pub enum FirmwareMethod {
     /// Placed as `pocket_firmware_*.bin` on the microSD card root; installed on next boot.
     SdCardRoot,
@@ -30,6 +34,8 @@ pub enum FirmwareMethod {
 /// Global per-system descriptor shared by Marketplace, Firmware, and card inspection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
 pub struct SystemProfile {
     pub id: DeviceKind,
     pub name: &'static str,
@@ -76,6 +82,8 @@ pub fn all_systems() -> Vec<SystemProfile> {
 /// Result of inspecting a card root to determine its target device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
 pub struct CardDeviceInfo {
     /// Detected device, or `None` for an empty or unrecognised card.
     pub device: Option<DeviceKind>,

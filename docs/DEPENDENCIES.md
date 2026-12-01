@@ -33,6 +33,20 @@ codes, the Tauri adapter's former `ApiError`) already used, and the fieldless en
 strings (`"only_left"`, `"new"`, …) that predate this feature, rather than the derive's own PascalCase
 default. Checked by `crates/tau-core/tests/serde_feature.rs` (only compiled with `--features serde`).
 
+## `tau-engine` (pure portable core, `M1 · v0.7`, `D-027`)
+
+| Dependency | Purpose | Licence / review |
+|---|---|---|
+| `serde`, `serde_json` | Schema types and manifest serialization | MIT OR Apache-2.0. Already shared across workspace. |
+| `ts-rs` (`10.1.0`, optional `ts` feature only) | Exports canonical Rust domain structs/enums directly to TypeScript (`ui/src/lib/generated/`) | MIT. **Never compiled in default, release, or WASI builds** (`--features ts` for typegen tests only). |
+
+## `tau-host` (desktop host runtime, `M1 · v0.7`, `D-027`)
+
+| Dependency | Purpose | Licence / review |
+|---|---|---|
+| `rusqlite` (`0.32.1`, `bundled` feature) | Unified Host SQLite store for KV state, Activity durability records, 4-level policies, and library sources | MIT (`rusqlite` + public-domain SQLite via `libsqlite3-sys`). Bundled C build avoids external system SQLite requirements across macOS/Windows/Linux CI. |
+| `keyring` (`3.6.3`, OS-native features only) | Secure credential vault (`apple-native`, `windows-native`, `linux-native`) for RomM / external provider tokens | MIT OR Apache-2.0. Uses `linux-native` (`linux-keyutils`, zero D-Bus/libsecret system dependency on CI), Apple Security framework on macOS, and Windows Credential Manager. |
+
 ## `fuzz/` (not part of the portable engine, not built by default)
 
 A standalone `cargo-fuzz` workspace (its own `[workspace]`, so the main build's dependency graph is

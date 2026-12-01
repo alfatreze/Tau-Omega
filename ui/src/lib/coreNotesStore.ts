@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { persistHostKey } from './hostState';
 
 export type CoreNoteKind = 'issue' | 'note';
 
@@ -33,6 +34,11 @@ function writeStoredNotes(map: Record<string, CoreNote[]>): void {
   } catch {
     // Ignore storage quota / privacy mode failures
   }
+  void persistHostKey(STORAGE_KEY, map);
+}
+
+export function refreshCoreNotesFromStorage(): void {
+  coreNotesMap.set(readStoredNotes());
 }
 
 export const coreNotesMap = writable<Record<string, CoreNote[]>>(readStoredNotes());

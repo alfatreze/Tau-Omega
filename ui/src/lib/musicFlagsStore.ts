@@ -1,5 +1,6 @@
 import { derived, writable } from 'svelte/store';
 import type { Core } from './types';
+import { persistHostKey } from './hostState';
 
 export type MusicCoreMode = 'auto' | 'on' | 'off';
 export type MusicCoreFlagsConfig = {
@@ -59,7 +60,12 @@ musicFlagsConfig.subscribe((cfg) => {
   } catch {
     /* ignore storage errors */
   }
+  void persistHostKey(STORAGE_KEY, cfg);
 });
+
+export function refreshMusicFlagsFromStorage(): void {
+  musicFlagsConfig.set(loadInitial());
+}
 
 export function setTauAlphaMode(mode: MusicCoreMode): void {
   musicFlagsConfig.update((c) => ({ ...c, tauAlpha: normalizeMode(mode) }));

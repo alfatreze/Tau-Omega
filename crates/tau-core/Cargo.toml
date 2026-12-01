@@ -9,6 +9,7 @@ base64 = "0.23"
 crc32fast = "1.5"
 png = "0.18"
 tau-audio = { path = "../tau-audio" }
+tau-engine = { path = "../tau-engine" }
 resize = { version = "0.8", default-features = false }
 rgb = { version = "0.8", default-features = false }
 rqrr = { version = "0.11", default-features = false }
@@ -27,7 +28,7 @@ unicode-normalization = "0.1.25"
 # needs it and `name_sidecar` writes its JSON with it). This exists so a host
 # (a Tauri adapter, or Pocket Sync itself) can hand these types straight across
 # a serialisation boundary instead of hand-writing a DTO that mirrors every field.
-serde = ["serde/derive"]
+serde = ["serde/derive", "tau-engine/serde"]
 
 # Disk-space queries do not exist on WebAssembly (WASI): `storage` answers "unsupported" there instead, and every caller already treats a
 # failed measurement as "cannot measure, do not block" (Tau Alpha message 015, A015/R-1).
