@@ -461,7 +461,7 @@
         {#if feedbackOn}<button class:active={page === 'feedback'} on:click={() => page = 'feedback'}>Send feedback</button>{/if}
       </div>
     {/if}
-  </nav><p class="offline">Local only<br/><span>No card writes without a reviewed plan.</span></p></aside>
+  </nav></aside>
   <div class="content">
   <CardMarkerPrompt card={path} />
   <SettingsFileWarning card={path} />
