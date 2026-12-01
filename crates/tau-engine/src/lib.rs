@@ -8,6 +8,7 @@ pub mod durability;
 pub mod filter_1g1r;
 pub mod identity;
 pub mod library_source;
+pub mod offline_intent;
 pub mod patch;
 pub mod platforms;
 pub mod plugin;
@@ -91,5 +92,14 @@ mod ts_export_tests {
         crate::target_pack::TargetLoaderFileStatus::export_all().unwrap();
         crate::target_pack::TargetCardInspect::export_all().unwrap();
         crate::target_pack::BlankCardPrepPlan::export_all().unwrap();
+        crate::offline_intent::IntentOpKind::export_all().unwrap();
+        crate::offline_intent::IntentStatus::export_all().unwrap();
+        crate::offline_intent::OfflineIntentRecord::export_all().unwrap();
+        crate::offline_intent::ObservedCardFile::export_all().unwrap();
+        crate::offline_intent::ObservedHostFile::export_all().unwrap();
+        crate::offline_intent::ReconcileVerdict::export_all().unwrap();
+        crate::offline_intent::ReconcileItem::export_all().unwrap();
+        crate::offline_intent::ReconcilePlan::export_all().unwrap();
+        crate::offline_intent::ReconcileExecuteReport::export_all().unwrap();
     }
 }

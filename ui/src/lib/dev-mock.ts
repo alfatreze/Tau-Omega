@@ -498,6 +498,80 @@ let mockPacks: import('./generated').PackCatalogEntry[] = [
 
 const mockCardBindings = new Map<string, import('./generated').CardBindingRecord>();
 let mockMetadataLocks: { item_key: string; field_name: string; provider_id: string; locked: boolean; value_json: string; updated_at: number }[] = [];
+let mockIntentSeq = 1;
+const mockOfflineIntents: import('./generated').OfflineIntentRecord[] = [];
+
+function buildMockReconcilePlan(card: string): import('./generated').ReconcilePlan {
+  const key = card.replace(/\/+$/, '');
+  const binding = mockCardBindings.get(key) ?? null;
+  const cardLabel = binding?.card_label ?? (key.split('/').pop() || key);
+  const hardwareId = binding?.hardware_id ?? (/dspico/i.test(key) ? 'dspico' : 'analogue_pocket');
+  const queued = mockOfflineIntents.filter((i) => i.card_key === key && i.status === 'queued');
+  const items: import('./generated').ReconcileItem[] = queued.map((intent) => {
+    const title = intent.title;
+    let verdict: import('./generated').ReconcileVerdict = 'ready';
+    let reason =
+      intent.op_kind === 'remove_from_card'
+        ? `Ready to remove ${intent.dest_rel_path} from the card.`
+        : `Ready to write ${intent.dest_rel_path} to the card.`;
+    let hostPresent = intent.op_kind !== 'remove_from_card';
+    let cardPresent = intent.op_kind === 'remove_from_card';
+    let bytes_delta = intent.op_kind === 'remove_from_card' ? -131072 : 131072;
+    if (/\[conflict\]/i.test(title)) {
+      verdict = 'drift_conflict';
+      reason = 'Card file modified since intent was queued (SHA-256 mismatch).';
+      cardPresent = true;
+    } else if (/\[satisfied\]/i.test(title)) {
+      verdict = 'already_satisfied';
+      reason =
+        intent.op_kind === 'remove_from_card'
+          ? 'Destination file is already absent from the card.'
+          : 'Card already has the exact expected file.';
+      cardPresent = intent.op_kind !== 'remove_from_card';
+      bytes_delta = 0;
+    } else if (/\[missing\]/i.test(title)) {
+      verdict = 'blocked_missing_source';
+      reason = 'Host source file is no longer present at the queued path.';
+      hostPresent = false;
+      bytes_delta = 0;
+    }
+    return {
+      intent,
+      verdict,
+      reason,
+      bytes_delta,
+      card_sha256_now: cardPresent ? 'c'.repeat(64) : null,
+      host_sha256_now: hostPresent ? intent.expected_source_sha256 ?? 'a'.repeat(64) : null,
+    };
+  });
+  const ready_count = items.filter((i) => i.verdict === 'ready').length;
+  const satisfied_count = items.filter((i) => i.verdict === 'already_satisfied').length;
+  const conflict_count = items.filter((i) => i.verdict === 'drift_conflict').length;
+  const blocked_count = items.filter((i) => i.verdict === 'blocked_missing_source').length;
+  const bytes_to_write = items
+    .filter((i) => (i.verdict === 'ready' || i.verdict === 'drift_conflict') && i.bytes_delta > 0)
+    .reduce((acc, i) => acc + i.bytes_delta, 0);
+  const warnings: string[] = [];
+  if (conflict_count > 0) {
+    warnings.push(`${conflict_count} queued item(s) differ from the connected card and require opt-in overwrite.`);
+  }
+  if (blocked_count > 0) {
+    warnings.push(`${blocked_count} queued item(s) are blocked because host source files are missing.`);
+  }
+  return {
+    plan_id: `mock-reconcile-${key}-${items.map((i) => `${i.intent.id}:${i.verdict}`).join('|')}`,
+    card_key: key,
+    card_label: cardLabel,
+    hardware_id: hardwareId,
+    items,
+    ready_count,
+    satisfied_count,
+    conflict_count,
+    blocked_count,
+    bytes_to_write,
+    warnings,
+  };
+}
 
 function inspectMockTarget(card: string, binding: import('./generated').CardBindingRecord | null): import('./generated').TargetCardInspect {
   const hwId = binding?.hardware_id ?? (/dspico/i.test(card) ? 'dspico' : 'analogue_pocket');
@@ -1575,11 +1649,97 @@ const handlers: Record<string, (args: any) => unknown> = {
     mockCardBindings.set(key, rec);
     return inspectMockTarget(key, rec);
   },
+  offline_intent_queue: (a) => {
+    const key = String(a.cardKey || CARD).replace(/\/+$/, '');
+    const now = nowSecs();
+    const rec: import('./generated').OfflineIntentRecord = {
+      id: `intent-${now}-${mockIntentSeq++}`,
+      card_key: key,
+      card_label: String(a.cardLabel || key.split('/').pop() || key),
+      target_id: String(a.targetId || 'analogue_pocket'),
+      op_kind: (a.opKind as import('./generated').IntentOpKind) ?? 'copy_to_card',
+      title: String(a.title || a.destRelPath || 'Queued item'),
+      source_path: a.sourcePath ? String(a.sourcePath) : null,
+      dest_rel_path: String(a.destRelPath || ''),
+      expected_source_sha256: a.sourcePath ? 'a'.repeat(64) : null,
+      expected_card_sha256: null,
+      status: 'queued',
+      created_at: now,
+      updated_at: now,
+    };
+    mockOfflineIntents.push(rec);
+    return rec;
+  },
+  offline_intent_list: (a) => {
+    const key = a.cardKey ? String(a.cardKey).replace(/\/+$/, '') : null;
+    const includeHistory = !!a.includeHistory;
+    return mockOfflineIntents.filter((i) => (!key || i.card_key === key) && (includeHistory || i.status === 'queued'));
+  },
+  offline_intent_dismiss: (a) => {
+    const row = mockOfflineIntents.find((i) => i.id === String(a.id));
+    if (!row) return false;
+    row.status = 'dismissed';
+    row.updated_at = nowSecs();
+    return true;
+  },
+  offline_intent_reconcile: (a) => buildMockReconcilePlan(String(a.card || CARD)),
+  offline_intent_execute: (a) => {
+    const card = String(a.card || CARD);
+    const plan = buildMockReconcilePlan(card);
+    if (plan.plan_id !== String(a.confirmation || '')) {
+      throw { code: 9, message: 'Confirmation does not match current reconciliation plan.' };
+    }
+    const includeConflicts = !!a.includeConflicts;
+    const ids = Array.isArray(a.intentIds) ? new Set(a.intentIds.map(String)) : null;
+    let applied = 0;
+    let already_satisfied = 0;
+    let skipped = 0;
+    let bytes_written = 0;
+    for (const item of plan.items) {
+      if (ids && !ids.has(item.intent.id)) {
+        skipped++;
+        continue;
+      }
+      const target = mockOfflineIntents.find((i) => i.id === item.intent.id);
+      if (item.verdict === 'already_satisfied') {
+        if (target) { target.status = 'applied'; target.updated_at = nowSecs(); }
+        already_satisfied++;
+      } else if (item.verdict === 'ready' || (item.verdict === 'drift_conflict' && includeConflicts)) {
+        if (target) { target.status = 'applied'; target.updated_at = nowSecs(); }
+        applied++;
+        if (item.bytes_delta > 0) bytes_written += item.bytes_delta;
+      } else {
+        skipped++;
+      }
+    }
+    return {
+      applied,
+      already_satisfied,
+      skipped,
+      bytes_written,
+      backup_dir: null,
+      activity_id: `intent-reconcile-${nowSecs()}`,
+    };
+  },
   card_inspect_target: (a) => {
     const card = String(a.card || CARD).replace(/\/+$/, '');
     return inspectMockTarget(card, mockCardBindings.get(card) ?? null);
   },
-  card_list_bindings: () => [...mockCardBindings.values()],
+  card_list_bindings: () => {
+    if (mockCardBindings.size === 0) {
+      const isGameBubMode = (globalThis as { __device?: string }).__device === 'game_bub';
+      mockCardBindings.set(CARD, {
+        card_key: CARD,
+        card_label: 'Pocket',
+        hardware_id: isGameBubMode ? 'game_bub' : 'analogue_pocket',
+        revision_id: null,
+        stack_id: null,
+        layout_mode: 'keep_existing',
+        confirmed_at: nowSecs() - 100,
+      });
+    }
+    return [...mockCardBindings.values()];
+  },
   romm_connect_and_sync: (a) => {
     const baseUrl = String(a.baseUrl || '').trim().replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) {

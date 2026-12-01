@@ -21,6 +21,7 @@ use tau_engine::{
     library_source::{
         LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
     },
+    offline_intent::{IntentOpKind, IntentStatus, OfflineIntentRecord},
     patch::{DerivationRecipe, PatchFormat},
     policy::{FieldProvenance, PolicyEntry, PolicyScope},
     save_sync::SaveSyncBaseline,
@@ -339,6 +340,34 @@ impl HostStore {
 
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 4 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS offline_intents (
+                    id TEXT PRIMARY KEY,
+                    card_key TEXT NOT NULL,
+                    card_label TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    op_kind TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    source_path TEXT,
+                    dest_rel_path TEXT NOT NULL,
+                    expected_source_sha256 TEXT,
+                    expected_card_sha256 TEXT,
+                    status TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_offline_intents_card_status
+                    ON offline_intents(card_key, status);
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
                 params![unix_now()],
             )?;
         }
@@ -1339,6 +1368,185 @@ impl HostStore {
             ],
         )?;
         Ok(())
+    }
+
+    // ---------------------------------------------------------------------
+    // Offline Intents (`v4`, auto-reconciled on card reconnect)
+    // ---------------------------------------------------------------------
+
+    pub fn upsert_offline_intent(&self, intent: &OfflineIntentRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let op_s = match intent.op_kind {
+            IntentOpKind::CopyToCard => "copy_to_card",
+            IntentOpKind::RemoveFromCard => "remove_from_card",
+            IntentOpKind::SyncSave => "sync_save",
+        };
+        let status_s = match intent.status {
+            IntentStatus::Queued => "queued",
+            IntentStatus::Applied => "applied",
+            IntentStatus::Dismissed => "dismissed",
+        };
+        conn.execute(
+            r#"
+            INSERT INTO offline_intents (
+                id, card_key, card_label, target_id, op_kind, title, source_path,
+                dest_rel_path, expected_source_sha256, expected_card_sha256, status,
+                created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            ON CONFLICT(id) DO UPDATE SET
+                card_key = excluded.card_key,
+                card_label = excluded.card_label,
+                target_id = excluded.target_id,
+                op_kind = excluded.op_kind,
+                title = excluded.title,
+                source_path = excluded.source_path,
+                dest_rel_path = excluded.dest_rel_path,
+                expected_source_sha256 = excluded.expected_source_sha256,
+                expected_card_sha256 = excluded.expected_card_sha256,
+                status = excluded.status,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                intent.id,
+                intent.card_key,
+                intent.card_label,
+                intent.target_id,
+                op_s,
+                intent.title,
+                intent.source_path,
+                intent.dest_rel_path,
+                intent.expected_source_sha256,
+                intent.expected_card_sha256,
+                status_s,
+                intent.created_at,
+                intent.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_offline_intents(
+        &self,
+        card_key: Option<&str>,
+        status: Option<IntentStatus>,
+    ) -> Result<Vec<OfflineIntentRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let status_filter = status.map(|st| match st {
+            IntentStatus::Queued => "queued",
+            IntentStatus::Applied => "applied",
+            IntentStatus::Dismissed => "dismissed",
+        });
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, card_key, card_label, target_id, op_kind, title, source_path,
+                   dest_rel_path, expected_source_sha256, expected_card_sha256, status,
+                   created_at, updated_at
+            FROM offline_intents
+            WHERE (?1 IS NULL OR card_key = ?1)
+              AND (?2 IS NULL OR status = ?2)
+            ORDER BY created_at ASC, id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![card_key, status_filter], |r| {
+            let op_s: String = r.get(4)?;
+            let status_s: String = r.get(10)?;
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                op_s,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                status_s,
+                r.get::<_, i64>(11)?,
+                r.get::<_, i64>(12)?,
+            ))
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                id,
+                card_key,
+                card_label,
+                target_id,
+                op_s,
+                title,
+                source_path,
+                dest_rel_path,
+                expected_source_sha256,
+                expected_card_sha256,
+                status_s,
+                created_at,
+                updated_at,
+            ) = row?;
+            out.push(OfflineIntentRecord {
+                id,
+                card_key,
+                card_label,
+                target_id,
+                op_kind: parse_intent_op(&op_s)?,
+                title,
+                source_path,
+                dest_rel_path,
+                expected_source_sha256,
+                expected_card_sha256,
+                status: parse_intent_status(&status_s)?,
+                created_at,
+                updated_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn set_offline_intent_status(
+        &self,
+        id: &str,
+        status: IntentStatus,
+    ) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let status_s = match status {
+            IntentStatus::Queued => "queued",
+            IntentStatus::Applied => "applied",
+            IntentStatus::Dismissed => "dismissed",
+        };
+        let changed = conn.execute(
+            "UPDATE offline_intents SET status = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, status_s, unix_now()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn delete_offline_intent(&self, id: &str) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let deleted = conn.execute("DELETE FROM offline_intents WHERE id = ?1", params![id])?;
+        Ok(deleted > 0)
+    }
+}
+
+fn parse_intent_op(s: &str) -> Result<IntentOpKind, HostError> {
+    match s.trim_matches('"') {
+        "copy_to_card" => Ok(IntentOpKind::CopyToCard),
+        "remove_from_card" => Ok(IntentOpKind::RemoveFromCard),
+        "sync_save" => Ok(IntentOpKind::SyncSave),
+        other => Err(HostError::InvalidState(format!(
+            "unknown intent op_kind in database: {other}"
+        ))),
+    }
+}
+
+fn parse_intent_status(s: &str) -> Result<IntentStatus, HostError> {
+    match s.trim_matches('"') {
+        "queued" => Ok(IntentStatus::Queued),
+        "applied" => Ok(IntentStatus::Applied),
+        "dismissed" => Ok(IntentStatus::Dismissed),
+        other => Err(HostError::InvalidState(format!(
+            "unknown intent status in database: {other}"
+        ))),
     }
 }
 

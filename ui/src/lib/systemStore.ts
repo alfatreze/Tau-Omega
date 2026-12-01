@@ -6,12 +6,14 @@ import type {
   CardBindingRecord,
   CardDetectionResult,
   PackCatalogEntry,
+  ReconcilePlan,
   TargetCardInspect,
 } from './generated';
 import {
   cardDetectCandidates,
   cardDetectDevice,
   cardInspectTarget,
+  offlineIntentReconcile,
   packsCatalog,
   packsSetEnabled,
   systemsList,
@@ -44,6 +46,7 @@ export const cardDevice = writable<CardDeviceInfo | null>(null);
 export const packCatalogStore = writable<PackCatalogEntry[]>([]);
 export const cardBindingStore = writable<CardBindingRecord | null>(null);
 export const cardTargetInspectStore = writable<TargetCardInspect | null>(null);
+export const offlineReconcilePlanStore = writable<ReconcilePlan | null>(null);
 export const cardWizardStore = writable<{
   open: boolean;
   cardPath: string;
@@ -127,10 +130,25 @@ export async function syncSystemForCard(card: string) {
   }
 }
 
+export async function refreshOfflineReconcile(card: string): Promise<ReconcilePlan | null> {
+  if (!card.trim()) {
+    offlineReconcilePlanStore.set(null);
+    return null;
+  }
+  try {
+    const plan = await offlineIntentReconcile(card);
+    offlineReconcilePlanStore.set(plan.items.length ? plan : null);
+    return plan;
+  } catch {
+    return null;
+  }
+}
+
 export async function inspectAndMaybeWizard(card: string, forceWizard = false): Promise<CardDetectionResult | null> {
   if (!card.trim()) {
     cardBindingStore.set(null);
     cardTargetInspectStore.set(null);
+    offlineReconcilePlanStore.set(null);
     return null;
   }
   try {
@@ -142,6 +160,7 @@ export async function inspectAndMaybeWizard(card: string, forceWizard = false): 
       await refreshPackCatalog();
       cardWizardStore.set({ open: true, cardPath: card, detection: det });
     }
+    void refreshOfflineReconcile(card);
     return det;
   } catch {
     return null;

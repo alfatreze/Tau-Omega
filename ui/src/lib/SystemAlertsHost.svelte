@@ -8,8 +8,9 @@
   import DisableCoresDialog from './DisableCoresDialog.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
   import OmegaUpdate from './OmegaUpdate.svelte';
+  import OfflineReconcileModal from './OfflineReconcileModal.svelte';
   import { firmwareStatus } from './tau-api';
-  import { cardDevice, cardTargetInspectStore } from './systemStore';
+  import { cardDevice, cardTargetInspectStore, offlineReconcilePlanStore } from './systemStore';
   import { installedSystemUpdaters } from './systemUpdaters';
   import type { Core, FirmwareCardStatus } from './types';
 
@@ -43,7 +44,39 @@
 
   $: gbUf2Ready = !!gbStatus?.uf2_drives.length;
   $: gbMinFw = gbStatus?.required_min_firmware ?? null;
+
+  let reconcileModalOpen = false;
+  let lastReconcileNotice = '';
+  $: reconcilePlan = $offlineReconcilePlanStore;
 </script>
+
+{#if reconcilePlan && reconcilePlan.items.length > 0}
+  <div class="sys-alert-bar" role="status" data-system-alert="offline_intent">
+    <span>
+      <strong>{reconcilePlan.items.length}</strong> queued offline {reconcilePlan.items.length === 1 ? 'change' : 'changes'} for <strong>{reconcilePlan.card_label}</strong>:
+      {reconcilePlan.ready_count} ready{#if reconcilePlan.conflict_count}, {reconcilePlan.conflict_count} conflict(s){/if}{#if reconcilePlan.satisfied_count}, {reconcilePlan.satisfied_count} already on card{/if}.
+    </span>
+    <span class="sys-alert-actions">
+      <Button variant="primary" size="sm" on:click={() => (reconcileModalOpen = true)}>
+        Review &amp; Reconcile…
+      </Button>
+    </span>
+  </div>
+{/if}
+{#if lastReconcileNotice}
+  <p class="sys-reconcile-note" role="status">{lastReconcileNotice}</p>
+{/if}
+{#if reconcileModalOpen && reconcilePlan}
+  <OfflineReconcileModal
+    card={path}
+    plan={reconcilePlan}
+    on:close={() => (reconcileModalOpen = false)}
+    on:applied={(e) => {
+      lastReconcileNotice = `Reconciliation complete: ${e.detail.applied} applied, ${e.detail.already_satisfied} already on card.`;
+      changed();
+    }}
+  />
+{/if}
 
 {#if hasPocket && isPocketCard}
   <CardMarkerPrompt card={path} />
@@ -87,5 +120,6 @@
 <style>
   .sys-alert-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:12px 16px 14px;padding:12px 16px;border:1px solid var(--border-strong);border-radius:10px;background:var(--info-bg);color:var(--text);font-size:13px;line-height:1.5}
   .sys-alert-actions{display:flex;gap:8px}
+  .sys-reconcile-note{margin:6px 16px;font-size:12.5px;color:var(--accent-soft-text)}
   code{font-size:12px}
 </style>

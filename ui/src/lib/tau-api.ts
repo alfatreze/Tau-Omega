@@ -431,3 +431,34 @@ export const metadataLockUpsert = (args: {
   locked: boolean;
   valueJson: string;
 }) => invoke<StoredMetadataLock>('metadata_lock_upsert', args);
+
+export const offlineIntentQueue = (args: {
+  cardKey: string;
+  cardLabel: string;
+  targetId: string;
+  opKind: import('./generated').IntentOpKind;
+  title: string;
+  sourcePath: string | null;
+  destRelPath: string;
+}) => invoke<import('./generated').OfflineIntentRecord>('offline_intent_queue', args);
+
+export const offlineIntentList = (cardKey: string | null = null, includeHistory = false) =>
+  invoke<import('./generated').OfflineIntentRecord[]>('offline_intent_list', { cardKey, includeHistory });
+
+export const offlineIntentDismiss = (id: string) =>
+  invoke<boolean>('offline_intent_dismiss', { id });
+
+export const offlineIntentReconcile = (card: string) =>
+  invoke<import('./generated').ReconcilePlan>('offline_intent_reconcile', { card });
+
+export const offlineIntentExecute = (args: {
+  card: string;
+  confirmation: string;
+  includeConflicts: boolean;
+  intentIds?: string[] | null;
+}) => invoke<import('./generated').ReconcileExecuteReport>('offline_intent_execute', {
+  card: args.card,
+  confirmation: args.confirmation,
+  includeConflicts: args.includeConflicts,
+  intentIds: args.intentIds ?? null,
+});

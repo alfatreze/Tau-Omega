@@ -2,12 +2,26 @@
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { Badge, Button, EmptyState, Icon, Select } from '@ui';
-  import type { DerivationRecipe, LibrarySourceConfig, PatchPreview, SaveFormat, SaveSyncDirection, SaveSyncPlan, VaultItemRecord } from './generated';
+  import type {
+    CardBindingRecord,
+    DerivationRecipe,
+    LibrarySourceConfig,
+    OfflineIntentRecord,
+    PatchPreview,
+    SaveFormat,
+    SaveSyncDirection,
+    SaveSyncPlan,
+    VaultItemRecord,
+  } from './generated';
   import type { VaultIdentifyResult } from './tau-api';
   import {
+    cardListBindings,
     librarySourcesDelete,
     librarySourcesList,
     librarySourcesUpsert,
+    offlineIntentDismiss,
+    offlineIntentList,
+    offlineIntentQueue,
     rommConnectAndSync,
     saveSyncExecute,
     saveSyncPlan,
@@ -19,6 +33,7 @@
     vaultPreviewPatch,
     vaultScanSource,
   } from './tau-api';
+  import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
   import { errorMessage } from './backend';
 
   let sources: LibrarySourceConfig[] = [];
@@ -61,18 +76,101 @@
   let saveBusy = false;
   let saveNotice = '';
 
+  let bindings: CardBindingRecord[] = [];
+  let queuedIntents: OfflineIntentRecord[] = [];
+  let selectedBindingKey = '';
+  let intentDestRel = '';
+  let lastIntentDefaultKey = '';
+  let intentBusy = false;
+  let intentNotice = '';
+
+  function fileNameOnly(p: string): string {
+    return p.split(/[/\\]/).filter(Boolean).pop() ?? p;
+  }
+
+  function defaultDestForBinding(binding: CardBindingRecord | null | undefined, item: VaultItemRecord | null | undefined): string {
+    if (!item) return '';
+    const fname = fileNameOnly(item.rel_path);
+    const plat = (item.platform_id ?? '').trim() || 'common';
+    const hwId = (binding?.hardware_id ?? 'analogue_pocket').trim();
+    if (hwId === 'dspico') {
+      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
+    }
+    if (hwId === 'game_bub') {
+      return `roms/${plat}/${fname}`;
+    }
+    return `Assets/${plat}/common/${fname}`;
+  }
+
+  $: activeBinding = bindings.find((b) => b.card_key === selectedBindingKey) ?? bindings[0] ?? null;
+
+  async function queueItemToCard(item: VaultItemRecord) {
+    if (!activeBinding) return;
+    const dest = intentDestRel.trim();
+    if (!dest) {
+      intentNotice = 'Enter a destination path on the SD card.';
+      return;
+    }
+    intentBusy = true;
+    intentNotice = '';
+    try {
+      const sourcePath = absPathFor(item);
+      const rec = await offlineIntentQueue({
+        cardKey: activeBinding.card_key,
+        cardLabel: activeBinding.card_label || fileNameOnly(activeBinding.card_key),
+        targetId: activeBinding.hardware_id,
+        opKind: 'copy_to_card',
+        title: item.canonical_title ?? item.title ?? fileNameOnly(item.rel_path),
+        sourcePath,
+        destRelPath: dest,
+      });
+      queuedIntents = await offlineIntentList(null, false);
+      if ($cardBindingStore?.card_key === rec.card_key) {
+        await refreshOfflineReconcile(rec.card_key);
+      }
+      intentNotice = `Queued "${rec.title}" -> ${rec.dest_rel_path} for ${rec.card_label}.`;
+    } catch (err) {
+      intentNotice = `Could not queue offline intent: ${errorMessage(err)}`;
+    } finally {
+      intentBusy = false;
+    }
+  }
+
+  async function dismissQueuedIntent(intent: OfflineIntentRecord) {
+    intentBusy = true;
+    intentNotice = '';
+    try {
+      await offlineIntentDismiss(intent.id);
+      queuedIntents = await offlineIntentList(null, false);
+      if ($cardBindingStore?.card_key === intent.card_key) {
+        await refreshOfflineReconcile(intent.card_key);
+      }
+    } catch (err) {
+      intentNotice = `Could not dismiss intent: ${errorMessage(err)}`;
+    } finally {
+      intentBusy = false;
+    }
+  }
+
   async function loadAll() {
     loading = true;
     notice = '';
     try {
-      const [srcs, vaultRows, drvs] = await Promise.all([
+      const [srcs, vaultRows, drvs, cardRows, intentRows] = await Promise.all([
         librarySourcesList(),
         vaultListItems(null, null),
         vaultListDerivations(null),
+        cardListBindings().catch(() => [] as CardBindingRecord[]),
+        offlineIntentList(null, false).catch(() => [] as OfflineIntentRecord[]),
       ]);
       sources = srcs ?? [];
       items = vaultRows ?? [];
       derivations = drvs ?? [];
+      bindings = cardRows ?? [];
+      queuedIntents = intentRows ?? [];
+      if (bindings.length > 0 && !bindings.some((b) => b.card_key === selectedBindingKey)) {
+        selectedBindingKey = bindings[0].card_key;
+      }
     } catch (err) {
       notice = `Could not load library vault: ${errorMessage(err)}`;
     } finally {
@@ -273,6 +371,16 @@
 
   $: activeItem =
     filteredItems.find((i) => `${i.source_id}:${i.rel_path}` === selectedRel) ?? filteredItems[0] ?? null;
+
+  $: {
+    const itemKey = activeItem ? `${activeItem.source_id}:${activeItem.rel_path}` : '';
+    const nextDefaultKey = `${itemKey}|${activeBinding?.card_key ?? ''}`;
+    if (nextDefaultKey !== lastIntentDefaultKey) {
+      lastIntentDefaultKey = nextDefaultKey;
+      intentDestRel = defaultDestForBinding(activeBinding, activeItem);
+      intentNotice = '';
+    }
+  }
 
   function absPathFor(item: VaultItemRecord): string {
     const src = sources.find((s) => s.id === item.source_id);
@@ -664,6 +772,44 @@
             {/if}
             {#if saveNotice}<p class="libv-notice" role="status">{saveNotice}</p>{/if}
           </div>
+
+          <div class="libv-card" data-testid="offline-intent-queue-card">
+            <div class="libv-card-head">
+              <h3>Queue for bound SD card (Offline Intent)</h3>
+              {#if activeBinding}
+                <Badge tone="neutral">{activeBinding.hardware_id}</Badge>
+              {/if}
+            </div>
+            {#if bindings.length === 0}
+              <p class="libv-notice">
+                No bound SD cards yet. Bind a card from the Cards workspace first so you can queue transfers while it is unplugged.
+              </p>
+            {:else}
+              <div class="save-sync-row">
+                <label>
+                  <span>Target SD card</span>
+                  <Select bind:value={selectedBindingKey} aria-label="Target bound SD card">
+                    {#each bindings as b (b.card_key)}
+                      <option value={b.card_key}>{b.card_label || fileNameOnly(b.card_key)} ({b.hardware_id})</option>
+                    {/each}
+                  </Select>
+                </label>
+                <label class="intent-dest-label">
+                  <span>Destination path on card</span>
+                  <input
+                    type="text"
+                    bind:value={intentDestRel}
+                    aria-label="Destination path on card"
+                    placeholder="Assets/gba/common/game.gba"
+                  />
+                </label>
+                <Button variant="primary" size="sm" disabled={intentBusy || !intentDestRel.trim()} on:click={() => queueItemToCard(activeItem)}>
+                  {intentBusy ? 'Queueing…' : 'Queue to card'}
+                </Button>
+              </div>
+              {#if intentNotice}<p class="libv-notice" role="status">{intentNotice}</p>{/if}
+            {/if}
+          </div>
         </article>
       {/if}
     </div>
@@ -675,6 +821,28 @@
     >
       <Button variant="primary" on:click={addLocalFolder}>Add vault folder</Button>
     </EmptyState>
+  {/if}
+
+  {#if queuedIntents.length > 0}
+    <section class="libv-card" data-testid="offline-intent-queue-list" aria-label="Queued offline intents">
+      <div class="libv-card-head">
+        <h3>Queued Offline Intents</h3>
+        <Badge tone="accent">{queuedIntents.length} queued</Badge>
+      </div>
+      <ul class="intent-queue-list">
+        {#each queuedIntents as intent (intent.id)}
+          <li class="intent-queue-item" data-testid="queued-intent-row">
+            <div class="intent-queue-meta">
+              <strong>{intent.title}</strong>
+              <small class="mono">{intent.op_kind} · {intent.card_label} → {intent.dest_rel_path}</small>
+            </div>
+            <Button variant="ghost" size="sm" disabled={intentBusy} on:click={() => dismissQueuedIntent(intent)}>
+              Dismiss
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    </section>
   {/if}
 </section>
 
@@ -748,5 +916,18 @@
   .romm-grid label, .save-sync-row label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
   .romm-grid input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font-size: 13px; }
   .romm-actions, .save-sync-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+  .intent-dest-label { flex: 1; min-width: 220px; }
+  .intent-dest-label input {
+    width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-card); color: var(--text); font-size: 13px;
+  }
+  .intent-queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .intent-queue-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card);
+  }
+  .intent-queue-meta { display: flex; flex-direction: column; gap: 2px; }
+  .intent-queue-meta strong { font-size: 13px; color: var(--text); }
+  .intent-queue-meta small { color: var(--text-muted); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 </style>

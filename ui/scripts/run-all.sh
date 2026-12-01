@@ -4,7 +4,7 @@
 # A suite that fails prints its error instead of "N checks passed". The workbench suite alone takes about 7 minutes.
 cd "$(dirname "$0")/.."
 export NODE_PATH=$(npm root -g)
-for t in cost-info feedback-logic feedback meter-settings meters-on-pocket cores meter-lab meter-presets workbench marketplace manual disable install-review trim playlist-core playlist-add omega-channel library-footer multi-install saved-list scrollbar game-art theme music-flags activity library-vault m3-packs-wizard; do
+for t in cost-info feedback-logic feedback meter-settings meters-on-pocket cores meter-lab meter-presets workbench marketplace manual disable install-review trim playlist-core playlist-add omega-channel library-footer multi-install saved-list scrollbar game-art theme music-flags activity library-vault m3-packs-wizard offline-intent; do
   echo "== $t"; node scripts/$t-test.cjs 2>&1 | tail -1 | cut -c1-120
 done
 echo ALLDONE
