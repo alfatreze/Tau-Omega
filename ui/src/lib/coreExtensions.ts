@@ -53,6 +53,7 @@ export type CoreExtension = {
   label: string;
   scope: CoreExtensionScope;
   fillHeight?: boolean;
+  defaultTab?: boolean;
   match: (ctx: CoreExtensionContext) => boolean;
   component: ComponentType;
   props: (ctx: CoreExtensionRenderContext) => Record<string, unknown>;
@@ -90,6 +91,7 @@ export const CORE_EXTENSIONS: CoreExtension[] = [
     label: 'Music',
     scope: 'core',
     fillHeight: true,
+    defaultTab: true,
     match: (ctx) =>
       (isTauCoreContext(ctx) && (ctx.musicFeatures?.tauAlpha ?? true)) ||
       (isHarpMuddCoreContext(ctx) && (ctx.musicFeatures?.harpmudd ?? true)),

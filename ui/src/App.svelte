@@ -102,14 +102,11 @@
   const helpItems = ['help', 'feedback'];
   const devItems = ['builds', 'results', 'check', 'builder'];
   let devOpen = false;
-  try { devOpen = localStorage.getItem('tau.nav.dev') === '1'; } catch { /* per-viewer convenience */ }
-  function toggleDev() { devOpen = !devOpen; try { localStorage.setItem('tau.nav.dev', devOpen ? '1' : '0'); } catch { /* ignore */ } }
+  function toggleDev() { devOpen = !devOpen; }
   let moreOpen = false;
-  try { moreOpen = localStorage.getItem('tau.nav.more') === '1'; } catch { /* per-viewer convenience */ }
-  function toggleMore() { moreOpen = !moreOpen; try { localStorage.setItem('tau.nav.more', moreOpen ? '1' : '0'); } catch { /* ignore */ } }
+  function toggleMore() { moreOpen = !moreOpen; }
   let helpOpen = false;
-  try { helpOpen = localStorage.getItem('tau.nav.help') === '1'; } catch { /* per-viewer convenience */ }
-  function toggleHelp() { helpOpen = !helpOpen; try { localStorage.setItem('tau.nav.help', helpOpen ? '1' : '0'); } catch { /* ignore */ } }
+  function toggleHelp() { helpOpen = !helpOpen; }
   /** True when the open card carries a Tau core that supports Check diagnostics (later: per-core plugin capability). */
   $: hasTauCore = cores.some((c) => /^(alfatreze\.)?tau($|[ ._])/i.test(c.id));
   // The selected core's media root: what the Library screen lists and writes.
@@ -176,8 +173,12 @@
   /** Opens the sync history, optionally on one entry (a journal path, or 'latest'). */
   function openHistory(id = '') { historySelect = id; cardTab = 'history'; page = 'cards'; }
   $: if (page === 'cards' && cardTab === 'history') void loadHistory();
-  /** Opens one core in the Cores section. */
-  function openCore(id: string) { const hit = findCore(get(coresTreeStore), id); if (hit) coresSelection.set({ platform: hit.node.platform.id, core: id }); page = 'cores'; }
+  /** Opens one core in the Cores section, optionally on a specific tab. */
+  function openCore(id: string, initialTab?: string) {
+    const hit = findCore(get(coresTreeStore), id);
+    if (hit) coresSelection.set({ platform: hit.node.platform.id, core: id, tab: initialTab });
+    page = 'cores';
+  }
   function browseCores() { coresSelection.set({ platform: '', core: '' }); coresTab.set('browse'); page = 'cores'; }
   function openUpdates() { coresSelection.set({ platform: '', core: '' }); coresTab.set('updates'); page = 'cores'; }
   $: void autoCheckUpdates(path);
@@ -367,7 +368,11 @@
   function openCoreLibrary(core: Core) {
     activeCore = core;
     if (!core.media_platform) { notice = `${core.id} has no declared platform, so its media root can't be located.`; return; }
-    page = 'workbench';
+    if (findCore(get(coresTreeStore), core.id)) {
+      openCore(core.id, 'music');
+    } else {
+      page = 'workbench';
+    }
   }
 
   async function compareCores() { comparison = null; compareNotice = ''; try { comparison = await compareMedia(leftCore, rightCore); compareNotice = `${comparison.differences.length} supported files compared. Nothing was changed.`; } catch (error) { compareNotice = `Could not compare these media roots: ${errorMessage(error)}`; } }
@@ -425,11 +430,6 @@
     <button class:active={page === 'cards'} on:click={() => page = 'cards'}>Card</button>
     <NavTree card={path} active={page === 'cores'} show={() => (page = 'cores')} />
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'}>Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</button>
-    {#if $musicFeatures.music}<button class:active={page === 'workbench'} on:click={() => page = 'workbench'}>Music</button>{/if}
-    {#if $musicFeatures.playlists}<button class:active={page === 'playlists'} on:click={() => page = 'playlists'}>Playlists</button>{/if}
-    {#if $musicFeatures.meters}<button class:active={page === 'meters'} on:click={() => page = 'meters'}>Meter Lab</button>{/if}
-    {#if $musicFeatures.appearance}<button class:active={page === 'appearance'} on:click={() => page = 'appearance'}>Appearance</button>{/if}
-    {#if $musicFeatures.halcyon}<button class:active={page === 'halcyon'} on:click={() => page = 'halcyon'}>Halcyon EQ</button>{/if}
     {#if $developerTools}
       <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><Icon name="caret-down" size={14} className={devOpen || devItems.includes(page) ? 'open' : ''} /></button>
       {#if devOpen || devItems.includes(page)}
@@ -441,7 +441,7 @@
         </div>
       {/if}
     {/if}
-    <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen ? 'open' : ''} /></button>
+    <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
     {#if moreOpen || moreItems.includes(page)}
       <div class="nav-sub" id="more-tools">
         {#if SHOW_LEGACY_TOOLS}
@@ -470,7 +470,7 @@
   <OmegaUpdate />
   {#if page === 'cards'}
     <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
-      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { moreOpen = true; settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { if ($musicFeatures.music) page = 'workbench'; }} />
+      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { moreOpen = true; settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />
     </CardsView>
   {:else if page === 'workbench'}
     <Workbench cores={cores.map((c) => ({ id: c.id, shortname: c.shortname, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable }))} cardPath={path} cardLabel={path ? cardName(path) : 'No card open'} coreLabel={activeCore ? (activeCore.shortname || activeCore.id) : ''} targets={audioCores.map((c) => ({ id: c.id, label: c.shortname || c.id, note: formatsOf(c) }))} otherTargets={otherTargets.map((c) => ({ id: c.id, label: c.shortname || c.id, note: '' }))} targetId={activeCore?.id ?? ''} chooseTarget={(id) => { const c = cores.find((x) => x.id === id); if (c) activeCore = c; }} mediaRoot={mediaRoot} playlist={activeCore?.playlist ?? null} revision={cardRevision} refreshedAt={refreshedAt} refresh={forceRefresh} openSettings={() => { moreOpen = true; settingsTab = 'sync'; page = 'settings'; }} connected={cardMounted} ejectedSafely={!!ejectedSafely && ejectedSafely === path} openHistory={openHistory} />

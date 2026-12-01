@@ -26,15 +26,8 @@
   /** Called after a selection so the app can switch to the Cores page. */
   export let show: () => void;
 
-  let open = true;
-  try {
-    open = localStorage.getItem('tau.nav.cores') !== '0';
-  } catch { /* per-viewer convenience */ }
-  const save = () => {
-    try {
-      localStorage.setItem('tau.nav.cores', open ? '1' : '0');
-    } catch { /* ignore */ }
-  };
+  let open = false;
+  $: if ($coreDrag?.overDropZone && !open) open = true;
 
   let lastCard = '\0';
   $: if (card !== lastCard) { lastCard = card; void refreshCores(card); }
@@ -99,11 +92,10 @@
   })();
 
   function openOverview() {
-    if (!open) { open = true; save(); }
     coresSelection.set({ platform: '', core: '' });
     show();
   }
-  function toggleSection() { open = !open; save(); }
+  function toggleSection() { open = !open; }
   function pickCore(platform: string, core: string) {
     coresSelection.set({ platform, core });
     show();
@@ -128,7 +120,11 @@
 </script>
 
 <div class="nt" data-fav-drop="true">
-  <div class="nt-head">
+  <div
+    class="nt-head"
+    class:drop-ready={!open && !!$coreDrag?.active}
+    class:drop-hot={!open && !!$coreDrag?.overDropZone}
+  >
     <button class="nav-group nt-head-btn" class:has-active={active} on:click={openOverview}>
       <span>Cores{#if $coresTotal}<span class="nt-count" aria-label={`${$coresTotal} cores`}>{$coresTotal}</span>{/if}{#if $coresAttention}<span class="nt-dot" role="img" aria-label={`${$coresAttention} need attention`} title="Some cores need a file"></span>{/if}</span>
     </button>
@@ -214,7 +210,9 @@
 
 <style>
   .nt{display:block;min-width:0;max-width:100%}
-  .nt-head{display:flex;align-items:center;gap:2px}
+  .nt-head{display:flex;align-items:center;gap:2px;border-radius:8px;transition:background .12s ease,box-shadow .12s ease}
+  .nt-head.drop-ready{background:color-mix(in srgb,var(--accent-soft-bg) 55%,transparent);box-shadow:inset 0 0 0 1px dashed var(--accent-soft-border)}
+  .nt-head.drop-hot{background:var(--accent-soft-bg);box-shadow:inset 0 0 0 1.5px var(--accent)}
   .nt-head-btn{flex:1;min-width:0}
   .nt-head-chev{margin-top:6px}
   .nt-body{margin:2px 0 4px 6px;padding:2px 0 2px 6px;border-left:1px solid var(--border);border-radius:6px;min-width:0;transition:background .12s ease,box-shadow .12s ease}

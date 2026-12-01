@@ -2,6 +2,7 @@
   // The Cores page. Three views, chosen by the side-menu tree: all platforms (overview), one platform (its cores), one core (tabs + details).
   // A core opens on Files; the right-hand details panel can be hidden and the choice is remembered.
   import { onDestroy, tick } from 'svelte';
+  import { get } from 'svelte/store';
   import { open as pickFiles } from '@tauri-apps/plugin-dialog';
   import CoreDetailsTab from './CoreDetailsTab.svelte';
   import CoreFilesTab from './CoreFilesTab.svelte';
@@ -184,6 +185,7 @@
       })
     : [];
   $: visibleTabs = [
+    ...coreExts.map((ext): [string, string] => [ext.id, ext.label]),
     ['files', 'Files'],
     ['saves', 'Saves'],
     ...(capabilities?.has_screenshots ? [['screens', 'Screenshots']] : []),
@@ -191,9 +193,16 @@
       ? [['settings', 'Settings']]
       : []),
     ['core', 'Core'],
-    ...coreExts.map((ext): [string, string] => [ext.id, ext.label]),
   ] as [string, string][];
-  $: if (detail && !visibleTabs.some(([id]) => id === tab)) tab = 'files';
+  $: defaultTabId = coreExts.find((e) => e.defaultTab)?.id ?? 'files';
+  $: if (detail && !visibleTabs.some(([id]) => id === tab)) tab = defaultTabId;
+  $: if (detail && $coresSelection.core === detail.id && $coresSelection.tab) {
+    const req = $coresSelection.tab;
+    if (visibleTabs.some(([id]) => id === req)) {
+      tab = req;
+      coresSelection.update((s) => (s.tab === req ? { ...s, tab: undefined } : s));
+    }
+  }
   $: coreMediaPlatform = matchedLib?.media_platform || matchedLib?.platform || detail?.platforms[0]?.id || '';
   $: coreMediaRoot = card && coreMediaPlatform ? `${card.replace(/\/+$/, '')}/Assets/${coreMediaPlatform}/common` : '';
   $: pluginRenderCtx = {
@@ -290,6 +299,21 @@
       const res = await loadUnifiedCore(card, device, id);
       if (loadedFor !== key) return;
       unified = res;
+      const loadedExts = extensionsForCore({
+        device: res.device,
+        coreId: res.detail.id,
+        platformIds: res.detail.platforms.map((p) => p.id),
+        core: cores.find((c) => c.id === res.detail.id) ?? null,
+        musicFeatures: get(musicFeatures),
+      });
+      const sel = get(coresSelection);
+      const reqTab = sel.core === id ? sel.tab : undefined;
+      if (reqTab && (loadedExts.some((e) => e.id === reqTab) || ['files', 'saves', 'screens', 'settings', 'core'].includes(reqTab))) {
+        tab = reqTab;
+        coresSelection.update((s) => (s.tab === reqTab ? { ...s, tab: undefined } : s));
+      } else {
+        tab = loadedExts.find((e) => e.defaultTab)?.id ?? 'files';
+      }
       void enrichUnifiedCore(card, res, (patch) => {
         if (loadedFor === key && unified) {
           unified = { ...unified, ...patch };
