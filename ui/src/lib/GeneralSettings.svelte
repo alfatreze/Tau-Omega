@@ -10,7 +10,6 @@
     setPrefs,
   } from './tau-api';
   import type { MarkerStatus, Prefs, PrefsView } from './types';
-  import { confirmRealCard, developerTools } from './devStore';
   import { musicFeatures, musicFlagsConfig, setHarpMuddMode, setTauAlphaMode, type MusicCoreMode } from './musicFlagsStore';
   import { showToast } from './toastStore';
   import { Button, ToggleSwitch } from '@ui';
@@ -212,46 +211,6 @@
         </label>
       </div>
     </div>
-  </section>
-
-  <section class="gs-card" aria-labelledby="gs-dev-title">
-    <h2 id="gs-dev-title">Developer tools</h2>
-    <div class="ls-row gs-first">
-      <div>
-        <b>Show developer tools</b>
-        <small>
-          For people who build cores. Adds a card role (Real or Test) on the Card page and the Builds, Results, Check and Builder pages. Off by default; nothing changes for everyday use.
-        </small>
-      </div>
-      <div>
-        <ToggleSwitch
-          checked={prefs.developer_tools}
-          label="Show developer tools"
-          on:click={async () => {
-            const on = !prefs?.developer_tools;
-            await update({ developer_tools: on }, on ? 'Developer tools are on.' : 'Developer tools are off.');
-            developerTools.set(!!prefs?.developer_tools);
-          }}
-        />
-      </div>
-    </div>
-    {#if prefs.developer_tools}
-      <div class="ls-row">
-        <div>
-          <b>Ask for the card’s name before installing</b>
-          <small>
-            When installing onto a card marked as Real, type its name to confirm. Off by default: the reviewed plan and the Install button are the confirmation.
-          </small>
-        </div>
-        <div>
-          <ToggleSwitch
-            checked={$confirmRealCard}
-            label="Ask for the card’s name before installing"
-            on:click={() => confirmRealCard.update((v) => !v)}
-          />
-        </div>
-      </div>
-    {/if}
   </section>
 {:else if !errorMsg}
   <section class="gs-card"><p class="gs-loading">Loading preferences…</p></section>

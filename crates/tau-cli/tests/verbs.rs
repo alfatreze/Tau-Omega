@@ -22,32 +22,7 @@ fn run(args: &[&str]) -> (bool, serde_json::Value, String) {
 }
 
 #[test]
-fn report_code_reads_both_views_to_the_same_report() {
-    let (ok, grid, _) = run(&[
-        "report-code",
-        &data("screenshots/20261004_194856.png"),
-        "--json",
-    ]);
-    let (ok2, qr, _) = run(&[
-        "report-code",
-        &data("screenshots/20261004_194907.png"),
-        "--json",
-    ]);
-    assert!(ok && ok2);
-    assert_eq!(grid, qr);
-    assert_eq!(grid["profile"], "USER CHECK");
-}
-
-#[test]
-fn settings_and_halcyon_verbs_give_json() {
-    let (ok, v, _) = run(&[
-        "settings",
-        &data("interact_persist/check_all_passed.json"),
-        "--json",
-    ]);
-    assert!(ok);
-    assert!(v["settings"].as_array().is_some_and(|s| !s.is_empty()));
-    assert!(v["check_summary"].is_object());
+fn halcyon_verbs_give_json() {
     let (ok, v, _) = run(&[
         "halcyon-import",
         &data("halcyon/cans.txt"),
@@ -105,7 +80,7 @@ fn package_verbs_inspect_and_plan_without_writing() {
 
 #[test]
 fn errors_are_json_on_stderr_with_json() {
-    let (ok, _, e) = run(&["report-code", "/no/such.png", "--json"]);
+    let (ok, _, e) = run(&["package-inspect", "/no/such.zip", "--json"]);
     assert!(!ok);
     let v: serde_json::Value = serde_json::from_str(e.trim()).unwrap();
     assert!(

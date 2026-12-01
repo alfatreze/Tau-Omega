@@ -27,24 +27,6 @@ fn arg<'a>(a: &'a [String], what: &str) -> Result<&'a str, CliError> {
         .ok_or_else(|| CliError::Usage(format!("missing {what}")))
 }
 
-/// `tau report-code <screenshot.png>`: the report in a Pocket screenshot, whichever view (pixel grid or QR) it shows.
-pub fn report_code(a: &[String], j: bool) -> Result<(), CliError> {
-    let r = tau_core::taud::read_screenshot_report(arg(a, "a screenshot file")?)?;
-    emit(j, &r, || {
-        format!(
-            "{} · {} · {} tests{}",
-            r.profile,
-            r.verdict,
-            r.tests.len(),
-            r.entries
-                .build
-                .as_ref()
-                .map(|b| format!(" · firmware {} bitstream {}", b.firmware, b.bitstream))
-                .unwrap_or_default()
-        )
-    })
-}
-
 /// `tau screenshots <card-root>`: the Pocket screenshots on a card, newest first.
 pub fn screenshots(a: &[String], j: bool) -> Result<(), CliError> {
     let list = tau_core::screenshots::list_screenshots(Path::new(arg(a, "a card root")?))?;
@@ -54,31 +36,6 @@ pub fn screenshots(a: &[String], j: bool) -> Result<(), CliError> {
             .collect::<Vec<_>>()
             .join("\n")
     })
-}
-
-/// `tau settings <interact_persist.json>`: the saved settings of a core (and the Check summary when they hold one).
-pub fn settings(a: &[String], j: bool) -> Result<(), CliError> {
-    #[derive(Serialize)]
-    struct Out {
-        settings: Vec<tau_core::diag::PersistedSetting>,
-        check_summary: Option<tau_core::diag::CheckSummary>,
-    }
-    let path = arg(a, "an interact_persist.json file")?;
-    let settings = tau_core::diag::read_persisted_settings(path)?;
-    let check_summary = match tau_core::diag::read_check_summary(path) {
-        Ok(s) => Some(s),
-        Err(e) if e.code() == tau_core::ErrorCode::NotACheckSummary => None,
-        Err(e) => return Err(e.into()),
-    };
-    let n = settings.len();
-    emit(
-        j,
-        &Out {
-            settings,
-            check_summary,
-        },
-        || format!("{n} saved settings"),
-    )
 }
 
 /// `tau package-inspect <zip>`.

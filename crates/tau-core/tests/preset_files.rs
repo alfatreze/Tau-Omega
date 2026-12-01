@@ -120,52 +120,6 @@ fn a_new_key_on_the_meter_leaves_old_presets_working() {
     assert_eq!(applied.len(), specs.len());
 }
 
-#[test]
-fn the_real_capture_and_the_golden_layout_show_the_chosen_preset_by_name() {
-    use tau_core::{diag::read_persisted_settings, persist_layout};
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/persist_layout");
-    // The DEV 213 capture has no preset file chosen (MPID words are 0): nothing is invented for it.
-    let settings = read_persisted_settings(fixtures.join("dev213_interact_persist.json")).unwrap();
-    let view = persist_layout::describe(&settings);
-    assert_eq!(view.layout, persist_layout::Layout::V1);
-    assert!(
-        !view
-            .values
-            .iter()
-            .any(|v| v.label.starts_with("Meter slot") && v.label.ends_with(" preset")),
-        "{:?}",
-        view.values
-    );
-    // A word with preset id 4 chosen for slot 3 (word 15 bits 0..6 hold id + 1 = 5): shown by name when the resolver knows it.
-    let mut w = persist_layout::words_from_settings(&settings);
-    w[15] = persist_layout::NEW_MARK | 5;
-    let mut s2 = settings.clone();
-    for s in &mut s2 {
-        if let Some(word) = persist_layout::word_of(s.id) {
-            s.value = serde_json::json!(w[word]);
-        }
-    }
-    let named = persist_layout::describe_with_names(&s2, &|slot, id| {
-        (slot == 3 && id == 4).then(|| "AURORA".to_string())
-    });
-    let row = named
-        .values
-        .iter()
-        .find(|v| v.label == "Meter slot 3 preset")
-        .unwrap();
-    assert_eq!(row.text, "AURORA (id 4)");
-    let plain = persist_layout::describe(&s2);
-    assert_eq!(
-        plain
-            .values
-            .iter()
-            .find(|v| v.label == "Meter slot 3 preset")
-            .unwrap()
-            .text,
-        "preset id 4"
-    );
-}
-
 fn scratch_card(tag: &str) -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);

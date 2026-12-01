@@ -357,11 +357,20 @@ fn the_release_ships_its_seven_meters_as_a_v2_bin_that_omega_reads_and_the_pocke
             .to_vec()
         )
     );
+    const SHIPPED_METERS: [(u32, u16); 7] = [
+        (2_111_700_579, 1),
+        (339_397_504, 1),
+        (1_953_614_881, 1),
+        (1_477_607_476, 1),
+        (227_279_827, 1),
+        (400_951_158, 1),
+        (209_902_064, 1),
+    ];
     assert_eq!(parsed.fallback().unwrap().name, "WINAMP BARS");
     for (i, row) in parsed.rows.iter().enumerate() {
         assert_eq!(
             (row.id_hash, row.params_rev),
-            tau_core::persist_layout::SHIPPED_METERS[i],
+            SHIPPED_METERS[i],
             "{}",
             row.name
         );

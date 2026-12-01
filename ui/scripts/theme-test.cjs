@@ -84,8 +84,8 @@ function contrastRatio(rgb1, rgb2) {
   await openSettings();
 
   const tabs = await p.locator('.settings-tabs [role=tab]').allInnerTexts();
-  assert.deepEqual(tabs, ['General', 'Appearance', 'Music & Sync', 'Artwork', 'Diagnostics']);
-  ok('Settings is organized into General, Appearance, Music & Sync, Artwork, and Diagnostics tabs');
+  assert.deepEqual(tabs, ['General', 'Appearance', 'Music & Sync', 'Artwork']);
+  ok('Settings is organized into General, Appearance, Music & Sync, and Artwork tabs');
 
   // Switch to Appearance tab
   await p.getByRole('tab', { name: 'Appearance' }).click();

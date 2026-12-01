@@ -2,9 +2,6 @@ import { invoke } from './backend';
 import type { MeterPresetsView, PresetSet, PresetInstallPlan, PresetInstallReport, ManualClass, ManualInspect, ManualInspectArgs, RemoveFilesPlan, RemoveFilesReport, MigrationPlan, MigrationReport, MarkerStatus, IndexState, CoverFilePlan, LameStatus, RefreshPlan, RefreshReport, InstallPlan, InstallReport, RollbackReport, UpdateCheck, Downloaded, BackupPlan, ChangePlanView, ChangeResult, ChangeRequest, HistoryContext, HistoryEntry, Thumbnail, ConnectionInfo, EjectResult, ReadbackStatus, CardBreakdown, CoreRef, LibraryListing, Prefs, PrefsView, CapacityCheck, CheckSummary, Comparison, Core, JournalSummary, LibraryScan, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, ScreenshotEntry, Setting, SyncReport, TaudReport, ThemeInput, ThemeReport, AssetsInstallPlan, AssetsInstallReport, DiagView, HalcyonPreset, ApoImport, OmegaUpdate, CatalogResult, ArtKind, MetersOnCard, SettingsFile, SettingsDeletePlan, SettingsDeleteReport, FeedbackInfo, FeedbackSent, FeedbackSend, GalleryItem, RepoDetails, CoreUpdates, MarketplaceDownload, PlatformNode, CoreDetail, CoreFiles, CoreSettings, ScreenshotView, AddPlan, AddReport, AddDestination , CoreSuggestions, DisabledCore, StatePlan, StateReport, BuildsConfig, BuildScheme, SchemeField, SchemeTry, BuildList, ResultsView, RunNote, LintReport, CheckResult, CardCheckRow, CarryCandidate, CarryPlan, CarryReport, TemplateSource, BuildSpec, TemplateInfo, BuildPlan, BuildResult, NextName, TemplateViewData, Fit, LayoutView } from './types';
 
 export const inspectCard = (path: string) => invoke<Core[]>('inspect_card', { path });
-export const describePersistedLayout = (path: string) => invoke<LayoutView | null>('describe_persisted_layout', { path });
-export const readPersistedSettings = (path: string) => invoke<Setting[]>('read_persisted_settings', { path });
-export const readCheckSummary = (path: string) => invoke<CheckSummary | null>('read_check_summary', { path });
 export const planSync = (sources: string[], destination: string, embedCovers: boolean, artSidecarPal256: boolean) => invoke<Plan>('plan_sync', { sources, destination, embedCovers, artSidecarPal256 });
 export const previewArtSidecar = (coverSource: string) => invoke<string>('preview_art_sidecar', { coverSource });
 export const executeSync = (sources: string[], destination: string, confirmation: string, manifestPath: string, embedCovers: boolean, artSidecarPal256: boolean, jobId: string) => invoke<SyncReport>('execute_sync', { sources, destination, confirmation, manifestPath, embedCovers, artSidecarPal256, jobId });
@@ -38,9 +35,7 @@ export const planPackageInstall = (path: string, card: string) => invoke<Package
 export const executePackageInstall = (path: string, card: string, confirmation: string) => invoke<PackageReport>('execute_package_install', { path, card, confirmation });
 export const planRemoveCore = (card: string, coreId: string, keepMedia = true) => invoke<RemovePlan>('plan_remove_core', { card, coreId, keepMedia });
 export const executeRemoveCore = (card: string, coreId: string, confirmation: string, keepMedia = true) => invoke<RemoveReport>('execute_remove_core', { card, coreId, keepMedia, confirmation });
-export const readQrReport = (path: string) => invoke<TaudReport | null>('read_qr_report', { path });
 export const listScreenshots = (card: string) => invoke<ScreenshotEntry[]>('list_screenshots', { card });
-export const readImageDataUrl = (path: string) => invoke<string>('read_image_data_url', { path });
 export const readCoreIcon = (card: string, coreId: string) => invoke<string | null>('read_core_icon', { card, coreId });
 export const readPlatformImage = (card: string, platform: string) => invoke<string | null>('read_platform_image', { card, platform });
 export { cancelJob, newJobId, onProgress, errorMessage, explainError } from './backend';
@@ -60,7 +55,6 @@ export const getPrefs = () => invoke<PrefsView>('get_prefs');
 export const skipTracks = (mediaRoot: string) => invoke<import('./types').SkipTrack[]>('skip_tracks', { mediaRoot });
 export const skipDetail = (mediaRoot: string, rel: string) => invoke<import('./types').SkipDetail>('skip_detail', { mediaRoot, rel });
 export const skipSetEdit = (card: string, mediaRoot: string, rel: string, edit: import('./types').SkipEdit | null) => invoke<void>('skip_set_edit', { card, mediaRoot, rel, edit });
-export const persistNames = () => invoke<Record<string, string>>('persist_names');
 export const updateCheck = (card: string | null) => invoke<UpdateCheck | null>('update_check', { card });
 export const updateDownload = (tag: string, names: string[]) => invoke<Downloaded[]>('update_download', { tag, names });
 export const planCoreUpdate = (zip: string, card: string, allowDowngrade: boolean) => invoke<InstallPlan>('plan_core_update', { zip, card, allowDowngrade });
@@ -83,8 +77,6 @@ export const appearanceOpen = (path: string) => invoke<ThemeInput[]>('appearance
 export const appearanceExport = (themes: ThemeInput[], path: string, keepFrom: string | null = null) => invoke<number>('appearance_export', { themes, path, keepFrom });
 export const appearancePlanInstall = (themes: ThemeInput[], mediaRoot: string) => invoke<AssetsInstallPlan>('appearance_plan_install', { themes, mediaRoot });
 export const appearanceInstall = (themes: ThemeInput[], mediaRoot: string, confirmation: string, backup: string | null) => invoke<AssetsInstallReport>('appearance_install', { themes, mediaRoot, confirmation, backup });
-export const diagRead = (card: string) => invoke<DiagView>('diag_read', { card });
-export const diagZip = (card: string, destDir: string) => invoke<string>('diag_zip', { card, destDir });
 export const planSettingsMigration = (card: string, fromCore: string, toCore: string) => invoke<MigrationPlan>('plan_settings_migration', { card, fromCore, toCore });
 export const executeSettingsMigration = (card: string, fromCore: string, toCore: string, confirmation: string) => invoke<MigrationReport>('execute_settings_migration', { card, fromCore, toCore, confirmation });
 export const rollbackSettingsMigration = (card: string, report: MigrationReport) => invoke<void>('rollback_settings_migration', { card, report });
@@ -172,43 +164,6 @@ export const disabledCores = (card: string) => invoke<DisabledCore[]>('disabled_
 export const planCoreState = (card: string, ids: string[], enable: boolean) => invoke<StatePlan>('plan_core_state', { card, ids, enable });
 export const executeCoreState = (card: string, ids: string[], enable: boolean, confirmation: string, reasons: [string, string[]][]) => invoke<StateReport>('execute_core_state', { card, ids, enable, confirmation, reasons });
 export const coreKeep = (card: string, ids: string[], keep: boolean) => invoke<void>('core_keep', { card, ids, keep });
-
-export const cardRole = (card: string) => invoke<'real' | 'test'>('card_role', { card });
-export const setCardRole = (card: string, test: boolean) => invoke<'real' | 'test'>('set_card_role', { card, test });
-
-export const buildsConfig = () => invoke<BuildsConfig>('builds_config');
-export const setBuildsConfig = (dir: string | null, custom: BuildScheme[]) => invoke<BuildsConfig>('set_builds_config', { dir, custom });
-export const trySchemeOn = (field: SchemeField, template: string, coreId: string, shortname: string, version: string, file: string) => invoke<SchemeTry>('try_scheme', { field, template, coreId, shortname, version, file });
-export const buildsList = (card: string) => invoke<BuildList>('builds_list', { card });
-export const buildZip = (path: string) => invoke<string>('build_zip', { path });
-
-export const resultsScan = (card: string) => invoke<ResultsView>('results_scan', { card });
-export const setLastInstall = (card: string, stamp: string | null) => invoke<void>('set_last_install', { card, stamp });
-
-export const runNotesList = (card: string) => invoke<RunNote[]>('run_notes_list', { card });
-export const runNoteRecord = (card: string, zip: string, backupDir: string, filesWritten: number, stamp: string, lintOverrides: string[] = []) => invoke<RunNote>('run_note_record', { card, zip, backupDir, filesWritten, stamp, lintOverrides });
-export const lintPackage = (zip: string) => invoke<LintReport>('lint_package', { zip });
-export const runNoteText = (id: string, text: string) => invoke<RunNote>('run_note_text', { id, text });
-export const runNoteDelete = (id: string) => invoke<void>('run_note_delete', { id });
-export const runNoteAttach = (card: string, id: string, now: string) => invoke<RunNote>('run_note_attach', { card, id, now });
-export const runNoteReport = (id: string) => invoke<string>('run_note_report', { id });
-export const runNoteExport = (id: string, destDir: string) => invoke<string>('run_note_export', { id, destDir });
-
-export const checkSource = (path: string) => invoke<CheckResult>('check_source', { path });
-export const checkInstalled = (card: string, coreId: string) => invoke<CheckResult>('check_installed', { card, coreId });
-export const checkCard = (card: string) => invoke<CardCheckRow[]>('check_card', { card });
-
-export const carryCandidates = (card: string, newId: string, older: [string, string][]) => invoke<CarryCandidate[]>('carry_candidates', { card, newId, older });
-export const carryPlan = (card: string, fromId: string, toId: string, platform: string) => invoke<CarryPlan>('carry_plan', { card, fromId, toId, platform });
-export const carryExecute = (card: string, fromId: string, toId: string, platform: string, confirmation: string) => invoke<CarryReport>('carry_execute', { card, fromId, toId, platform, confirmation });
-
-export const builderTemplateInfo = (source: TemplateSource) => invoke<TemplateInfo>('builder_template_info', { source });
-export const builderPlan = (spec: BuildSpec) => invoke<BuildPlan>('builder_plan', { spec });
-export const builderBuild = (spec: BuildSpec, outDir: string | null) => invoke<BuildResult>('builder_build', { spec, outDir });
-export const builderNextName = (field: SchemeField, text: string) => invoke<NextName | null>('builder_next_name', { field, text });
-
-export const builderTemplateView = (source: TemplateSource) => invoke<TemplateViewData>('builder_template_view', { source });
-export const builderPreviewImage = (path: string, kind: 'icon' | 'banner', fit: Fit) => invoke<string>('builder_preview_image', { path, kind, fit });
 
 export const artworkListPacks = (force = false) => invoke<import('./types').ArtworkPacksState>('artwork_list_packs', { force });
 export const artworkSetEnabledPacks = (enabledIds: string[]) => invoke<string[]>('artwork_set_enabled_packs', { enabledIds });

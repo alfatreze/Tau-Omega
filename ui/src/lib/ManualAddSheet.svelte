@@ -91,7 +91,7 @@
   {#if step === 'review'}
     <ul class="ma-basket-list" aria-label="Cores to install">{#each basket as b (b.zip)}<li>{b.name} <small>{b.version}</small></li>{/each}</ul>
     {#if !installed}<div class="ma-actions"><Button variant="ghost" on:click={() => (step = 'source')}>Add another core</Button></div>{/if}
-    <UpdatePlanView zips={basket.map((b) => b.zip)} cardPath={card} lintGate={false} on:installed={onInstalled} />
+    <UpdatePlanView zips={basket.map((b) => b.zip)} cardPath={card} on:installed={onInstalled} />
   {/if}
   {#if step === 'source' || step === 'reading'}
     <div class="ma-choices">
@@ -166,7 +166,7 @@
     {#if !installed}<label class="ma-check ma-trust"><input type="checkbox" bind:checked={trust} disabled={!!blocked || lintBlocked} /> I trust this source <small>(asked every time, never remembered)</small></label>{/if}
     <div class="ma-actions"><Button variant="ghost" on:click={() => (step = 'source')}>Back</Button>{#if !installed}<Button variant="ghost" disabled={!trust || !!blocked || lintBlocked} on:click={addAnother} title="Keep this core on a list and add another, then install them all at once">Add another core</Button>{/if}</div>
     {#if trust && !blocked}
-      <UpdatePlanView zips={[...basket.map((b) => b.zip), result.zip_path]} cardPath={card} lintGate={false} knownOverrides={override ? result.lint.findings.filter((f) => f.severity === 'Error').map((f) => `${f.id}: ${f.message}`) : []} on:installed={onInstalled} />
+      <UpdatePlanView zips={[...basket.map((b) => b.zip), result.zip_path]} cardPath={card} on:installed={onInstalled} />
     {/if}
   {/if}
 </Modal>

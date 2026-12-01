@@ -1,0 +1,91 @@
+<script lang="ts">
+  // Modular per-system alerts & updaters host.
+  // Renders card-level alerts and updaters scoped to the systems actually installed/active,
+  // plus app-wide Omega self-update notice.
+  import { Button } from '@ui';
+  import CardMarkerPrompt from './CardMarkerPrompt.svelte';
+  import SettingsFileWarning from './SettingsFileWarning.svelte';
+  import DisableCoresDialog from './DisableCoresDialog.svelte';
+  import UpdateBanner from './UpdateBanner.svelte';
+  import OmegaUpdate from './OmegaUpdate.svelte';
+  import { firmwareStatus } from './tau-api';
+  import { cardDevice, cardTargetInspectStore } from './systemStore';
+  import { installedSystemUpdaters } from './systemUpdaters';
+  import type { Core, FirmwareCardStatus } from './types';
+
+  export let path = '';
+  export let cores: Core[] = [];
+  export let openPackage: (zipPath: string) => void;
+  export let changed: () => void = () => {};
+  export let openFirmware: (systemId: 'analogue_pocket' | 'game_bub' | 'dspico') => void = () => {};
+
+  $: hasPocket = $installedSystemUpdaters.some((u) => u.id === 'analogue_pocket');
+  $: hasGameBub = $installedSystemUpdaters.some((u) => u.id === 'game_bub');
+  $: hasDspico = $installedSystemUpdaters.some((u) => u.id === 'dspico');
+
+  $: activeHardware = $cardTargetInspectStore?.hardware_id ?? $cardDevice?.device ?? 'analogue_pocket';
+  $: isPocketCard = activeHardware === 'analogue_pocket';
+
+  let gbStatus: FirmwareCardStatus | null = null;
+  let lastGbKey = '';
+  $: if (hasGameBub && `${path}|${activeHardware}` !== lastGbKey) {
+    lastGbKey = `${path}|${activeHardware}`;
+    firmwareStatus(path || null, 'game_bub')
+      .then((s) => {
+        gbStatus = s;
+      })
+      .catch(() => {
+        gbStatus = null;
+      });
+  } else if (!hasGameBub) {
+    gbStatus = null;
+  }
+
+  $: gbUf2Ready = !!gbStatus?.uf2_drives.length;
+  $: gbMinFw = gbStatus?.required_min_firmware ?? null;
+</script>
+
+{#if hasPocket && isPocketCard}
+  <CardMarkerPrompt card={path} />
+  <SettingsFileWarning card={path} />
+  <DisableCoresDialog card={path} ready={cores.length > 0} {changed} />
+  <UpdateBanner card={path} {openPackage} />
+{/if}
+
+{#if hasGameBub && (gbUf2Ready || (activeHardware === 'game_bub' && gbMinFw))}
+  <div class="sys-alert-bar" role="status" data-system-alert="game_bub">
+    <span>
+      {#if gbUf2Ready}
+        Game Bub USB update drive (<code>{gbStatus?.uf2_drives[0]?.label}</code>) connected and ready to flash.
+      {:else}
+        Installed Game Bub cores require firmware <strong>{gbMinFw}+</strong>.
+      {/if}
+    </span>
+    <span class="sys-alert-actions">
+      <Button variant="primary" size="sm" on:click={() => openFirmware('game_bub')}>
+        Open Game Bub updater
+      </Button>
+    </span>
+  </div>
+{/if}
+
+{#if hasDspico && activeHardware === 'dspico' && $cardTargetInspectStore}
+  <div class="sys-alert-bar" role="status" data-system-alert="dspico">
+    <span>
+      DSpico card active ({$cardTargetInspectStore.rom_count} ROMs). Connect DSpico in RP2040 bootloader mode (<code>RPI-RP2</code>) or manage Pico Loader from the DSpico updater.
+    </span>
+    <span class="sys-alert-actions">
+      <Button variant="ghost" size="sm" on:click={() => openFirmware('dspico')}>
+        DSpico updater
+      </Button>
+    </span>
+  </div>
+{/if}
+
+<OmegaUpdate />
+
+<style>
+  .sys-alert-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:12px 16px 14px;padding:12px 16px;border:1px solid var(--border-strong);border-radius:10px;background:var(--info-bg);color:var(--text);font-size:13px;line-height:1.5}
+  .sys-alert-actions{display:flex;gap:8px}
+  code{font-size:12px}
+</style>

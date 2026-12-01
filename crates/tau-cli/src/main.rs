@@ -10,8 +10,8 @@ use std::{
 };
 use tau_core::sync::{self, CopyState, SyncPlan};
 use tau_core::{
-    TauError, Warning, build_index, compare, diagnostics, inspect_card, parse, root_prefix,
-    scan_dir, synth, verify,
+    TauError, Warning, build_index, compare, inspect_card, parse, root_prefix, scan_dir, synth,
+    verify,
 };
 
 /// A CLI-boundary error: either an argument-parsing mistake (no engine code)
@@ -48,7 +48,7 @@ impl fmt::Display for CliError {
 
 fn usage() {
     eprintln!(
-        "Tau Omega CLI\n\nRead-only: cards, scan, verify, report, compare, diag\nApp parity (all take --json; errors then print an error object (code, message) as JSON on stderr): report-code <png> | screenshots <card> | settings <interact_persist.json> | package-inspect <zip> | package-plan <zip> --card <root> | package-install <zip> --card <root> --confirm <plan-id> --yes | library-health <media-root> | library-refresh-plan <media-root> | covers-plan <media-root> | halcyon-import <apo.txt> --name N | halcyon-show <tau-assets.bin>\nNetwork (one GET of the public release list; nothing is installed): update-check [--card <root>] | update-download <tag> <zip-name>... --out <folder> (verified against the release's checksums)\nCores on a card (read-only): cores <card> | core-detail <card> <id> | core-files <card> <id> | core-settings <card> <id> | core-screens <card> <id>\nAdd files to a core (plan first): core-add-plan <card> <id> <files or folders...> [--to shared|core] [--platform id] [--replace] | core-add <card> <id> <files...> --confirm <plan-id> --yes [--replace --backup-dir <folder outside the card>]\nCore marketplace (openFPGA Library, read-only; nothing is written to a card): catalog [--search words] [--category c] [--license yes|no] [--sort name|newest] [--limit n] [--refresh] | catalog-core <id> [--version v] | core-updates <card-root> | core-download <id> --out <folder> [--version v] (downloads the newest release zip, checks size and checksum, vets it; install it with package-plan / package-install)\nChanging things (plan first, then the same command with --confirm <plan-id> --yes; replacing files needs --backup-dir <folder outside the card>): remove-plan|remove <card> --core <id> [--delete-media] | update-plan|update <zip> --card <root> [--allow-downgrade] | update-undo <card-root> --backup <backup-dir> | library-refresh <media-root> | covers <media-root> | changes-plan|changes <media-root> [--request r.json] [--library <dir>] [--add <album>] [--remove <album>] (changes also needs --manifest <journal.json>) | theme-check <theme.json> | theme-show <tau-assets.bin> | assets-plan|assets-install <media-root> [--themes t.json] [--presets p.json]\nMeter presets (tau-presets/ files; the registry is Tau Alpha's meters_schema.json or the lab drop's lab-data.json): meter-presets-show <media-root> --registry R | meter-presets-plan <media-root> --registry R --sets sets.json | meter-presets-install <media-root> --registry R --sets sets.json --confirm <plan-id> --backup-dir <outside the card> --yes\nDiagnostics: tau diag <card-root> [--limit N] [--zip <host-folder>]   (reads Check results, QR/pixel-grid screenshots and core checksums; --zip writes the diagnostics zip to a folder OUTSIDE the card, nothing is uploaded)\nCompare: tau compare <Assets/platform/common> --with <Assets/platform/common>\nCore copy: tau core-copy-plan <source-common> --dest <destination-common>\n           tau core-copy <source-common> --dest <destination-common> --confirm <plan-id> --yes --manifest report.json\nCore move: tau core-move <source-common> --dest <destination-common> --confirm <plan-id> --confirm-delete <plan-id> --backup-dir <host-folder> --yes --manifest report.json\nIndex: tau index <common> --out <file> --yes\nSync: tau plan <sources...> --dest <Assets/platform/common> [--mirror] [--embed-cover] [--no-art-sidecar] [--no-convert] [--replaygain off|add|rebuild] [--convert-mode auto|manual --max-rate 44100|48000 --flac-bits 16|24 --mp3-quality v0..v9|b128..b320 --reduce-playable] [--lame <path>]\n      tau sync <sources...> --dest <Assets/platform/common> --confirm <plan-id> --yes --manifest report.json [same options as plan]\n      mirror additionally needs --confirm-delete <plan-id> --backup-dir <host-folder>.\n\nSync never changes a source. --embed-cover adds a reviewed baseline JPEG to MP3/FLAC destination copies only. Cover files (tau-art/cover_128.pal256.timg, from a folder image or the art embedded in the tracks) are always written per album; --no-art-sidecar turns that off. Files the Pocket cannot play are converted by default (FLAC for lossless, MP3 through your own lame for lossy; --no-convert leaves them out) and missing ReplayGain tags are added to the copies (--replaygain)."
+        "Tau Omega CLI\n\nRead-only: cards, scan, verify, report, compare\nApp parity (all take --json; errors then print an error object (code, message) as JSON on stderr): screenshots <card> | package-inspect <zip> | package-plan <zip> --card <root> | package-install <zip> --card <root> --confirm <plan-id> --yes | library-health <media-root> | library-refresh-plan <media-root> | covers-plan <media-root> | halcyon-import <apo.txt> --name N | halcyon-show <tau-assets.bin>\nNetwork (one GET of the public release list; nothing is installed): update-check [--card <root>] | update-download <tag> <zip-name>... --out <folder> (verified against the release's checksums)\nCores on a card (read-only): cores <card> | core-detail <card> <id> | core-files <card> <id> | core-settings <card> <id> | core-screens <card> <id>\nAdd files to a core (plan first): core-add-plan <card> <id> <files or folders...> [--to shared|core] [--platform id] [--replace] | core-add <card> <id> <files...> --confirm <plan-id> --yes [--replace --backup-dir <folder outside the card>]\nCore marketplace (openFPGA Library, read-only; nothing is written to a card): catalog [--search words] [--category c] [--license yes|no] [--sort name|newest] [--limit n] [--refresh] | catalog-core <id> [--version v] | core-updates <card-root> | core-download <id> --out <folder> [--version v] (downloads the newest release zip, checks size and checksum, vets it; install it with package-plan / package-install)\nChanging things (plan first, then the same command with --confirm <plan-id> --yes; replacing files needs --backup-dir <folder outside the card>): remove-plan|remove <card> --core <id> [--delete-media] | update-plan|update <zip> --card <root> [--allow-downgrade] | update-undo <card-root> --backup <backup-dir> | library-refresh <media-root> | covers <media-root> | changes-plan|changes <media-root> [--request r.json] [--library <dir>] [--add <album>] [--remove <album>] (changes also needs --manifest <journal.json>) | theme-check <theme.json> | theme-show <tau-assets.bin> | assets-plan|assets-install <media-root> [--themes t.json] [--presets p.json]\nMeter presets (tau-presets/ files; the registry is Tau Alpha's meters_schema.json or the lab drop's lab-data.json): meter-presets-show <media-root> --registry R | meter-presets-plan <media-root> --registry R --sets sets.json | meter-presets-install <media-root> --registry R --sets sets.json --confirm <plan-id> --backup-dir <outside the card> --yes\nCompare: tau compare <Assets/platform/common> --with <Assets/platform/common>\nCore copy: tau core-copy-plan <source-common> --dest <destination-common>\n           tau core-copy <source-common> --dest <destination-common> --confirm <plan-id> --yes --manifest report.json\nCore move: tau core-move <source-common> --dest <destination-common> --confirm <plan-id> --confirm-delete <plan-id> --backup-dir <host-folder> --yes --manifest report.json\nIndex: tau index <common> --out <file> --yes\nSync: tau plan <sources...> --dest <Assets/platform/common> [--mirror] [--embed-cover] [--no-art-sidecar] [--no-convert] [--replaygain off|add|rebuild] [--convert-mode auto|manual --max-rate 44100|48000 --flac-bits 16|24 --mp3-quality v0..v9|b128..b320 --reduce-playable] [--lame <path>]\n      tau sync <sources...> --dest <Assets/platform/common> --confirm <plan-id> --yes --manifest report.json [same options as plan]\n      mirror additionally needs --confirm-delete <plan-id> --backup-dir <host-folder>.\n\nSync never changes a source. --embed-cover adds a reviewed baseline JPEG to MP3/FLAC destination copies only. Cover files (tau-art/cover_128.pal256.timg, from a folder image or the art embedded in the tracks) are always written per album; --no-art-sidecar turns that off. Files the Pocket cannot play are converted by default (FLAC for lossless, MP3 through your own lame for lossy; --no-convert leaves them out) and missing ReplayGain tags are added to the copies (--replaygain)."
     );
 }
 fn main() -> ExitCode {
@@ -69,10 +69,7 @@ fn main() -> ExitCode {
         "index" => index(&args, json),
         "verify" => check(&args, json),
         "report" => report(&args, json),
-        "diag" => diag(&args, json),
-        "report-code" => app_verbs::report_code(&args, json),
         "screenshots" => app_verbs::screenshots(&args, json),
-        "settings" => app_verbs::settings(&args, json),
         "package-inspect" => app_verbs::package_inspect(&args, json),
         "package-plan" => app_verbs::package_plan(&args, json),
         "package-install" => app_verbs::package_install(&args, json),
@@ -394,37 +391,6 @@ fn report(a: &[String], j: bool) -> Result<(), CliError> {
             index.counts.playlists,
             index.build_id
         );
-    }
-    Ok(())
-}
-fn diag(a: &[String], j: bool) -> Result<(), CliError> {
-    let card = Path::new(a.first().ok_or("diag needs a card root")?);
-    let limit = match value(a, "--limit") {
-        Some(n) => n.parse::<usize>().map_err(|_| "--limit needs a number")?,
-        None => 0,
-    };
-    let reading = diagnostics::read(card, limit)?;
-    if let Some(dest) = value(a, "--zip") {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let zip = diagnostics::create_zip(&reading, card, Path::new(dest), now)?;
-        if j {
-            println!(r#"{{"zip":{}}}"#, q(&zip.to_string_lossy()));
-        } else {
-            println!(
-                "{}\nwrote {}",
-                diagnostics::summary_markdown(&reading),
-                zip.display()
-            );
-        }
-    } else if j {
-        return Err(
-            "--json needs --zip (the structured report is report.json inside the zip)".into(),
-        );
-    } else {
-        println!("{}", diagnostics::summary_markdown(&reading));
     }
     Ok(())
 }

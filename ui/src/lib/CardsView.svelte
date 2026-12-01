@@ -8,16 +8,11 @@
   import { checkStorageCapacity, listScreenshots } from './tau-api';
   import { plural, size } from './coresFormat';
   import type { VolumeSpace } from './types';
-  import { developerTools, confirmRealCard, roleOf, refreshRole, markTestCard, cardLabel } from './devStore';
-  import { errorMessage } from './backend';
   import FirmwarePanel from './FirmwarePanel.svelte';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
   import { cardBindingStore, cardDevice, cardTargetInspectStore, openCardWizard } from './systemStore';
   import type { Core } from './types';
-  $: if ($developerTools && path) void refreshRole(path);
   $: disabledCount = $coresTreeStore.reduce((n, p) => n + p.cores.filter((c) => c.disabled).length, 0);
-  let roleBusy = false; let roleNote = '';
-  async function toggleRole(test: boolean) { roleBusy = true; roleNote = ''; try { await markTestCard(path, test); roleNote = test ? 'Marked as a test card.' : 'This card is a Real card again.'; } catch (e) { roleNote = `Nothing was changed. ${errorMessage(e)}`; } finally { roleBusy = false; } }
   export let cardMounted: boolean | null = null; export let ejectedSafely = ''; export let path = '';
   export let knownCards: string[] = []; export let notice = '';
   export let cores: Core[] = [];
@@ -153,12 +148,6 @@
           <div class="sum-space"><div class="sum-bar" role="img" aria-label={`${size(usedBytes)} used of ${size(space.total_bytes)}, ${size(space.available_bytes)} free`}><span style={`width:${usedPct}%`}></span></div>
             <p>{size(usedBytes)} used of {size(space.total_bytes)} · <strong>{size(space.available_bytes)} free</strong></p></div>
         {/if}
-        {#if $developerTools}
-          <h3 class="sum-h">Card role</h3>
-          <div class="role-row"><p><strong>{$roleOf.role === 'test' ? 'Test card' : 'Real card'}</strong> <small>{$roleOf.role === 'test' ? 'Dev installs go through the usual reviewed plan.' : ($confirmRealCard ? 'Installing onto it asks you to type its name first.' : 'Installs go through the usual reviewed plan.')}</small></p>
-            <Button variant="ghost" size="sm" role="switch" ariaChecked={$roleOf.role === 'test'} ariaLabel="This is a test card" disabled={roleBusy} on:click={() => toggleRole($roleOf.role !== 'test')}>{$roleOf.role === 'test' ? 'Make this a Real card' : 'This is a test card'}</Button></div>
-          <p class="sum-note">Saved as a small hidden file, <code>.omega-role</code>, at the card’s root, so the role follows the card. A card without it is always treated as Real.{roleNote ? ' ' + roleNote : ''}</p>
-        {/if}
         {#if needing.length}
           <h3 class="sum-h">Needs attention</h3>
           <ul class="sum-list" aria-label="Cores that need a file">{#each needing as c (c.id)}<li><Button variant="ghost" size="sm" className="sum-row-btn" on:click={() => openCore(c.id)}><strong>{c.shortname}</strong> <small>{c.platformName} · needs {plural(c.missing, 'file')}</small></Button></li>{/each}</ul>
@@ -189,7 +178,6 @@
   .sum-space{margin:12px 0 0}.sum-space p{margin:6px 0 0;font-size:12.5px;color:var(--text-secondary)}.sum-bar{height:8px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);overflow:hidden}.sum-bar span{display:block;height:100%;background:var(--accent-solid)}
   .sum-link{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--warn-text);cursor:pointer;text-align:left}.sum-link small{font-size:11.5px;font-weight:400;color:var(--warn-text)}.sum-link:hover{text-decoration:underline}.sum-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .sum-actions{display:flex;gap:4px}
-  .role-row{display:flex;justify-content:space-between;align-items:center;gap:12px}.role-row p{margin:0;font-size:13px}.role-row small{color:var(--text-muted);font-size:12px;margin-left:6px}.sum-note{font-size:11.5px;color:var(--text-muted);margin:6px 0 0}
   .sum-h{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.sum-ok{font-size:13px;color:var(--accent-soft-text);margin:10px 0 0}
   .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list :global(.sum-row-btn){width:100%;justify-content:flex-start;text-align:left;gap:8px}.sum-list small{color:var(--text-muted);font-size:12px}
   .card-bind-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elevated);font-size:13px}

@@ -17,14 +17,9 @@ pub(crate) fn test_uniq() -> u128 {
 }
 
 pub mod breakdown;
-pub mod build_series;
-pub mod builder;
-pub mod builds;
 pub mod card_name;
-pub mod card_role;
 pub mod card_tidy;
 pub mod cardlayout;
-pub mod carry;
 pub mod catalog;
 pub mod catalog_release;
 pub mod changes;
@@ -51,8 +46,6 @@ pub use tau_engine::{
     bound_artifacts, device, durability, identity, library_source, patch, platforms, plugin,
     policy, staging,
 };
-pub mod diag;
-pub mod diagnostics;
 pub mod duplicates;
 pub mod file_purpose;
 pub mod firmware;
@@ -73,7 +66,6 @@ pub mod ledger_host;
 pub mod manual_registry;
 pub mod manual_source;
 pub mod marker;
-pub mod menu_symptoms;
 pub mod meter_bin;
 pub mod meter_install;
 pub mod meter_package;
@@ -83,7 +75,6 @@ pub mod meter_settings;
 pub mod meters_on_card;
 pub mod name_sidecar;
 pub mod package;
-pub mod persist_layout;
 pub mod playlist;
 pub mod preset_files;
 pub mod preset_install;
@@ -92,8 +83,6 @@ pub mod refresh;
 pub mod release_check;
 pub mod remove;
 pub mod repo_info;
-pub mod results;
-pub mod run_notes;
 pub mod screenshots;
 pub mod settings_migrate;
 pub mod storage;
@@ -101,11 +90,9 @@ pub mod sync;
 pub mod tagedit;
 mod tags;
 pub mod tau_source;
-pub mod taud;
 pub mod taxonomy;
 pub mod trim;
 use tags::{mp3_seconds, read_flac, read_id3v1, read_id3v2};
-pub mod tpg;
 pub mod update;
 pub mod workbench;
 

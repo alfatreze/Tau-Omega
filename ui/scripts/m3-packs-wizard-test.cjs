@@ -36,8 +36,14 @@ const ok = (msg) => {
     else if (text.includes('[dev-mock] unmocked')) errors.push(`console.warn: ${text}`);
   });
 
-  // 1. Marketplace: Cores default + Systems & Packs management
+  // 1. Marketplace: Cores default + Systems & Packs management + modular FirmwarePanel gating
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
+  const fwPanel = p.locator('[data-testid="firmware-panel"]');
+  await fwPanel.waitFor({ state: 'visible' });
+  const initialUpdaterLabels = await fwPanel.getByRole('group', { name: 'Installed system updaters' }).locator('button').allInnerTexts();
+  assert.deepEqual(initialUpdaterLabels.map((s) => s.trim()), ['Pocket']);
+  ok('FirmwarePanel initially lists only Pocket when optional packs are disabled');
+
   await p.locator('#sidebar nav > button', { hasText: /^Marketplace/ }).click();
   await p.locator('#market-title').waitFor({ state: 'visible' });
 
@@ -76,6 +82,36 @@ const ok = (msg) => {
   });
   ok('Enabling DSpico enables both DSpico and Pico Loader');
 
+  // FirmwarePanel dynamically exposes Pocket + DSpico (without Game Bub yet)
+  await p.locator('#sidebar nav > button', { hasText: /^Card$/ }).click();
+  await fwPanel.waitFor({ state: 'visible' });
+  const twoUpdaters = await fwPanel.getByRole('group', { name: 'Installed system updaters' }).locator('button').allInnerTexts();
+  assert.equal(twoUpdaters.length, 2);
+  assert.ok(twoUpdaters[0].includes('Pocket') && twoUpdaters[1].includes('DSpico'));
+  assert.ok(!twoUpdaters.some((t) => t.includes('Game Bub')), 'Game Bub updater hidden while disabled');
+  await fwPanel.getByRole('group', { name: 'Installed system updaters' }).getByRole('button', { name: /DSpico/ }).click();
+  assert.match(await fwPanel.locator('#fw-title').innerText(), /DSpico firmware/);
+  assert.match(await fwPanel.innerText(), /RPI-RP2/);
+  await fwPanel.getByRole('group', { name: 'Installed system updaters' }).getByRole('button', { name: /Pocket/ }).click();
+  assert.match(await fwPanel.locator('#fw-title').innerText(), /Analogue Pocket firmware/);
+  ok('FirmwarePanel switches between Pocket and DSpico when DSpico is enabled');
+
+  // Enable Game Bub too and verify FirmwarePanel exposes all 3 modules
+  await p.locator('#sidebar nav > button', { hasText: /^Marketplace/ }).click();
+  await p.getByRole('tab', { name: 'Systems & Packs' }).click();
+  await gamebubCard.getByRole('button', { name: 'Enable' }).click();
+  await p.waitForFunction(() =>
+    (document.querySelector('[data-testid="pack-card-game_bub"]')?.textContent ?? '').includes('Enabled'),
+  );
+  await p.locator('#sidebar nav > button', { hasText: /^Card$/ }).click();
+  await fwPanel.waitFor({ state: 'visible' });
+  const threeUpdaters = await fwPanel.getByRole('group', { name: 'Installed system updaters' }).locator('button').allInnerTexts();
+  assert.equal(threeUpdaters.length, 3);
+  await fwPanel.getByRole('group', { name: 'Installed system updaters' }).getByRole('button', { name: /Game Bub/ }).click();
+  assert.match(await fwPanel.locator('#fw-title').innerText(), /Game Bub firmware/);
+  assert.match(await fwPanel.innerText(), /USB update drive not connected/);
+  ok('FirmwarePanel exposes and switches to Game Bub once Game Bub pack is enabled');
+
   // 2. Card Setup Wizard + DSpico Card View (?card=/Volumes/DSPICO)
   await p.goto(`${baseUrl}?card=${encodeURIComponent('/Volumes/DSPICO')}`, { waitUntil: 'networkidle' });
   const wizDialog = p.getByRole('dialog', { name: 'Identify & confirm card system' });
@@ -105,6 +141,15 @@ const ok = (msg) => {
   assert.ok(!summaryText.includes('0 cores installed'), 'Does not render multi-core 0 cores installed');
   ok('Confirming DSpico renders descriptor target summary in CardsView');
 
+  // SystemAlertsHost renders scoped DSpico banner and omits Pocket / Game Bub alerts
+  const dspicoAlert = p.locator('[data-system-alert="dspico"]');
+  await dspicoAlert.waitFor({ state: 'visible' });
+  assert.match(await dspicoAlert.innerText(), /DSpico card active \(14 ROMs\)/);
+  assert.equal(await p.locator('[data-system-alert="game_bub"]').count(), 0);
+  await dspicoAlert.getByRole('button', { name: 'DSpico updater' }).click();
+  assert.match(await fwPanel.locator('#fw-title').innerText(), /DSpico firmware/);
+  ok('SystemAlertsHost renders scoped DSpico alert banner and links to DSpico updater');
+
   // Change system re-opens wizard and Escape closes it
   await p.locator('[data-testid="card-bind-bar"]').getByRole('button', { name: 'Change system' }).click();
   await wizDialog.waitFor({ state: 'visible' });
@@ -127,6 +172,21 @@ const ok = (msg) => {
   await wizDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await wizDialog.waitFor({ state: 'hidden' });
   ok('Blank card wizard supports hardware selection and Keep existing vs Prepare card folders');
+
+  // Confirming Game Bub on blank card switches SystemAlertsHost to scoped Game Bub banner
+  await p.locator('[data-testid="card-bind-bar"]').getByRole('button', { name: 'Change system' }).click();
+  await wizDialog.waitFor({ state: 'visible' });
+  await wizDialog.getByLabel('Hardware device').selectOption('game_bub');
+  await wizDialog.getByRole('button', { name: 'Confirm system' }).click();
+  await wizDialog.waitFor({ state: 'hidden' });
+  const gamebubAlert = p.locator('[data-system-alert="game_bub"]');
+  await gamebubAlert.waitFor({ state: 'visible' });
+  assert.match(await gamebubAlert.innerText(), /1\.0\.3\+/);
+  assert.equal(await p.locator('[data-system-alert="dspico"]').count(), 0);
+  await gamebubAlert.getByRole('button', { name: 'Open Game Bub updater' }).click();
+  await fwPanel.getByRole('group', { name: 'Installed system updaters' }).getByRole('button', { name: /Game Bub/ }).click();
+  assert.match(await fwPanel.locator('#fw-title').innerText(), /Game Bub firmware/);
+  ok('SystemAlertsHost switches to scoped Game Bub alert banner when Game Bub target is active');
 
   // 4. Library 1G1R, RomM Connect, and 3-Way Save Sync
   await p.goto(baseUrl, { waitUntil: 'networkidle' });

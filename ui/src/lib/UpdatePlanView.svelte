@@ -4,30 +4,20 @@
   import { createEventDispatcher } from 'svelte';
   import { Badge, Button } from '@ui';
   import SettingsMigration from './SettingsMigration.svelte';
-  import { planCoreUpdate, executeCoreUpdate, rollbackCoreUpdate, lintPackage } from './tau-api';
-  import LintFindings from './LintFindings.svelte';
+  import { planCoreUpdate, executeCoreUpdate, rollbackCoreUpdate } from './tau-api';
   import { plural } from './coresFormat';
   import { errorMessage } from './backend';
-  import { developerTools, confirmRealCard, roleOf, refreshRole, cardLabel, markInstalled } from './devStore';
-  import type { InstallPlan, InstallReport, LintReport, UpdateAssessment, UpdateVerdict } from './types';
+  import type { InstallPlan, InstallReport, UpdateAssessment, UpdateVerdict } from './types';
   /** The package zip (or several) and the card folder chosen on the page above. */
   export let zipPath = ''; export let cardPath = ''; export let zips: string[] = [];
-  /** Developer tools run the core check before an install and block on errors unless overridden. A caller that already shows it (manual add) turns this off. */
-  export let lintGate = true;
-  /** Errors the caller already showed and the developer overrode (manual add), to be recorded in the run note. */
-  export let knownOverrides: string[] = [];
 
-  type Row = { zip: string; plan: InstallPlan | null; error: string; lint: LintReport | null; lintNote: string; down: boolean; report: InstallReport | null; failed: string };
+  type Row = { zip: string; plan: InstallPlan | null; error: string; down: boolean; report: InstallReport | null; failed: string };
   const dispatch = createEventDispatcher<{ installed: void }>();
-  let rows: Row[] = []; let busy = false; let notice = ''; let override = false; let typed = ''; let confirmUndo = false; let undone = 0; let lastKey = '';
+  let rows: Row[] = []; let busy = false; let notice = ''; let confirmUndo = false; let undone = 0; let lastKey = '';
   let migrateFrom: string[] = []; let migrateTo: string[] = [];
+  const cardLabel = (card: string) => card.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? card;
 
   $: targets = zips.length ? zips : zipPath.trim() ? [zipPath] : [];
-  $: gating = $developerTools && lintGate;
-  // Only when asked for (developer tools, Settings > "Ask for the card's name"), installing onto a Real card needs its name typed first.
-  $: if ($developerTools && cardPath) void refreshRole(cardPath);
-  $: needName = $developerTools && $confirmRealCard && !($roleOf.card === cardPath && $roleOf.role === 'test');
-  $: nameOk = !needName || typed.trim().toLowerCase() === cardLabel(cardPath).toLowerCase();
   // the review starts by itself: no separate "review" step to press
   $: { const key = JSON.stringify([targets, cardPath]); if (key !== lastKey && cardPath.trim() && targets.length) { lastKey = key; void review(); } }
 
@@ -41,12 +31,11 @@
   }
 
   async function review() {
-    busy = true; notice = ''; override = false; undone = 0; confirmUndo = false;
+    busy = true; notice = ''; undone = 0; confirmUndo = false;
     const keep = new Map(rows.map((r) => [r.zip, r.down]));
-    const next: Row[] = targets.map((zip) => ({ zip, plan: null, error: '', lint: null, lintNote: '', down: keep.get(zip) ?? false, report: null, failed: '' }));
+    const next: Row[] = targets.map((zip) => ({ zip, plan: null, error: '', down: keep.get(zip) ?? false, report: null, failed: '' }));
     rows = next;
     await Promise.all(next.map(async (r) => {
-      if (gating) { try { r.lint = await lintPackage(r.zip); } catch (e) { r.lintNote = `The core check could not run: ${errorMessage(e)}`; } }
       try { r.plan = await planCoreUpdate(r.zip, cardPath, r.down); } catch (e) { r.error = errorMessage(e); }
     }));
     rows = next; busy = false;
@@ -55,8 +44,6 @@
 
   $: installable = rows.filter((r) => r.plan && !r.plan.refused && !r.plan.nothing_to_do && !r.report);
   $: finished = rows.some((r) => r.report || r.failed);
-  $: errors = rows.reduce((n, r) => n + (r.lint?.errors ?? 0), 0);
-  $: lintBlocked = gating && errors > 0 && !override;
   $: files = installable.reduce((n, r) => n + (r.plan?.files.new_files ?? 0) + (r.plan?.files.updated_files ?? 0), 0);
   $: bytes = installable.reduce((n, r) => n + (r.plan?.capacity?.bytes_needed ?? 0), 0);
   $: free = installable.find((r) => r.plan?.capacity)?.plan?.capacity?.space.available_bytes ?? null;
@@ -75,7 +62,6 @@
         const report = await executeCoreUpdate(r.zip, cardPath, r.down, r.plan.id);
         r.report = report; done++;
         migrateFrom = [...migrateFrom, ...r.plan.superseded_candidates.filter((id) => !/DEV|TAU_0_/.test(id))]; migrateTo = [...migrateTo, ...r.plan.update.cores.map((c) => c.package.core_id)];
-        if ($developerTools) void markInstalled(cardPath, r.zip, report, override && r.lint ? r.lint.findings.filter((f) => f.severity === 'Error').map((f) => `${f.id}: ${f.message}`) : knownOverrides);
       } catch (e) { r.failed = errorMessage(e); break; }
     }
     rows = rows; busy = false;
@@ -108,8 +94,6 @@
               {#if c.verdict === 'older'}<label class="ir-tick"><input type="checkbox" checked={r.down} on:change={() => toggleDowngrade(r)} /> Install this older build anyway</label>{/if}
             {/each}
             {#if r.plan.refused}<p class="ir-bad" role="alert">{r.plan.refused}</p>{/if}
-            {#if r.lint && gating && r.lint.findings.length}<details class="ir-lint" open={r.lint.errors > 0}><summary>Core check: {r.lint.errors ? plural(r.lint.errors, 'error') : 'no errors'}{r.lint.warnings ? `, ${plural(r.lint.warnings, 'warning')}` : ''}</summary><LintFindings lint={r.lint} /></details>{/if}
-            {#if r.lintNote}<p class="ir-note" role="note">{r.lintNote}</p>{/if}
           {/if}
         </li>
       {/each}
@@ -117,15 +101,12 @@
 
     {#each cautions as caution}<p class="ir-warn" role="note">{caution}</p>{/each}
     {#if persist}<p class="ir-warn">This release changes how {plural(persist, 'saved setting')} {persist === 1 ? 'is' : 'are'} stored; the core may reset {persist === 1 ? 'it' : 'them'}.</p>{/if}
-    {#if gating && errors}<label class="ir-tick ir-override"><input type="checkbox" bind:checked={override} /> Install anyway: I know what {errors === 1 ? 'this error means' : 'these errors mean'} <small>(recorded in the run note)</small></label>{/if}
 
     {#if installable.length}
       <p class="ir-sum" role="status">{plural(files, 'file')}, {size(bytes)}{free !== null ? ` · ${fits ? `fits (${size(free)} free)` : `does not fit (${size(free)} free)`}` : ''} · {replaced ? 'what it replaces is backed up first' : 'nothing on the card is replaced'}</p>
       <div class="ir-go">
-        {#if needName}<label class="ir-name">Real card: type <b>{cardLabel(cardPath)}</b> to confirm<input bind:value={typed} autocomplete="off" aria-label="Type the card name to confirm" /></label>{/if}
-        <Button variant="primary" disabled={busy || !nameOk || lintBlocked || !fits} on:click={install}>{busy ? 'Installing…' : installable.length === 1 ? 'Install' : `Install ${plural(installable.length, 'core')}`}</Button>
+        <Button variant="primary" disabled={busy || !fits} on:click={install}>{busy ? 'Installing…' : installable.length === 1 ? 'Install' : `Install ${plural(installable.length, 'core')}`}</Button>
       </div>
-      {#if lintBlocked}<p class="ir-bad" role="alert">The core check found {plural(errors, 'error')}. Fix {errors === 1 ? 'it' : 'them'}, or tick Install anyway.</p>{/if}
       <details class="ir-details"><summary>Details</summary>
         {#each installable as r}{#if r.plan}
           <h3>{r.plan.update.cores.map(nameOf).join(', ')}</h3>
@@ -174,9 +155,9 @@
   .ir-line{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ir-line strong{font-size:14px}.ir-line small{color:var(--text-muted);font-size:12px}.ir-line :global(.chip){margin-left:auto}
   .ir-sub{font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin:4px 0}.ir-sum{font-size:13px;color:var(--text);margin:10px 0}
   .ir-warn{font-size:12.5px;color:var(--warn-text);margin:6px 0}.ir-bad{font-size:12.5px;color:var(--danger-text);margin:6px 0}.ir-ok{font-size:13px;color:var(--accent-soft-text);margin:8px 0}.ir-note{font-size:12px;color:var(--text-muted)}
-  .ir-tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text);margin:6px 0}.ir-tick small{color:var(--text-muted)}.ir-override{border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:9px;padding:8px 11px}
-  .ir-go{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}.ir-name{display:grid;gap:5px;font-size:12px;color:var(--text-secondary)}.ir-name input{width:180px}
-  .ir-details{margin-top:12px}.ir-details summary,.ir-lint summary{cursor:pointer;font-size:12.5px;color:var(--text-secondary)}
+  .ir-tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text);margin:6px 0}
+  .ir-go{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}
+  .ir-details{margin-top:12px}.ir-details summary{cursor:pointer;font-size:12.5px;color:var(--text-secondary)}
   .ir-files{list-style:none;margin:6px 0;padding:0;border:1px solid var(--border);border-radius:9px;max-height:260px;overflow:auto}
   .ir-files li{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:10px;padding:7px 11px;border-bottom:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary)}.ir-files li:last-child{border:0}.ir-files li>span:last-child{color:var(--text-muted);text-align:right}
   .ir-files li.only_left>span:first-child{color:var(--accent)}.ir-files li.different>span:first-child{color:var(--warn-text)}.ir-files li.only_right>span:first-child{color:var(--danger-text)}

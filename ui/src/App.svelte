@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { open, save } from '@tauri-apps/plugin-dialog';
-  import type { ConnectionKind, BackupPlan, CapacityCheck, CheckSummary, Comparison, Core, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, ScreenshotEntry, Setting, TaudReport, HistoryEntry, LayoutView } from './lib/types';
+  import type { ConnectionKind, BackupPlan, CapacityCheck, Comparison, Core, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, HistoryEntry } from './lib/types';
   import { invoke } from './lib/backend';
-  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, persistNames, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executePlaylistImport, executePlaylistRename, executePlaylistWrite, executeRemoveCore, exportPlaylist, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, listScreenshots, newJobId, planBackup, planCoreCopy, planPackageInstall, planPlaylistImport, planPlaylistRename, planPlaylistWrite, planRemoveCore, readCheckSummary, readCoreIcon, readImageDataUrl, readPersistedSettings, describePersistedLayout, readPlatformImage, readQrReport, recordRecentCard, scanMedia, listHistory, pruneHistory } from './lib/tau-api';
+  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executePlaylistImport, executePlaylistRename, executePlaylistWrite, executeRemoveCore, exportPlaylist, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, newJobId, planBackup, planCoreCopy, planPackageInstall, planPlaylistImport, planPlaylistRename, planPlaylistWrite, planRemoveCore, readCoreIcon, readPlatformImage, recordRecentCard, scanMedia, listHistory, pruneHistory } from './lib/tau-api';
   import SettingsView from './lib/SettingsView.svelte';
   import HistoryView from './lib/HistoryView.svelte';
   import PlaylistsView from './lib/PlaylistsView.svelte';
@@ -16,7 +16,6 @@
   import MetersView from './lib/MetersView.svelte';
   import AppearanceView from './lib/AppearanceView.svelte';
   import HalcyonView from './lib/HalcyonView.svelte';
-  import DiagnosticsView from './lib/DiagnosticsView.svelte';
   import LibrarySettings from './lib/LibrarySettings.svelte';
   import ThemeSettings from './lib/ThemeSettings.svelte';
   import GeneralSettings from './lib/GeneralSettings.svelte';
@@ -39,19 +38,11 @@
   import { manualAdd } from './lib/manualAddStore';
   import { SHOW_LEGACY_TOOLS } from './lib/buildFlags';
   import { coreUpdateCount } from './lib/marketStore';
-  import UpdateBanner from './lib/UpdateBanner.svelte';
   import UpdatePlanView from './lib/UpdatePlanView.svelte';
-  import SettingsFileWarning from './lib/SettingsFileWarning.svelte';
-  import OmegaUpdate from './lib/OmegaUpdate.svelte';
-  import CardMarkerPrompt from './lib/CardMarkerPrompt.svelte';
-  import DisableCoresDialog from './lib/DisableCoresDialog.svelte';
-  import { loadDeveloperTools, developerTools } from './lib/devStore';
-  import BuildsView from './lib/BuildsView.svelte';
-  import ResultsView from './lib/ResultsView.svelte';
-  import CheckView from './lib/CheckView.svelte';
-  import BuilderView from './lib/BuilderView.svelte';
+  import SystemAlertsHost from './lib/SystemAlertsHost.svelte';
+  import { selectedFirmwareModule } from './lib/systemUpdaters';
   import { coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './lib/coresStore';
-  import { cardBindingStore, cardDevice, cardTargetInspectStore, inspectAndMaybeWizard, loadSystems, syncSystemForCard } from './lib/systemStore';
+  import { cardBindingStore, cardDevice, cardTargetInspectStore, inspectAndMaybeWizard, loadSystems, setActiveSystem, syncSystemForCard } from './lib/systemStore';
   import { autoCheckUpdates } from './lib/updatesStore';
   import { isMusicCoreAllowed, musicFeatures, refreshMusicFlagsFromStorage, syncDetectedMusicCores } from './lib/musicFlagsStore';
   import { hydrateHostState } from './lib/hostState';
@@ -60,7 +51,7 @@
   import { refreshGameNotesFromStorage } from './lib/gameNotesStore';
   import type { CorePluginHost } from './lib/coreExtensions';
   import { get } from 'svelte/store';
-  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'diagnostics' | 'marketplace' | 'library' | 'activity' | 'cores' | 'builds' | 'results' | 'check' | 'builder' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = ''; let settingsPath = ''; let settings: Setting[] = []; let settingsNotice = 'Choose a persisted settings file to inspect it.';
+  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'marketplace' | 'library' | 'activity' | 'cores' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = '';
   let backupSourcePath = ''; let backupDestPath = ''; let backupPlanResult: BackupPlan | null = null; let backupNotice = ''; let backupCapacity: CapacityCheck | null = null;
   let packageZipPath = ''; let packageCardPath = ''; let tauUpdateZip = ''; let packageManifest: PackageManifest | null = null; let packageInspectNotice = ''; let packagePlan: PackagePlan | null = null; let packagePlanNotice = ''; let packageReport: PackageReport | null = null; let packageConfirmNotice = '';
   async function inspectPackageZip() { packageManifest = null; packagePlan = null; packageReport = null; packagePlanNotice = ''; packageConfirmNotice = ''; try { packageManifest = await inspectPackage(packageZipPath); packageInspectNotice = `${packageManifest.entries.length} files found. Nothing was changed.`; } catch (error) { packageInspectNotice = `Could not read this package: ${errorMessage(error)}`; } }
@@ -83,10 +74,8 @@
       refreshMusicFlagsFromStorage();
     });
     void feedbackInfo().then((i) => { feedbackOn = i.enabled; }, () => {});
-    void loadDeveloperTools();
     try { reportsDir = (await getReportsDir()) ?? ''; } catch { /* Compare cores then asks for a report file */ }
     pruneHistory().catch(() => { /* retention is best-effort */ });
-    persistNames().then((names) => { persistLabels = names; }).catch(() => { /* the built-in table still labels the ids */ });
     await refreshKnownCards();
     // Prefer a Pocket that's actually mounted right now over a merely
     // remembered path -- that's what the user almost certainly wants to see
@@ -111,17 +100,12 @@
   });
   // Rarely-used tools and settings live in a collapsible sidebar section; it
   // stays open while one of its pages is showing and remembers the user's choice.
-  const moreItems = ['activity', 'compare', 'backup', 'package', 'problems', 'diagnostics', 'settings'];
+  const moreItems = ['activity', 'compare', 'backup', 'package', 'problems', 'settings'];
   const helpItems = ['help', 'feedback'];
-  const devItems = ['builds', 'results', 'check', 'builder'];
-  let devOpen = false;
-  function toggleDev() { devOpen = !devOpen; }
   let moreOpen = false;
   function toggleMore() { moreOpen = !moreOpen; }
   let helpOpen = false;
   function toggleHelp() { helpOpen = !helpOpen; }
-  /** True when the open card carries a Tau core that supports Check diagnostics (later: per-core plugin capability). */
-  $: hasTauCore = cores.some((c) => /^(alfatreze\.)?tau($|[ ._])/i.test(c.id));
   // The selected core's media root: what the Library screen lists and writes.
   // What each opened card is plugged in as (the Pocket itself or a reader), for the sidebar icon.
   let connectionKinds: Record<string, ConnectionKind> = {};
@@ -198,30 +182,16 @@
   const autoJournalPath = (kind: string) => `${reportsDir}/${Date.now()}-${kind}.json`;
   let notice = 'Open a card folder to inspect it. Tau Omega will not write anything at this stage.';
   let leftCore = ''; let rightCore = ''; let comparison: Comparison | null = null; let compareNotice = ''; let copyReportPath = ''; let coreCopyPlan: Plan | null = null; let moveSource = false; let moveBackupPath = ''; let approveDeletion = false;
-  async function chooseFolder(target: 'card' | 'source' | 'destination' | 'left' | 'right' | 'manifest' | 'copyReport' | 'backup' | 'settings' | 'playlists' | 'problems' | 'library' | 'importSource' | 'backupSource' | 'backupDestination' | 'packageZip' | 'packageCard' | 'qrScreenshot' | 'screenshotCard') {
-    const selected = await open({ directory: !['manifest', 'copyReport', 'settings', 'importSource', 'packageZip', 'qrScreenshot'].includes(target), multiple: target === 'source' });
+  async function chooseFolder(target: 'card' | 'source' | 'destination' | 'left' | 'right' | 'manifest' | 'copyReport' | 'backup' | 'playlists' | 'problems' | 'library' | 'importSource' | 'backupSource' | 'backupDestination' | 'packageZip' | 'packageCard') {
+    const selected = await open({ directory: !['manifest', 'copyReport', 'importSource', 'packageZip'].includes(target), multiple: target === 'source' });
     if (!selected) return;
     const value = Array.isArray(selected) ? selected.join('\n') : selected;
     if (target === 'card') { path = value; await openFolder(); } 
-    if (target === 'left') leftCore = value; if (target === 'right') rightCore = value; if (target === 'copyReport') copyReportPath = value; if (target === 'backup') moveBackupPath = value; if (target === 'settings') settingsPath = value; if (target === 'playlists') playlistPath = value; if (target === 'problems') problemsPath = value; if (target === 'importSource') importSource = value; if (target === 'backupSource') backupSourcePath = value; if (target === 'backupDestination') backupDestPath = value; if (target === 'packageZip') packageZipPath = value; if (target === 'packageCard') packageCardPath = value; if (target === 'qrScreenshot') qrPath = value; if (target === 'screenshotCard') screenshotCardPath = value;
+    if (target === 'left') leftCore = value; if (target === 'right') rightCore = value; if (target === 'copyReport') copyReportPath = value; if (target === 'backup') moveBackupPath = value; if (target === 'playlists') playlistPath = value; if (target === 'problems') problemsPath = value; if (target === 'importSource') importSource = value; if (target === 'backupSource') backupSourcePath = value; if (target === 'backupDestination') backupDestPath = value; if (target === 'packageZip') packageZipPath = value; if (target === 'packageCard') packageCardPath = value;
   }
   async function choosePlaylistOutput() {
     const chosen = await save({ defaultPath: playlistOutput || 'playlist.m3u', filters: [{ name: 'Playlist', extensions: ['m3u'] }] });
     if (chosen) playlistOutput = chosen;
-  }
-  let checkSummary: CheckSummary | null = null;
-  async function loadSettings() { checkSummary = null; layoutView = null; try { settings = await readPersistedSettings(settingsPath); try { layoutView = await describePersistedLayout(settingsPath); } catch { /* the plain list below still shows */ } settingsNotice = `${settings.length} persisted values loaded. Nothing was changed.`; try { checkSummary = await readCheckSummary(settingsPath); } catch { /* summary is informational; settings still load without it */ } } catch (error) { settings = []; settingsNotice = `Could not read settings: ${errorMessage(error)}`; } }
-  let layoutView: LayoutView | null = null;
-  let qrPath = ''; let qrReport: TaudReport | null = null; let qrNotFound = false; let qrNotice = '';
-  async function decodeQrScreenshot() { qrReport = null; qrNotFound = false; qrNotice = ''; try { const result = await readQrReport(qrPath); if (result) { qrReport = result; qrNotice = `Decoded: ${result.profile} · ${result.verdict}.`; } else { qrNotFound = true; qrNotice = 'No report code (pixel grid or QR) found in this image.'; } } catch (error) { qrNotice = `Could not decode this screenshot: ${errorMessage(error)}`; } }
-  let screenshotCardPath = ''; let screenshots: ScreenshotEntry[] = []; let screenshotsNotice = '';
-  async function browseScreenshots() { screenshots = []; try { screenshots = await listScreenshots(screenshotCardPath); screenshotsNotice = screenshots.length ? `${screenshots.length} screenshots found. This is a read-only listing.` : 'No screenshots found on this card.'; } catch (error) { screenshotsNotice = `Could not list screenshots: ${errorMessage(error)}`; } }
-  let selectedScreenshotPath = ''; let screenshotPreviewUrl: string | null = null; let screenshotPreviewLoading = false;
-  async function selectScreenshot(path: string) {
-    selectedScreenshotPath = path; qrPath = path; screenshotPreviewUrl = null; screenshotPreviewLoading = true;
-    const [previewResult, decodeResult] = await Promise.allSettled([readImageDataUrl(path), (async () => { await decodeQrScreenshot(); })()]);
-    if (previewResult.status === 'fulfilled') screenshotPreviewUrl = previewResult.value;
-    screenshotPreviewLoading = false;
   }
   async function scanPlaylists() { try { playlistResult = await scanMedia(playlistPath, newJobId()); playlistNotice = `${playlistResult.playlists.length} playlists found. Nothing was changed.`; } catch (error) { playlistResult = null; playlistNotice = `Could not scan this folder: ${errorMessage(error)}`; } }
   async function scanProblems() { problemsLoading = true; try { problems = await findProblems(problemsPath); problemsNotice = `${problems.length} problem${problems.length === 1 ? '' : 's'} found. Nothing was changed.`; } catch (error) { problems = null; problemsNotice = `Could not scan this folder: ${errorMessage(error)}`; } finally { problemsLoading = false; } }
@@ -254,9 +224,6 @@
   let importSource = ''; let importDestFile = ''; let importPlan: PlaylistPlan | null = null; let importNotice = '';
   async function reviewImport() { importPlan = null; importNotice = ''; try { importPlan = await planPlaylistImport(playlistPath, importSource, importDestFile.trim()); importNotice = `Plan ${importPlan.id} is ready for review: ${importPlan.tracks.length} matched, ${importPlan.dropped.length} dropped.`; } catch (error) { importNotice = `Could not plan this import: ${errorMessage(error)}`; } }
   async function confirmImport() { if (!importPlan) return; try { await executePlaylistImport(playlistPath, importSource, importDestFile.trim(), importPlan.id); importNotice = 'Imported. Nothing else was changed.'; importPlan = null; importSource = ''; importDestFile = ''; await scanPlaylists(); } catch (error) { importNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
-  let persistLabels: Record<string, string> = {};
-  const settingLabel = (id: number) => persistLabels[String(id)] ?? ({ 10: 'Volume', 11: 'Colour index', 12: 'Repeat', 13: 'Shuffle', 15: 'Meter', 16: 'Halcyon EQ preset', 18: 'Saved position', 19: 'Resume on', 24: 'Library history', 25: 'Index build ID', 26: 'Shuffle All seed', 27: 'Theme', 28: 'Theme mode' } as Record<number, string>)[id] ?? `Word ${id}`;
-  const settingValue = (setting: Setting) => { if (setting.id === 28 && typeof setting.value === 'number') { const word = setting.value >>> 0; return `${word & 1 ? 'Light' : 'Dark'} theme · ReplayGain ${['off', 'track', 'album', 'unknown'][word >>> 4 & 3]}`; } if (setting.id !== 24 || typeof setting.value !== 'number') return JSON.stringify(setting.value); const word = setting.value >>> 0; const kinds: Record<number, string> = { 1: 'album', 2: 'artist', 3: 'playlist', 4: 'all tracks A–Z', 5: 'Shuffle All' }; return `${kinds[word & 7] ?? 'unknown'} · item ${word >>> 3 & 0x7ff} · queue ${word >>> 14 & 0x3fff}`; };
   async function openFolder() {
     if (!path.trim()) { notice = 'Enter a staging-card folder path first.'; return; }
     const previousActiveId = activeCore?.id;
@@ -389,7 +356,7 @@
   $: if (activeCore && !isMusicCoreAllowed(activeCore, $musicFeatures)) activeCore = audioCores[0] ?? null;
   $: if (!activeCore && audioCores.length) activeCore = audioCores[0];
   let cardTab: 'overview' | 'history' = 'overview';
-  let settingsTab: 'general' | 'appearance' | 'sync' | 'artwork' | 'diagnostics' = 'general';
+  let settingsTab: 'general' | 'appearance' | 'sync' | 'artwork' = 'general';
   $: if (
     (page === 'workbench' && !$musicFeatures.music) ||
     (page === 'playlists' && !$musicFeatures.playlists) ||
@@ -469,17 +436,6 @@
     <NavTree card={path} active={page === 'cores'} show={() => (page = 'cores')} />
     <button class:active={page === 'library'} on:click={() => page = 'library'}>Library</button>
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'}>Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</button>
-    {#if $developerTools}
-      <button class="nav-group" class:has-active={devItems.includes(page)} aria-expanded={devOpen || devItems.includes(page)} aria-controls="dev-tools" on:click={toggleDev}><span>Developer tools</span><Icon name="caret-down" size={14} className={devOpen || devItems.includes(page) ? 'open' : ''} /></button>
-      {#if devOpen || devItems.includes(page)}
-        <div class="nav-sub" id="dev-tools">
-          <button class:active={page === 'builds'} on:click={() => page = 'builds'}>Builds</button>
-          <button class:active={page === 'results'} on:click={() => page = 'results'}>Results</button>
-          <button class:active={page === 'check'} on:click={() => page = 'check'}>Check</button>
-          <button class:active={page === 'builder'} on:click={() => page = 'builder'}>Builder</button>
-        </div>
-      {/if}
-    {/if}
     <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
     {#if moreOpen || moreItems.includes(page)}
       <div class="nav-sub" id="more-tools">
@@ -490,7 +446,6 @@
           <button class:active={page === 'package'} on:click={() => page = 'package'}>Packages</button>
           <button class:active={page === 'problems'} on:click={() => page = 'problems'}>Problems</button>
         {/if}
-        {#if hasTauCore}<button class:active={page === 'diagnostics'} on:click={() => page = 'diagnostics'}>Send diagnostics</button>{/if}
         <button class:active={page === 'settings'} on:click={() => page = 'settings'}>Settings</button>
       </div>
     {/if}
@@ -503,11 +458,20 @@
     {/if}
   </nav></aside>
   <div class="content">
-  <CardMarkerPrompt card={path} />
-  <SettingsFileWarning card={path} />
-  <DisableCoresDialog card={path} ready={cores.length > 0} changed={() => { void openFolder(); }} />
-  <UpdateBanner card={path} openPackage={(zip) => { tauUpdateZip = zip; }} />
-  <OmegaUpdate />
+  <SystemAlertsHost
+    {path}
+    {cores}
+    openPackage={(zip) => { tauUpdateZip = zip; }}
+    changed={() => { void openFolder(); }}
+    openFirmware={(sysId) => {
+      selectedFirmwareModule.set(sysId);
+      if (sysId === 'analogue_pocket' || sysId === 'game_bub') {
+        setActiveSystem(sysId);
+      }
+      cardTab = 'overview';
+      page = 'cards';
+    }}
+  />
   {#if page === 'cards'}
     <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
       <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { moreOpen = true; settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />
@@ -528,14 +492,6 @@
     <BackupView bind:sourcePath={backupSourcePath} bind:destinationPath={backupDestPath} chooseSource={() => chooseFolder('backupSource')} chooseDestination={() => chooseFolder('backupDestination')} review={reviewBackup} backupPlan={backupPlanResult} {backupNotice} capacity={backupCapacity} />
   {:else if page === 'package'}
     <PackageView bind:removeKeepMedia bind:zipPath={packageZipPath} bind:cardPath={packageCardPath} chooseZip={() => chooseFolder('packageZip')} chooseCard={() => chooseFolder('packageCard')} inspect={inspectPackageZip} manifest={packageManifest} inspectNotice={packageInspectNotice} review={reviewPackageInstall} plan={packagePlan} planNotice={packagePlanNotice} confirm={confirmPackageInstall} report={packageReport} confirmNotice={packageConfirmNotice} loadCoresToRemove={loadCoresToRemove} removeCores={removeCores} removeCoresNotice={removeCoresNotice} bind:removeCoreId={removeCoreId} reviewRemove={reviewRemoveCore} removePlan={removePlan} removePlanNotice={removePlanNotice} confirmRemove={confirmRemoveCore} removeReport={removeReport} removeConfirmNotice={removeConfirmNotice} />
-  {:else if page === 'builder'}
-    <BuilderView card={path} openBuilds={() => (page = 'builds')} />
-  {:else if page === 'check'}
-    <CheckView card={path} />
-  {:else if page === 'results'}
-    <ResultsView card={path} />
-  {:else if page === 'builds'}
-    <BuildsView card={path} />
   {:else if page === 'marketplace'}
     <MarketplaceView card={path} {openCore} />
   {:else if page === 'library'}
@@ -550,14 +506,12 @@
     <CoresView card={path} {cores} openLibrary={openCoreLibrary} reloadCard={() => { void openFolder(); }} pluginHost={corePluginHost} />
   {:else if page === 'meters'}
     <MetersView {mediaRoot} cardLabel={path ? cardName(path) : ''} card={path} />
-  {:else if page === 'diagnostics'}
-    <DiagnosticsView cardPath={path} cardLabel={path ? cardName(path) : ''} />
   {:else if page === 'halcyon'}
     <HalcyonView {mediaRoot} cardLabel={path ? cardName(path) : ''} />
   {:else if page === 'appearance'}
     <AppearanceView {mediaRoot} cardLabel={path ? cardName(path) : ''} />
   {:else if page === 'settings'}
-    <SettingsView bind:tab={settingsTab} showMusicTab={$musicFeatures.music} bind:settingsPath {settings} {layoutView} {checkSummary} notice={settingsNotice} choose={() => chooseFolder('settings')} read={loadSettings} done={() => page = 'cards'} label={settingLabel} value={settingValue} bind:qrPath chooseQr={() => chooseFolder('qrScreenshot')} decodeQr={decodeQrScreenshot} {qrReport} {qrNotFound} {qrNotice} bind:screenshotCardPath chooseScreenshotCard={() => chooseFolder('screenshotCard')} {browseScreenshots} {screenshots} {screenshotsNotice} {selectScreenshot} {selectedScreenshotPath} {screenshotPreviewUrl} {screenshotPreviewLoading}>
+    <SettingsView bind:tab={settingsTab} showMusicTab={$musicFeatures.music}>
       <div slot="general"><GeneralSettings card={path} /></div>
       <div slot="appearance"><ThemeSettings /></div>
       <div slot="sync"><LibrarySettings openHistory={() => openHistory()} /><SyncSettings card={path} {mediaRoot} /></div>

@@ -57,23 +57,10 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await done2.getByRole('button', { name: 'Undo…' }).click(); await done2.getByRole('button', { name: 'Yes, undo' }).click(); await p.waitForTimeout(500);
   assert.match(await done2.innerText(), /Undone: 2 installs put back/); ok('and undone together');
 
-  // ---- several builds from the Builds page
+  // ---- Developer tools nav group is not rendered in Tau Omega
   await start(true);
-  const devBtn = p.locator('nav button.nav-group', { hasText: /Developer tools/ });
-  if ((await devBtn.getAttribute('aria-expanded')) !== 'true') await devBtn.click();
-  await p.waitForTimeout(150);
-  await p.locator('nav button', { hasText: /^Builds$/ }).click(); await p.waitForTimeout(400);
-  await p.getByLabel('Build folder').fill('/Users/dev/builds'); await p.getByRole('button', { name: 'Use this folder' }).click(); await p.waitForTimeout(600);
-  await p.getByLabel('Select TAU_DEV_113.zip to install with others').check(); await p.getByLabel('Select TAU_DEV_112.zip to install with others').check(); await p.waitForTimeout(200);
-  assert.match(await p.locator('.b-pickbar').innerText(), /2 builds selected[\s\S]*Install 2 builds/); ok('ticking builds shows a bar with how many and one button');
-  await p.locator('.b-pickbar').getByRole('button', { name: 'Install 2 builds' }).click(); await p.waitForTimeout(800);
-  const sheet = p.getByRole('dialog', { name: /2 builds/ });
-  const r3 = sheet.getByRole('region', { name: 'Install review' });
-  assert.equal(await r3.locator('.ir-cores li').count(), 2); assert.match(await r3.locator('h2').innerText(), /^Install 2 cores on Pocket$/); ok('they are reviewed together in one sheet');
-  assert.equal(await r3.getByRole('button', { name: 'Install 2 cores' }).isDisabled(), true); await r3.getByLabel('Type the card name to confirm').fill('Pocket');
-  assert.equal(await r3.getByRole('button', { name: 'Install 2 cores' }).isDisabled(), false); ok('a Real card still asks for its name, once for all of them');
-  await r3.getByRole('button', { name: 'Install 2 cores' }).click(); await p.waitForTimeout(1000);
-  assert.match(await sheet.getByRole('region', { name: 'Install result' }).locator('h2').innerText(), /^Installed 2 cores$/); ok('and install together');
+  assert.equal(await p.locator('nav button.nav-group', { hasText: /Developer tools/ }).count(), 0);
+  ok('Developer tools nav group is not rendered in Tau Omega');
 
   assert.deepEqual(errors, [], errors.join(' | ')); ok('no page errors and no unmocked commands');
   await b.close();
