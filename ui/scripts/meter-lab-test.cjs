@@ -1,6 +1,7 @@
 // The Meter Lab shows Tau Alpha's pinned lab when ui/public/tau-lab/meter_lab.html is installed, and says so when it is not.
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/meter-lab-test.cjs
 const { chromium } = require('playwright');
+const { openCoreTab } = require('./core-nav.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const path = require('node:path');
 const url = process.env.URL || 'http://localhost:5173';
@@ -11,8 +12,8 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   const p = await b.newPage({ viewport: { width: 1300, height: 1000 } });
   const errors = []; p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(800);
-  await p.locator('nav button', { hasText: 'Meter Lab' }).first().click(); await p.waitForTimeout(1500);
-  assert.match(await p.locator('h1').first().innerText(), /Meter Lab/); ok('the Meter Lab opens');
+  await openCoreTab(p, 'Meter Lab'); await p.waitForTimeout(1500);
+  await p.locator('section.page[aria-label="Meter Lab"]').waitFor({ state: 'visible' }); ok('the Meter Lab opens');
   if (installed) {
     const fr = p.frameLocator('iframe[aria-label^="Meter preview"]'); await p.waitForTimeout(2500);
     assert.match(await fr.locator('h1').textContent(), /Tau meter lab/); ok('the pinned lab page is shown');
@@ -33,7 +34,7 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
       m.modules[0].wasm_sha256 = '0'.repeat(64); route.fulfill({ json: m });
     });
     await p2.goto(url); await p2.waitForTimeout(800);
-    await p2.locator('nav button', { hasText: 'Meter Lab' }).first().click();
+    await openCoreTab(p2, 'Meter Lab');
     const bad = p2.locator('[data-testid=rml-provenance]'); await bad.waitFor({ timeout: 15000 });
     assert.equal(await bad.getAttribute('data-state'), 'mismatch'); assert.match(await bad.innerText(), /chladni \(different\)/); ok('a module whose hash differs from the manifest is reported by name');
     await p2.close();
