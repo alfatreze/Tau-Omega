@@ -117,7 +117,7 @@ const KNOWN_PATCHER_PLATFORMS = new Set([
   'a2600', 'a5200', 'a7800', 'psx', 'ps1', 'coleco', 'intv', 'intellivision', 'supervision',
   'pokemini', 'msx', 'c64', 'amiga', 'atari_st', 'odyssey2', 'vectrex', 'channel_f',
   'creativision', 'gamate', 'megaduck', 'watara', 'gamegear', 'master_system', 'famicom',
-  'super_famicom',
+  'super_famicom', 'virtualboy', 'megacd', 'wonderswan', '2600', '5200', '7800',
 ]);
 
 export function stripRomExtension(filename: string): string {
