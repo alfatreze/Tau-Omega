@@ -124,6 +124,7 @@ fn the_card_decides_the_id_of_a_file_it_already_has() {
             game_id: "from-card".into(),
             title: "Card Title".into(),
             model: "128k".into(),
+            is_default: false,
         },
     )]);
     let items = [
@@ -146,6 +147,7 @@ fn preferred_file_follows_choice_then_conversion_then_launchable_rank() {
         rank,
         converted_at,
         present,
+        card_default: false,
     };
     let disk = fact("disk", false, 0, None, true);
     let tape = fact("tape", true, 1, None, true);
@@ -162,6 +164,14 @@ fn preferred_file_follows_choice_then_conversion_then_launchable_rank() {
     let made_disk = fact("made", false, 3, Some(50), true);
     assert_eq!(preferred(&[made_disk, tape], None), Some("tape"));
     assert_eq!(preferred(&[made_disk, disk], None), Some("made"));
+    // What the card already starts stays, unless the user picks another file or Omega has made a new one.
+    let started = ReleaseFacts {
+        card_default: true,
+        ..fact("started", true, 3, None, true)
+    };
+    assert_eq!(preferred(&[tape, started], None), Some("started"));
+    assert_eq!(preferred(&[tape, started], Some("tape")), Some("tape"));
+    assert_eq!(preferred(&[tape, started, new], None), Some("new"));
 }
 
 #[test]
@@ -185,6 +195,7 @@ fn the_view_leads_with_the_preferred_file_and_marks_missing_ones() {
             game_id: "derived-s".into(),
             title: "Atom".into(),
             model: "48k".into(),
+            is_default: false,
         },
     )]);
     let games = view(&library, &items[1..], &formats(), &card);

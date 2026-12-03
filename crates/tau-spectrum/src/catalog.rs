@@ -113,11 +113,21 @@ impl Model {
     }
 }
 
+/// Where a release path points, from the platform's asset folder. As the core opens it: a path starting with the
+/// shared or the core folder's name is taken from there, and any other from the shared folder.
+pub fn in_platform_folder(path: &str) -> String {
+    if path.starts_with("common/") || path.starts_with("alfatreze.SpectrumDeck/") {
+        path.to_string()
+    } else {
+        format!("common/{path}")
+    }
+}
+
 /// One media file of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub sha256: [u8; 32],
-    /// Relative to the shared media folder.
+    /// See [`in_platform_folder`].
     pub path: String,
     pub bytes: u32,
     pub format: Format,

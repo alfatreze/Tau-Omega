@@ -339,7 +339,12 @@ fn prepare(
     let mut files = Vec::new();
     let mut copies = Vec::new();
     for media in &merged.media {
-        let rel = format!("{}/{}", manifest.media_dir, media.path);
+        // The media folder is the shared one inside the platform's folder, which a card's own paths may name.
+        let platform = manifest
+            .media_dir
+            .rsplit_once('/')
+            .map_or("", |(dir, _)| dir);
+        let rel = format!("{platform}/{}", catalog::in_platform_folder(&media.path));
         let dest = on_card(root, &rel)?;
         let Some((source, sha)) = sources_by_sha.get(&media.sha256) else {
             continue;
@@ -759,6 +764,67 @@ mod tests {
         assert_eq!(
             fs::read(Path::new(&report.backup_dir.unwrap()).join("index.bin")).unwrap(),
             before
+        );
+    }
+
+    /// SpectrumDeck's own tools name files from the platform folder (`common/...`), as the core accepts.
+    #[test]
+    fn finds_the_cards_files_where_the_core_looks_and_keeps_what_it_starts() {
+        let rig = Rig::new("publish-card-paths");
+        let files: [(&str, &[u8]); 2] = [
+            ("Jet Pac (a).tap", b"first"),
+            ("Jet Pac (b).tap", b"second"),
+        ];
+        let releases = files.map(|(name, bytes)| {
+            rig.add(name, bytes);
+            let sha = sha_of(bytes);
+            catalog::Release {
+                sha256: hex32(&sha).unwrap(),
+                path: format!("common/games/{}.tap", &sha[..8]),
+                bytes: bytes.len() as u32,
+                format: catalog::Format::from_name("tap").unwrap(),
+                model: catalog::Model::Spectrum48k,
+                label: "TAP".into(),
+            }
+        });
+        for (release, (_, bytes)) in releases.iter().zip(files) {
+            rig.card_file(&format!("Assets/spectrumdeck/{}", release.path), bytes);
+        }
+        let library = catalog::Catalog {
+            generation: 1,
+            games: vec![catalog::Game {
+                id: [7; 16],
+                title: "Jet Pac".into(),
+                sort: "jet pac".into(),
+                details: String::new(),
+                releases: releases.to_vec(),
+                // Not the file Omega would pick by itself.
+                default_release: 1,
+                collection_mask: 0,
+                cover: None,
+            }],
+            collections: Default::default(),
+        };
+        fs::write(
+            rig.lib("index.bin"),
+            catalog::encode(&library, None).unwrap(),
+        )
+        .unwrap();
+        let planned = rig.plan(false);
+        assert_eq!(planned.blockers, Vec::<String>::new());
+        assert!(planned.files.is_empty(), "{:?}", planned.files);
+        // Sending adds a cover and nothing else.
+        rig.send(false, &planned.plan_id).unwrap();
+        let sent = catalog::decode(&fs::read(rig.lib("index.bin")).unwrap()).unwrap();
+        assert_eq!(sent.games[0].releases, library.games[0].releases);
+        assert_eq!(sent.games[0].default_release, 1);
+
+        // A file the card lists but has lost goes back to the place its library names.
+        fs::remove_file(rig.path(&format!("Assets/spectrumdeck/{}", releases[1].path))).unwrap();
+        let planned = rig.plan(false);
+        assert_eq!(
+            planned.files[0].rel_path,
+            format!("Assets/spectrumdeck/{}", releases[1].path)
         );
     }
 

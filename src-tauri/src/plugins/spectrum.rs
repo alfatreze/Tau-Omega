@@ -41,7 +41,7 @@ pub(super) fn read_card(core_dir: &Path) -> (CardLibrary, BTreeMap<String, CardE
     };
     let mut files = BTreeMap::new();
     for game in &library.games {
-        for release in &game.releases {
+        for (at, release) in game.releases.iter().enumerate() {
             let sha: String = release.sha256.iter().map(|b| format!("{b:02x}")).collect();
             files.insert(
                 sha,
@@ -49,6 +49,7 @@ pub(super) fn read_card(core_dir: &Path) -> (CardLibrary, BTreeMap<String, CardE
                     game_id: ids::format_id(&game.id),
                     title: game.title.clone(),
                     model: release.model.name().to_string(),
+                    is_default: at == usize::from(game.default_release),
                 },
             );
         }

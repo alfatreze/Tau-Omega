@@ -26,6 +26,8 @@ what the card already has, keeps existing game IDs, paths and cover places, and 
 5. **Formats from the library.** Only TAP, TZX, Z80 and SNA start from the library. Omega copies disk images but
    leaves them out of the index.
 6. **Covers.** The importers make no `artwork.bin`.
+7. **Two path forms.** Indexes made by `tools/` name media as `common/games/...`; the core also accepts a path from
+   inside `common/`. Omega reads both as `fw_open_release_slot` does.
 
 ## What would help
 

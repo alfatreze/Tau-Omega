@@ -55,6 +55,8 @@ pub struct CardEntry {
     pub game_id: String,
     pub title: String,
     pub model: String,
+    /// The card's library starts this file for its game.
+    pub is_default: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -371,10 +373,13 @@ pub struct ReleaseFacts<'a> {
     pub converted_at: Option<i64>,
     /// The file is still in a library source.
     pub present: bool,
+    /// The card already starts this file for its game.
+    pub card_default: bool,
 }
 
 /// The file of a game to send: the user's choice; else, among the files the core can start (if there are any), the
-/// newest conversion, else the best original. Files that have gone missing are only picked when nothing else is left.
+/// newest conversion, else the file the card already starts, else the best original. Files that have gone missing are
+/// only picked when nothing else is left.
 pub fn preferred<'a>(releases: &[ReleaseFacts<'a>], chosen: Option<&str>) -> Option<&'a str> {
     if let Some(r) = releases
         .iter()
@@ -390,6 +395,7 @@ pub fn preferred<'a>(releases: &[ReleaseFacts<'a>], chosen: Option<&str>) -> Opt
                 !r.launchable,
                 r.converted_at.is_none(),
                 std::cmp::Reverse(r.converted_at),
+                !r.card_default,
                 r.rank,
                 r.rel_path,
                 r.sha256,
@@ -502,6 +508,7 @@ pub fn view(
                         rank,
                         converted_at: made.get(r.sha256.as_str()).map(|c| c.created_at_unix),
                         present: present.contains(&r.sha256),
+                        card_default: card.get(&r.sha256).is_some_and(|e| e.is_default),
                     }
                 })
                 .collect();
