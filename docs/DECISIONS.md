@@ -198,3 +198,21 @@ Analogue Pocket-specific core developer tooling and hardware diagnostics do not 
 ## D-032 — Offline Intent queueing & auto-reconciliation on card reconnect (2026-12-01, owner)
 While a previously bound SD card is disconnected (`card_bindings`), users can queue transfer, removal, or save-sync intents (`OfflineIntentRecord`) in Host SQLite (`offline_intents`, schema `v4`) from **Library** without touching any storage device. Whenever a bound SD card reconnects (`inspectAndMaybeWizard` -> `offline_intent_reconcile`), `tau_engine::reconcile_offline_intents` diffs queued intents for that canonical card against live card and host SHA-256 hashes (streamed with bounded reads, WASI-safe) and assigns deterministic verdicts (`ready`, `already_satisfied`, `drift_conflict`, `blocked_missing_source`). Any non-empty reconciliation plan surfaces an alert banner in `SystemAlertsHost.svelte` and opens `OfflineReconcileModal.svelte` for user review; `offline_intent_execute` requires the exact `plan_id` confirmation token, acquires the W1 `begin_card_write` lock, validates FAT32-safe card-relative paths, stages writes via `ApprovedTempRoot` + `sync_all`, creates outside-card SHA-256 backups before overwriting/deleting, auto-retires `already_satisfied` intents, leaves drift conflicts skipped unless explicitly included, and records an atomic `ActivityRecord`.
 
+
+## D-033 — Core plugins are declared by one manifest and compiled in (2026-12-03, owner)
+A plugin is described by a data-only manifest in `tau-engine` (id, match rules, activation, views, sections, capabilities, settings, platforms, card layout, formats, converters, publisher, providers; every part optional). `tau-modules` is the registry; the code behind a plugin ships inside Omega. Nothing is loaded at run time yet; a later run-time tier stays possible. The UI reads the manifests from a generated file (`ui/src/lib/generated/corePlugins.json`, checked current by a Rust test) and keeps only a map from view id to screen. A core's own conventions (Tau Alpha's release manifest, data slots, asset sections, meter packages) stay inside its plugin and do not shape the plugin structure. Supersedes the two unconnected lists of D-028 (`coreExtensions.ts` and the old module descriptors).
+
+## D-034 — Plugins may add main-menu sections, placed by the user (2026-12-03, owner)
+A **view** is one screen; a **section** is a named group of views. A section can show as tabs on the core page, as its own main-menu entry, or both (Settings -> Plugins). Default placement is the core page, so nothing moves until the user asks. A section may also be menu-only.
+
+## D-035 — One platform registry and one destination resolver (2026-12-03, owner)
+`tau-engine::platforms` is the only platform table; other ids are aliases. Where a file goes on a card is decided in one place in the engine. When several installed cores claim a platform, the user chooses.
+
+## D-036 — Converters never touch originals; a converted file is another version of the same game (2026-12-03, owner)
+Per input format a setting names the automatic target or "off". Output goes to an Omega-managed folder, is listed under the same game, becomes the preferred version for sync, and is marked untested when the conversion is lossy or guessed. Conversions are written from public format specifications; no GPL code.
+
+## D-037 — Metadata providers are declared by plugins, run by the host (2026-12-03, owner)
+A provider declares hosts, credentials, rate limit and attribution; only Omega's host code opens connections. Lookups that send file hashes are off until the user turns them on.
+
+## D-038 — SpectrumDeck: write what the core reads today (2026-12-03, owner)
+`index.bin` and `artwork.bin` go to the core's own asset folder, media to `Assets/spectrumdeck/common/`. `controls.sav`, `boot.rom` and the fonts are never written. A pinned byte copy of SpectrumDeck's synthetic MIT library fixtures (with source commit and hashes) is an approved exception like D-019. Disk images are accepted and copied but stay out of the library index until the core can launch them.
