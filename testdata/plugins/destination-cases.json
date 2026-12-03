@@ -1,0 +1,18 @@
+[
+  {"hardware": "analogue_pocket", "file": "/vault/gba/Boktai.gba", "expect": "Assets/gba/common/Boktai.gba", "item_platform": "gba"},
+  {"hardware": "analogue_pocket", "file": "Game.gb", "expect": null},
+  {"hardware": "analogue_pocket", "file": "Game.gb", "expect": null, "item_platform": "common"},
+  {"hardware": "analogue_pocket", "file": "Game.gb", "expect": null, "item_platform": "other"},
+  {"hardware": "analogue_pocket", "file": "Disc.cue", "expect": "Assets/psx/common/Disc.cue", "item_platform": "ps1"},
+  {"hardware": "analogue_pocket", "file": "Game.tap", "expect": "Assets/spectrum/common/Game.tap", "item_platform": "zxspectrum", "core_platform": "spectrum"},
+  {"hardware": "analogue_pocket", "file": "Game.gb", "expect": "Games/mine/Game.gb", "item_platform": "gb", "folder": "/Games/mine/"},
+  {"hardware": "analogue_pocket", "file": "Game.gb", "expect": "Loose/Game.gb", "folder": "Loose"},
+  {"hardware": "game_bub", "file": "C:\\roms\\Chrono.sfc", "expect": "roms/snes/Chrono.sfc", "item_platform": "snes"},
+  {"hardware": "gamebub", "file": "Sonic.md", "expect": "roms/genesis/Sonic.md", "item_platform": "megadrive"},
+  {"hardware": "game_bub", "file": "Sonic.md", "expect": null},
+  {"hardware": "dspico", "file": "Mario Kart DS.nds", "expect": "roms/nds/Mario Kart DS.nds", "item_platform": "nds"},
+  {"hardware": "dspico", "file": "Homebrew.nds", "expect": "roms/nds/Homebrew.nds", "item_platform": "common"},
+  {"hardware": "dspico", "file": "Homebrew.nds", "expect": "roms/nds/Homebrew.nds"},
+  {"hardware": "dspico", "file": "Metroid.gba", "expect": "roms/gba/Metroid.gba", "item_platform": "gba"},
+  {"hardware": "analogue_pocket", "file": "", "expect": null, "item_platform": "gb"}
+]

@@ -14,6 +14,7 @@ use std::{
 use tau_core::{catalog::CatalogCore, device::DeviceKind};
 use tau_host::secrets::SecretStore;
 use tau_engine::{
+    layout::{DestRequest, library_dest},
     bit_ai::{
         BitActionKind, BitActionPlan, BitChatResponse, BitCollectionDraft,
         BitConfig, BitConnectionTestResult, BitMatchedGame, BitMessage,
@@ -401,11 +402,13 @@ pub fn bit_queue_to_card(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.rom", item.title));
-        let norm_plat = platforms::canonical_id(item.platform_id.as_deref().unwrap_or("other"));
-        let raw_dest = match target_id.as_str() {
-            "gamebub" => format!("roms/{norm_plat}/{filename}"),
-            "dspico" => format!("Games/{filename}"),
-            _ => format!("Assets/{norm_plat}/common/{filename}"),
+        let Some(raw_dest) = library_dest(&DestRequest {
+            hardware_id: &target_id,
+            item_platform: item.platform_id.as_deref(),
+            file_name: &filename,
+            ..DestRequest::default()
+        }) else {
+            continue;
         };
         let Ok(clean_dest) = validate_intent_dest_rel(&raw_dest) else {
             continue;

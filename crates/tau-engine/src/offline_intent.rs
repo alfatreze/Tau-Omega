@@ -251,34 +251,6 @@ pub fn validate_intent_dest_rel(rel: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-/// Computes the canonical target-specific card destination path for a library ROM/file.
-pub fn default_dest_rel_for_target(
-    hardware_id: &str,
-    platform_id: Option<&str>,
-    file_name: &str,
-) -> String {
-    let fname = file_name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(file_name)
-        .trim();
-    let plat = platform_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("common");
-    match hardware_id.trim() {
-        "dspico" => {
-            if plat == "nds" || plat == "common" {
-                format!("roms/nds/{fname}")
-            } else {
-                format!("roms/{plat}/{fname}")
-            }
-        }
-        "game_bub" => format!("roms/{plat}/{fname}"),
-        _ => format!("Assets/{plat}/common/{fname}"),
-    }
-}
-
 fn hash_verdict_tag(v: ReconcileVerdict) -> u8 {
     match v {
         ReconcileVerdict::Ready => 1,

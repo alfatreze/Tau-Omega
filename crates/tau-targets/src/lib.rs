@@ -7,7 +7,7 @@ pub mod packs;
 
 use std::path::Path;
 use tau_core::{ErrorCode, TauError, core_files, corehub, gamebub};
-use tau_engine::{device::DeviceKind, platforms};
+use tau_engine::{device::DeviceKind, layout, platforms};
 
 /// Preferred Architecture v3 alias for [`SystemDriver`].
 pub use SystemDriver as TargetDriver;
@@ -305,7 +305,7 @@ impl SystemDriver for AnaloguePocketDriver {
         let pid = platforms::canonical_id(platform_id);
         let spec = platforms::find(&pid)?;
         Some(RomDestination {
-            base_rel: format!("Assets/{}/common", spec.id),
+            base_rel: layout::pocket_shared_folder(spec.id),
             label: format!("Shared {} folder (Assets/{}/common)", spec.name, spec.id),
             user_chooses_folder: false,
             extensions: spec.extensions.iter().map(|s| (*s).to_string()).collect(),

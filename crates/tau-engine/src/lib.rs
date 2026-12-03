@@ -10,6 +10,7 @@ pub mod durability;
 pub mod enricher;
 pub mod filter_1g1r;
 pub mod identity;
+pub mod layout;
 pub mod library_source;
 pub mod mod_detect;
 pub mod mod_meta;

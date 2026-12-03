@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryDest } from './cardDest';
   // Modal for sending 1 or more Library titles (primary or all variants) to any bound card / system / core.
   import { onMount } from 'svelte';
   import { Badge, Button, Modal, Select } from '@ui';
@@ -141,21 +142,23 @@
   }
 
   function defaultDestRel(binding: CardBindingRecord, item: VaultItemRecord, fileOverride?: string): string {
-    const fname = fileOverride ? fileNameOnly(fileOverride) : fileNameOnly(item.rel_path);
-    const cleanOverride = destFolderOverride.trim().replace(/^\/+|\/+$/g, '');
-    if (cleanOverride) return `${cleanOverride}/${fname}`;
-    const plat = (chosenCore?.platformId || item.platform_id || 'common').trim() || 'common';
-    if (binding.hardware_id === 'dspico') {
-      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
-    }
-    if (binding.hardware_id === 'game_bub') {
-      return chosenCore ? `ROMs/${fname}` : `roms/${plat}/${fname}`;
-    }
-    return `Assets/${plat}/common/${fname}`;
+    return libraryDest({
+      hardwareId: binding.hardware_id,
+      corePlatform: chosenCore?.platformId,
+      itemPlatform: item.platform_id,
+      fileName: fileOverride || item.rel_path,
+      folder: destFolderOverride,
+    });
   }
 
   async function queueAllForCard(executeImmediately: boolean) {
     if (!targetBinding || (selectedVariants.length === 0 && chosenRecipes.length === 0)) return;
+    const unfiled = [...selectedVariants.map((v) => v.item), ...chosenRecipes.map((r) => vaultByKey.get(`${r.source_id}:${r.base_rel_path}`))]
+      .some((item) => item && !defaultDestRel(targetBinding, item));
+    if (unfiled) {
+      error = 'Some files have no system yet. Choose a destination folder, or set their system in the Library.';
+      return;
+    }
     busy = true;
     error = '';
     try {
@@ -296,7 +299,7 @@
           id="lsm-dest-folder"
           type="text"
           bind:value={destFolderOverride}
-          placeholder={selectedVariants[0] && targetBinding ? defaultDestRel(targetBinding, selectedVariants[0].item).replace(/\/[^/]+$/, '') : 'Assets/gba/common'}
+          placeholder={(selectedVariants[0] && targetBinding && defaultDestRel(targetBinding, selectedVariants[0].item).replace(/\/[^/]+$/, '')) || 'Assets/gba/common'}
         />
       </div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryDest } from './cardDest';
   import { onDestroy } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { Badge, Button, EmptyState, Icon, Input, Select, Tabs, ViewToggle } from '@ui';
@@ -543,16 +544,7 @@
 
   function defaultDestForBinding(binding: CardBindingRecord | null | undefined, item: VaultItemRecord | null | undefined): string {
     if (!item) return '';
-    const fname = fileNameOnly(item.rel_path);
-    const plat = (item.platform_id ?? '').trim() || 'common';
-    const hwId = (binding?.hardware_id ?? 'analogue_pocket').trim();
-    if (hwId === 'dspico') {
-      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
-    }
-    if (hwId === 'game_bub') {
-      return `roms/${plat}/${fname}`;
-    }
-    return `Assets/${plat}/common/${fname}`;
+    return libraryDest({ hardwareId: binding?.hardware_id ?? 'analogue_pocket', itemPlatform: item.platform_id, fileName: item.rel_path });
   }
 
   $: {
@@ -1021,7 +1013,7 @@
         modLabel: patchModLabel.trim() || null,
         version: patchVersion.trim() || null,
       });
-      if (queueNow && activeBinding) {
+      if (queueNow && activeBinding && defaultDestForBinding(activeBinding, item)) {
         const destDir = defaultDestForBinding(activeBinding, item).replace(/\/[^/]+$/, '');
         await offlineIntentQueue({
           cardKey: activeBinding.card_key,
