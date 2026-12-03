@@ -308,6 +308,8 @@ export const corePluginsList = () =>
   invoke<import('./generated').PluginManifest[]>('core_plugins_list');
 export const pluginLibraryRefresh = (pluginId: string, card: string | null, conversions: import('./generated').ConversionSettings, providers: string[]) =>
   invoke<import('./generated').LibraryView>('plugin_library_refresh', { pluginId, card, conversions, providers });
+export const pluginGameCovers = (pluginId: string, card: string | null, gameIds: string[]) =>
+  invoke<import('./generated').GameCover[]>('plugin_game_covers', { pluginId, card, gameIds });
 export const pluginMetadataLookup = (pluginId: string, providerId: string) =>
   invoke<import('./generated').LookupReport>('plugin_metadata_lookup', { pluginId, providerId });
 export const pluginSetPreferred = (pluginId: string, gameId: string, sha256: string | null) =>

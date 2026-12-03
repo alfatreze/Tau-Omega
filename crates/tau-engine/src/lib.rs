@@ -86,6 +86,7 @@ mod ts_export_tests {
         crate::plugin::ConverterManifest::export_all().unwrap();
         crate::variants::PublishOptions::export_all().unwrap();
         crate::variants::LookupReport::export_all().unwrap();
+        crate::variants::GameCover::export_all().unwrap();
         crate::variants::PublishFile::export_all().unwrap();
         crate::variants::PublishPlan::export_all().unwrap();
         crate::variants::PublishReport::export_all().unwrap();

@@ -4,8 +4,13 @@
 
 **Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform
 registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,
-conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV) and the ZXInfo lookup (off by default). Test build
-`releases/dev-builds/0.9.0-dev.19` (not dev.18: it would copy a card's own files again).
+conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV), the ZXInfo lookup (off by default) and covers: box picture
+first, else the game's loading screen (from `.scr`, TAP, TZX, SNA or Z80), shown on the games screen too. Test build
+`releases/dev-builds/0.9.0-dev.20` (not dev.18: it would copy a card's own files again).
+
+**Covers on the Pock snapshot:** loading screens come out of 8 of its 17 game files, checked by eye (Auf Wiedersehen
+Monty, Chase H.Q., Cybernoid, F-16, Jack the Nipper, Space Crusade). Manic Miner's tape has none; whether the online
+box pictures have it has not been checked. Opening the games screen asks the online box art source, as Library does.
 
 **Pock dry run (2026-12-03, read only):** snapshot of its Spectrum folders in `../card-snapshots/pock-spectrum-2026-12-03`
 (47 files, SHA-256). Two faults found and fixed. Nothing has been written to the card.
@@ -17,8 +22,8 @@ launchable format, converted tapes, `controls.sav` intact. Owner to read `docs/s
 not been checked against the live service. Converted files are preferred over originals, including WAV guesses
 (marked untested; the user can choose another file). ZXInfo covers and player counts are not fetched.
 
-**Not built:** merging or splitting games by hand; a manual "convert" action when automatic conversion is off; covers
-taken from a game's loading screen. Failed conversions are tried again on each refresh.
+**Not built:** merging or splitting games by hand; a manual "convert" action when automatic conversion is off. Failed
+conversions are tried again on each refresh. Tapes that load through their own routines may give no loading screen.
 
 ## Earlier (2026-12-01): Collapsible rail nav, Library 3-pane variant/art parity & Core ↔ Library Sync
 **State.** `origin/main` sits at `b377f7f`. Local `main` includes `8b0fb74` (Cores Save & Screenshot management actions), `4a49cf3` (Offline Intent queueing & auto-reconciliation, `D-032`), plus:

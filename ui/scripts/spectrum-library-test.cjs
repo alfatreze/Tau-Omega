@@ -36,6 +36,8 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.match(await text(), /This card.s library has 3 games\. 2 games on it are not in your library\./); ok('it says what the card already holds');
   assert.match(await text(), /1 file could not be read/); ok('files it could not read are counted');
   assert.match(await text(), /Atic Atac.*Copy only/); ok('a game the core cannot start is marked');
+  assert.equal(await view().locator('.spec-cover img').count(), 1);
+  assert.equal(await view().locator('.spec-cover img').getAttribute('title'), 'The cover on this card'); ok('games show their cover, and say where it is from');
 
   await view().getByRole('button', { name: /Manic Miner/ }).click();
   const files = view().getByRole('list', { name: 'Files of Manic Miner' });

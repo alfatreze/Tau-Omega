@@ -618,6 +618,18 @@ pub struct PublishFile {
     pub copy_only: bool,
 }
 
+/// A game's cover picture, for the library screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct GameCover {
+    pub game_id: String,
+    pub data_url: String,
+    /// `card`, `art` (a box picture) or `screen` (the game's own loading screen).
+    pub source: String,
+}
+
 /// One round of asking a provider about files it has not been asked about.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

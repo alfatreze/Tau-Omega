@@ -85,6 +85,19 @@ fn blocks(tape: &[u8]) -> Result<Vec<Block<'_>>> {
     Ok(out)
 }
 
+/// The bytes of each block a loader reads, flag and check byte included.
+pub(crate) fn data_blocks(tape: &[u8]) -> Result<Vec<&[u8]>> {
+    Ok(blocks(tape)?
+        .into_iter()
+        .filter_map(|block| match block.id {
+            0x10 => Some(&block.body[4..]),
+            0x11 => Some(&block.body[18..]),
+            0x14 => Some(&block.body[10..]),
+            _ => None,
+        })
+        .collect())
+}
+
 /// True where the player would lose its place: a block it skips without reading, or an empty one it cannot count.
 fn troubles(block: &Block<'_>) -> bool {
     let b = block.body;

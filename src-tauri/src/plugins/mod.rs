@@ -3,6 +3,7 @@
 
 mod conversions;
 mod lookup;
+mod pictures;
 mod publish;
 mod spectrum;
 
@@ -17,7 +18,7 @@ use tau_engine::{
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
     variants::{
-        self, CardEntry, CardLibrary, ConversionSettings, LibraryView, LookupReport,
+        self, CardEntry, CardLibrary, ConversionSettings, GameCover, LibraryView, LookupReport,
         PublishOptions, PublishPlan, PublishReport,
     },
 };
@@ -201,6 +202,29 @@ pub fn plugin_library_refresh(
         &converted,
         &conversions,
         &providers,
+    )
+}
+
+/// Cover pictures for some games of the library: what the open card shows, else a box picture, else the game's own
+/// loading screen.
+#[tauri::command(async)]
+pub fn plugin_game_covers(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: Option<String>,
+    game_ids: Vec<String>,
+) -> Result<Vec<GameCover>, TauError> {
+    only_spectrum(&plugin_id)?;
+    let art = publish::artwork_covers(&app)?;
+    let converted = converted_dir(&app, &plugin_id)?;
+    pictures::for_screen(
+        &state.store,
+        &plugin_id,
+        card.as_deref(),
+        &game_ids,
+        &art,
+        &converted,
     )
 }
 

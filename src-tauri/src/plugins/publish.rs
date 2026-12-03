@@ -29,7 +29,7 @@ use tau_spectrum::{
     publish::{self, Incoming},
 };
 
-use super::{failed, library_of, refresh};
+use super::{failed, library_of, pictures, refresh};
 use crate::{ErrorCode, TauError};
 
 const PLUGIN: &str = "spectrumdeck";
@@ -178,10 +178,6 @@ fn hex32(sha: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn file_name(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel)
-}
-
 fn prepare(
     store: &HostStore,
     card_root: &str,
@@ -270,7 +266,7 @@ fn prepare(
     };
     let mut incoming = Vec::new();
     let mut sources_by_sha: BTreeMap<[u8; 32], (PathBuf, String)> = BTreeMap::new();
-    let mut need_cover: Vec<(usize, String)> = Vec::new();
+    let mut need_cover: Vec<(usize, &GameView)> = Vec::new();
     for (game, path, bytes) in chosen {
         let file = &game.releases[0].release;
         let (Some(id), Some(sha256)) = (ids::parse_id(&game.game_id), hex32(&file.sha256)) else {
@@ -279,7 +275,7 @@ fn prepare(
         sources_by_sha.insert(sha256, (path, file.sha256.clone()));
         let launchable = game.releases[0].launchable;
         if options.covers && launchable && !has_cover(&id, &sha256) {
-            need_cover.push((incoming.len(), file_name(&file.rel_path).to_string()));
+            need_cover.push((incoming.len(), game));
         }
         incoming.push(Incoming {
             id,
@@ -294,12 +290,27 @@ fn prepare(
             cover: None,
         });
     }
+    let mut from_screens = 0;
     if !need_cover.is_empty() {
-        let names: Vec<String> = need_cover.iter().map(|(_, n)| n.clone()).collect();
-        let found = covers(&names);
-        for (at, name) in need_cover {
-            incoming[at].cover = found.get(&name).cloned();
+        let wanted: Vec<_> = need_cover
+            .iter()
+            .map(|&(_, game)| pictures::Wanted::of(game))
+            .collect();
+        let found = pictures::find(&wanted, covers, &sources);
+        for ((at, _), found) in need_cover.iter().zip(found) {
+            from_screens += u32::from(matches!(found, Some((_, pictures::From::Screen))));
+            incoming[*at].cover = found.map(|(tile, _)| tile);
         }
+    }
+    if from_screens > 0 {
+        notes.push(format!(
+            "{from_screens} {} the game's own loading screen as the cover.",
+            if from_screens == 1 {
+                "game uses"
+            } else {
+                "games use"
+            }
+        ));
     }
     let copy_only = incoming.iter().filter(|i| !i.launchable).count();
     if copy_only > 0 {
@@ -939,5 +950,45 @@ mod tests {
                 .iter()
                 .any(|b| b.contains("not installed"))
         );
+    }
+
+    #[test]
+    fn a_game_with_no_box_picture_takes_its_loading_screen() {
+        let rig = Rig::new("publish-screen");
+        let mut sna = vec![0; 49_179];
+        sna[27..27 + 2048].fill(0xff);
+        sna[27 + 6144..27 + 6912].fill(0x4a);
+        fs::write(rig.root.path().join("vault/Zub.sna"), &sna).unwrap();
+        rig.add("Zub.sna", &sna);
+        let nothing: Box<Covers> = Box::new(|_: &[String]| Default::default());
+        let planned = plan(
+            &rig.store,
+            &rig.card,
+            &options(false),
+            &nothing,
+            &rig.converted(),
+        )
+        .unwrap();
+        assert_eq!(planned.covers_added, 1);
+        assert!(planned.notes.iter().any(|n| n.contains("loading screen")));
+
+        let ids: Vec<String> = rig
+            .store
+            .plugin_library_load(PLUGIN)
+            .unwrap()
+            .games
+            .iter()
+            .map(|g| g.game_id.clone())
+            .collect();
+        let shown = |card: Option<&str>| {
+            pictures::for_screen(&rig.store, PLUGIN, card, &ids, &nothing, &rig.converted())
+                .unwrap()
+        };
+        let before = shown(Some(&rig.card));
+        assert_eq!(before[0].source, "screen");
+        assert!(before[0].data_url.starts_with("data:image/png;base64,"));
+        rig.send(false, &rig.plan(false).plan_id).unwrap();
+        assert_eq!(shown(Some(&rig.card))[0].source, "card");
+        assert_eq!(shown(None)[0].source, "screen");
     }
 }

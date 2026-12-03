@@ -3,13 +3,13 @@
   // and what the open card already holds. Writing to the card happens only through the reviewed send dialog.
   import { Badge, Button, EmptyState, Input } from '@ui';
   import { errorMessage } from './backend';
-  import type { GameView, LibraryView, ReleaseView } from './generated';
+  import type { GameCover, GameView, LibraryView, ReleaseView } from './generated';
   import { get } from 'svelte/store';
   import { onDestroy } from 'svelte';
   import { PLUGINS } from './pluginMatch';
   import { conversionsOf, pluginSettings, providersOf } from './pluginSettingsStore';
   import SpectrumSendModal from './SpectrumSendModal.svelte';
-  import { pluginLibraryRefresh, pluginMetadataLookup, pluginSetPreferred } from './tau-api';
+  import { pluginGameCovers, pluginLibraryRefresh, pluginMetadataLookup, pluginSetPreferred } from './tau-api';
 
   export let card = '';
 
@@ -29,11 +29,40 @@
     error = '';
     try {
       const next = await pluginLibraryRefresh('spectrumdeck', c || null, conversionsOf(get(pluginSettings), 'spectrumdeck'), providersOf(get(pluginSettings), 'spectrumdeck'));
-      if (mine === request) library = next;
+      if (mine === request) {
+        forgetCovers();
+        library = next;
+      }
     } catch (e) {
       if (mine === request) error = errorMessage(e);
     } finally {
       if (mine === request) loading = false;
+    }
+  }
+
+  // Cover pictures arrive after the list, a few at a time, for the games on screen.
+  let covers: Record<string, GameCover> = {};
+  let askedCovers = new Set<string>();
+  let coverRun = 0;
+
+  function forgetCovers() {
+    coverRun++;
+    covers = {};
+    askedCovers = new Set();
+  }
+
+  async function fetchCovers(games: GameView[]) {
+    const run = coverRun;
+    const ids = games.map((g) => g.game_id).filter((id) => !askedCovers.has(id));
+    ids.forEach((id) => askedCovers.add(id));
+    for (let at = 0; at < ids.length && run === coverRun; at += 12) {
+      try {
+        const found = await pluginGameCovers('spectrumdeck', card || null, ids.slice(at, at + 12));
+        if (run === coverRun) covers = { ...covers, ...Object.fromEntries(found.map((c) => [c.game_id, c])) };
+      } catch {
+        // A missing picture is not worth an error: the list works without it.
+        return;
+      }
     }
   }
 
@@ -93,11 +122,17 @@
 
   const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
   const lead = (game: GameView): ReleaseView => game.releases[0];
+  const coverFrom: Record<string, string> = {
+    card: 'The cover on this card',
+    art: 'Box picture',
+    screen: 'From the game’s loading screen',
+  };
   const models: Record<string, string> = { '48k': '48K', '128k': '128K', pentagon: 'Pentagon' };
 
   $: needle = query.trim().toLowerCase();
   $: found = (library?.games ?? []).filter((g) => !needle || g.title.toLowerCase().includes(needle));
   $: shown = found.slice(0, limit);
+  $: void fetchCovers(shown);
   $: cardLine = describeCard(library);
 
   function describeCard(view: LibraryView | null): string {
@@ -165,7 +200,12 @@
         <li>
           <Button variant="ghost" className="spec-toggle" ariaExpanded={open.has(game.game_id)} on:click={() => toggle(game.game_id)}>
             <span class="spec-row">
-              <span class="spec-file"><strong>{game.title}</strong>{#if game.details}<small>{game.details}</small>{/if}</span>
+              <span class="spec-name">
+                <span class="spec-cover">
+                  {#if covers[game.game_id]}<img src={covers[game.game_id].data_url} alt="" title={coverFrom[covers[game.game_id].source]} />{/if}
+                </span>
+                <span class="spec-file"><strong>{game.title}</strong>{#if game.details}<small>{game.details}</small>{/if}</span>
+              </span>
               <span class="spec-badges">
                 <Badge>{models[game.model] ?? game.model}</Badge>
                 <Badge>{count(game.releases.length, 'file')}</Badge>
@@ -279,6 +319,28 @@
   }
   .spec-files li {
     padding: 6px 0;
+  }
+  .spec-name {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .spec-cover {
+    flex: none;
+    width: 40px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    background: var(--border-strong);
+    overflow: hidden;
+  }
+  .spec-cover img {
+    max-width: 100%;
+    max-height: 100%;
+    image-rendering: pixelated;
   }
   .spec-file {
     display: flex;

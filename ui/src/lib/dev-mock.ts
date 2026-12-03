@@ -1644,6 +1644,9 @@ const handlers: Record<string, (args: any) => unknown> = {
   activity_advance_stage: () => null,
   core_plugins_list: () => corePlugins,
   plugin_library_refresh: (a) => mockSpectrumLibrary(a.card ? String(a.card) : '', (a.providers as string[]) ?? []),
+  plugin_game_covers: (a) => (a.gameIds as string[]).includes('g2')
+    ? [{ game_id: 'g2', data_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', source: a.card ? 'card' : 'screen' }]
+    : [],
   plugin_metadata_lookup: () => {
     const offline = (window as unknown as { __spectrum?: string }).__spectrum === 'offline';
     if (!offline) mockLooked = true;

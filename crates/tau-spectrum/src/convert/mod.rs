@@ -9,6 +9,8 @@ mod snapshot;
 pub mod tzx;
 mod wav;
 
+pub(crate) use flatten::data_blocks as tzx_data;
+
 use crate::{Result, require};
 
 /// Largest file a converter reads, and the largest it writes.
