@@ -1,8 +1,8 @@
 # Draft note to SpectrumDeck (not sent)
 
 This is a draft for the owner to read. Nothing has been sent or written into the SpectrumDeck project.
-Read against SpectrumDeck commit `f8d6afa`. Everything below comes from reading source and documents; none of it
-has been tried on a Pocket.
+Read against SpectrumDeck commit `f8d6afa`. The differences listed below come from reading source and documents and
+have not been reproduced on a Pocket.
 
 ## What Tau Omega does
 
@@ -10,6 +10,9 @@ Omega writes the layout the core reads today: `index.bin` (version 1.1) and `art
 `Assets/spectrumdeck/alfatreze.SpectrumDeck/`, and media under `Assets/spectrumdeck/common/Games/`. It merges with
 what the card already has, keeps existing game IDs, paths and cover places, and never writes `controls.sav`,
 `boot.rom` or the fonts.
+
+On 2026-12-03 a library written this way (five TZX tapes added to nine games already on the card) was tried on a
+Pocket and worked; the earlier saved controls were unchanged. Converted files have not been tried.
 
 ## Differences we found
 

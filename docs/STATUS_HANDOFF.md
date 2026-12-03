@@ -25,12 +25,18 @@ box pictures have it has not been checked. Opening the games screen asks the onl
 **Pock dry run (2026-12-03, read only):** snapshot of its Spectrum folders in `../card-snapshots/pock-spectrum-2026-12-03`
 (47 files, SHA-256). Two faults found and fixed. Nothing has been written to the card.
 
-**Next:** card pass on `Pock` or `CARDWRITE` (shown plan, owner's yes), then on a Pocket: titles, covers, each
-launchable format, converted tapes, `controls.sav` intact. Owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`.
+**Pocket pass (2026-12-03):** the owner sent from the app to `Pock`, tried it on the Pocket and reports it worked fine.
+Compared with the snapshot afterwards (read only): the 9 games already there are unchanged, 5 were added (14 in all,
+library generation 2 to 3), the new files are byte copies of the originals, Manic Miner and Macadam Bumper got covers,
+and the saved controls from before are unchanged inside `controls.sav`, which the Pocket has since added to. macOS
+left 7 `._` files beside what was written; the library does not list them.
 
-**Hazards:** nothing has been tried on a real card or Pocket. The ZXInfo answer is read from its server source and has
-not been checked against the live service. Converted files are preferred over originals, including WAV guesses
-(marked untested; the user can choose another file). ZXInfo covers and player counts are not fetched.
+**Next:** owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`; decide on merging the branch into `main`.
+
+**Hazards:** only unconverted TZX tapes have been sent to a Pocket: converted files, other formats and a first-time
+send to an empty library are untried. The ZXInfo answer is read from its server source and has not been checked
+against the live service. Converted files are preferred over originals, including WAV guesses (marked untested; the
+user can choose another file). ZXInfo covers and player counts are not fetched.
 
 **Not built:** merging or splitting games by hand; a manual "convert" action when automatic conversion is off. Failed
 conversions are tried again on each refresh. Tapes that load through their own routines may give no loading screen.
