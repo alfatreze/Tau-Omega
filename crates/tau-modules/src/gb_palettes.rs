@@ -27,5 +27,6 @@ pub(crate) fn manifest() -> PluginManifest {
             20,
             &["palettes"],
         )],
+        library: None,
     }
 }

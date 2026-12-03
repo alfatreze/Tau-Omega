@@ -57,6 +57,7 @@ const PLAT: Record<string, ReturnType<typeof plat>> = {
   gba: plat('gba', 'Game Boy Advance', 'Handheld', 'Nintendo', 2001), gb: plat('gb', 'Game Boy', 'Handheld', 'Nintendo', 1989), snes: plat('snes', 'SNES', 'Console', 'Nintendo', 1990),
   tau: plat('tau', 'TAU', 'Media Players', 'alfatreze', 2026),
   mp3player: { id: 'mp3player', name: 'MP3 Player', category: 'Media Players', manufacturer: 'HarpMudd', year: 2024, has_image: false },
+  spectrumdeck: plat('spectrumdeck', 'SpectrumDeck', 'Computer', 'alfatreze', 2026),
   amiga: plat('amiga', 'Amiga', 'Computer', 'Commodore', 1985), _none: { id: '_none', name: 'No platform', category: '', manufacturer: '', year: 0, has_image: false },
 };
 const crow = (id: string, platform: string, version: string, missing = 0) => ({ id, shortname: id.split('.')[1], author: id.split('.')[0], version, platform, platforms: [platform], missing });
@@ -64,6 +65,20 @@ const crow = (id: string, platform: string, version: string, missing = 0) => ({ 
 const mockValidate = (t: string): string | null => { if (!t.trim()) return 'The template is empty.'; const toks = [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]); if (toks.some((x) => !['series', 'n', 'major', 'minor', 'patch', 'pre', 'any'].includes(x))) return 'A token is not known.'; if (/\}\{/.test(t)) return 'Two tokens touch. Put some text between them so Omega knows where one ends.'; if (!toks.some((x) => ['n', 'major', 'minor', 'patch', 'pre'].includes(x))) return 'Nothing here orders the builds. Add {n}, a SemVer token or {pre}.'; return null; };
 const mockDisabled: { id: string; shortname: string; version: string; disabled_at: number; reasons: string[] }[] = [];
 const mockRemovedCores = new Set<string>();
+// The Spectrum library: set window.__spectrum = 'empty' | 'unreadable' for those states.
+const mockSpectrumLibrary = (card: string): import('./generated').LibraryView => {
+  const mode = (window as unknown as { __spectrum?: string }).__spectrum;
+  const file = (sha: string, game: string, rel: string, format: string, label: string, extra: Partial<import('./generated').ReleaseView> = {}): import('./generated').ReleaseView => ({
+    release: { sha256: sha, game_id: game, source_id: 'vault', rel_path: rel, format, label, bytes: 49152 },
+    launchable: true, present: true, on_card: false, preferred: false, converted: false, ...extra,
+  });
+  const games: import('./generated').GameView[] = [
+    { game_id: 'g1', title: 'Atic Atac', model: '48k', on_card: false, releases: [file('a', 'g1', 'ZX Spectrum/Atic Atac.trd', 'trd', 'TRD', { launchable: false, preferred: true })] },
+    { game_id: 'g2', title: 'Manic Miner', model: '48k', on_card: !!card, releases: [file('b', 'g2', 'ZX Spectrum/Manic Miner (1983).tzx', 'tzx', '1983', { preferred: true, on_card: !!card }), file('c', 'g2', 'ZX Spectrum/Manic Miner (1983)[a].z80', 'z80', '1983, a', { present: false })] },
+  ];
+  const state: import('./generated').CardLibrary = !card ? { state: 'no_card' } : mode === 'unreadable' ? { state: 'unreadable', problem: 'catalog checksum mismatch' } : mode === 'empty' ? { state: 'empty' } : { state: 'present', games: 3, files: 4, only_on_card: 2 };
+  return { games: mode === 'empty' ? [] : games, unidentified: mode === 'empty' ? 0 : 1, card: state };
+};
 const coresTreeMock = () => {
   if ((globalThis as { __device?: string }).__device === 'game_bub') {
     return [
@@ -79,6 +94,8 @@ const coresTreeMock = () => {
   let tree = coresTreeAll();
   if (mode === 'harpmudd') {
     tree = [...tree.filter((n) => n.platform.id !== 'tau'), { platform: PLAT.mp3player, cores: [crow('harpmudd.Mp3Player', 'mp3player', '1.7.0')] }];
+  } else if (mode === 'spectrum') {
+    tree = [...tree, { platform: PLAT.spectrumdeck, cores: [crow('alfatreze.SpectrumDeck', 'spectrumdeck', '0.5.0')] }];
   } else if (mode === 'none') {
     tree = tree.filter((n) => n.platform.id !== 'tau');
   }
@@ -1600,6 +1617,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   activity_record: () => null,
   activity_advance_stage: () => null,
   core_plugins_list: () => corePlugins,
+  plugin_library_refresh: (a) => mockSpectrumLibrary(a.card ? String(a.card) : ''),
   library_sources_list: () => mockLibrarySources,
   library_sources_upsert: (a) => {
     const src = a.source as import('./generated').LibrarySourceConfig;

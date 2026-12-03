@@ -32,6 +32,7 @@ use tau_engine::{
     save_sync::SaveSyncBaseline,
     target_pack::{CardBindingRecord, CardLayoutMode, InstalledPackRecord, PackKind},
     trash::TrashQuarantineRecord,
+    variants::{LibraryChanges, PluginConversion, PluginGame, PluginLibrary, PluginRelease},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -570,6 +571,163 @@ impl HostStore {
                 params![unix_now()],
             )?;
         }
+
+        if current.unwrap_or(0) < 8 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS plugin_games (
+                    plugin_id TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    group_key TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    preferred_sha256 TEXT,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, game_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS plugin_releases (
+                    plugin_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, sha256)
+                );
+
+                CREATE TABLE IF NOT EXISTS plugin_conversions (
+                    plugin_id TEXT NOT NULL,
+                    output_sha256 TEXT NOT NULL,
+                    input_sha256 TEXT NOT NULL,
+                    converter_id TEXT NOT NULL,
+                    fidelity TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, output_sha256)
+                );
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (8, ?1)",
+                params![unix_now()],
+            )?;
+        }
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------------
+    // Plugin libraries: games, their files and conversions (D-038)
+    // ---------------------------------------------------------------------
+
+    pub fn plugin_library_load(&self, plugin_id: &str) -> Result<PluginLibrary, HostError> {
+        let conn = self.lock_conn()?;
+        let games = conn
+            .prepare(
+                "SELECT game_id, title, group_key, details, model, preferred_sha256
+                 FROM plugin_games WHERE plugin_id = ?1 ORDER BY created_at, game_id",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginGame {
+                    game_id: r.get(0)?,
+                    title: r.get(1)?,
+                    group_key: r.get(2)?,
+                    details: r.get(3)?,
+                    model: r.get(4)?,
+                    preferred_sha256: r.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let releases = conn
+            .prepare(
+                "SELECT sha256, game_id, source_id, rel_path, format, label, bytes
+                 FROM plugin_releases WHERE plugin_id = ?1 ORDER BY created_at, rel_path",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginRelease {
+                    sha256: r.get(0)?,
+                    game_id: r.get(1)?,
+                    source_id: r.get(2)?,
+                    rel_path: r.get(3)?,
+                    format: r.get(4)?,
+                    label: r.get(5)?,
+                    bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let conversions = conn
+            .prepare(
+                "SELECT output_sha256, input_sha256, converter_id, fidelity, created_at
+                 FROM plugin_conversions WHERE plugin_id = ?1 ORDER BY created_at",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginConversion {
+                    output_sha256: r.get(0)?,
+                    input_sha256: r.get(1)?,
+                    converter_id: r.get(2)?,
+                    fidelity: r.get(3)?,
+                    created_at_unix: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(PluginLibrary {
+            games,
+            releases,
+            conversions,
+        })
+    }
+
+    /// Stores what a scan found. A game that exists is never rewritten, so its id and the user's edits stay.
+    pub fn plugin_library_apply(
+        &self,
+        plugin_id: &str,
+        changes: &LibraryChanges,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        for g in &changes.new_games {
+            tx.execute(
+                "INSERT OR IGNORE INTO plugin_games
+                     (plugin_id, game_id, title, group_key, details, model, preferred_sha256, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    plugin_id,
+                    g.game_id,
+                    g.title,
+                    g.group_key,
+                    g.details,
+                    g.model,
+                    g.preferred_sha256,
+                    now
+                ],
+            )?;
+        }
+        for r in &changes.releases {
+            tx.execute(
+                "INSERT INTO plugin_releases
+                     (plugin_id, sha256, game_id, source_id, rel_path, format, label, bytes, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(plugin_id, sha256) DO UPDATE SET
+                     source_id = excluded.source_id,
+                     rel_path = excluded.rel_path",
+                params![
+                    plugin_id,
+                    r.sha256,
+                    r.game_id,
+                    r.source_id,
+                    r.rel_path,
+                    r.format,
+                    r.label,
+                    r.bytes as i64,
+                    now
+                ],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -2721,6 +2879,95 @@ mod tests {
         assert_eq!(loaded.stage, DurabilityStage::SafeToEject);
         assert_eq!(loaded.status, ActivityStatus::Completed);
         assert!(loaded.completed_at_unix.is_some());
+    }
+
+    #[test]
+    fn upgrades_a_version_7_database_and_keeps_a_plugin_library() {
+        let root = std::env::temp_dir().join(format!("tau-host-v8-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let db = root.join("host.sqlite");
+        {
+            let store = HostStore::open(&db).unwrap();
+            store.kv_set("n", "k", "1").unwrap();
+            // Back to what version 7 left behind.
+            store
+                .lock_conn()
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE plugin_games; DROP TABLE plugin_releases; DROP TABLE plugin_conversions;
+                     DELETE FROM schema_migrations WHERE version > 7;",
+                )
+                .unwrap();
+        }
+        let game = PluginGame {
+            game_id: "g".into(),
+            title: "Jet Pac".into(),
+            group_key: "jet pac".into(),
+            details: String::new(),
+            model: "48k".into(),
+            preferred_sha256: None,
+        };
+        let release = PluginRelease {
+            sha256: "a".into(),
+            game_id: "g".into(),
+            source_id: "s".into(),
+            rel_path: "Jet Pac.tap".into(),
+            format: "tap".into(),
+            label: "TAP".into(),
+            bytes: 12,
+        };
+        {
+            let store = HostStore::open(&db).unwrap();
+            assert_eq!(store.kv_get("n", "k").unwrap().as_deref(), Some("1"));
+            assert_eq!(
+                store.plugin_library_load("p").unwrap(),
+                PluginLibrary::default()
+            );
+            store
+                .plugin_library_apply(
+                    "p",
+                    &LibraryChanges {
+                        new_games: vec![game.clone()],
+                        releases: vec![release.clone()],
+                        unidentified: 0,
+                    },
+                )
+                .unwrap();
+            // A later scan moves the file and offers the game again; only the place changes.
+            store
+                .plugin_library_apply(
+                    "p",
+                    &LibraryChanges {
+                        new_games: vec![PluginGame {
+                            title: "Other".into(),
+                            ..game.clone()
+                        }],
+                        releases: vec![PluginRelease {
+                            rel_path: "moved/Jet Pac.tap".into(),
+                            game_id: "other".into(),
+                            ..release.clone()
+                        }],
+                        unidentified: 0,
+                    },
+                )
+                .unwrap();
+        }
+        let loaded = HostStore::open(&db)
+            .unwrap()
+            .plugin_library_load("p")
+            .unwrap();
+        assert_eq!(loaded.games, vec![game]);
+        assert_eq!(loaded.releases[0].game_id, "g");
+        assert_eq!(loaded.releases[0].rel_path, "moved/Jet Pac.tap");
+        assert!(
+            HostStore::open(&db)
+                .unwrap()
+                .plugin_library_load("q")
+                .unwrap()
+                .games
+                .is_empty()
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

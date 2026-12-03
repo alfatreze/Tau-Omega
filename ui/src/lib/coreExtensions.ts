@@ -9,6 +9,7 @@ import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
+import SpectrumLibraryView from './SpectrumLibraryView.svelte';
 import type { SectionPlacement } from './generated';
 import { matchingPlugins, PLUGINS } from './pluginMatch';
 import { activationOf, placementOf, type PluginSettings } from './pluginSettingsStore';
@@ -66,6 +67,7 @@ export type CoreExtension = {
 type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight' | 'ownsCorePicker'>;
 
 const VIEW_SCREENS: Record<string, ViewScreen> = {
+  spectrum_library: { component: SpectrumLibraryView, props: (ctx) => ({ card: ctx.card }) },
   palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
   music: { component: CoreMusicPlugin, ownsCorePicker: true, props: (ctx) => ({ ctx }) },
   playlists: {
@@ -123,6 +125,17 @@ export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
 /** Tabs of one main-menu section for a core. */
 export function extensionsForSection(sectionId: string, ctx: CoreExtensionContext): CoreExtension[] {
   return collect(ctx, inMainMenu, sectionId);
+}
+
+/** Tabs of a main-menu section that work with no core at all, for when the card has none to offer. */
+export function extensionsWithoutCore(sectionId: string, settings: PluginSettings): CoreExtension[] {
+  return PLUGINS.filter((p) => activationOf(settings, p.id) !== 'off').flatMap((plugin) =>
+    plugin.sections
+      .filter((s) => s.id === sectionId && inMainMenu(placementOf(settings, plugin.id, s)))
+      .flatMap((section) => plugin.views.filter((v) => v.needs === 'nothing' && section.views.includes(v.id) && VIEW_SCREENS[v.id]))
+      .sort((a, b) => a.order - b.order)
+      .map((v) => ({ ...VIEW_SCREENS[v.id], id: v.id, label: v.label, scope: 'core' as const, defaultTab: v.default_tab })),
+  );
 }
 
 export function extensionsForPlatform(device: DeviceKind, platformId: string, pluginSettings?: PluginSettings): CoreExtension[] {

@@ -737,7 +737,9 @@ pub const PLATFORMS: &[PlatformSpec] = &[
         category: "Computer",
         manufacturer: "Sinclair",
         year: 1982,
-        extensions: &["tap", "tzx", "z80", "sna"],
+        extensions: &[
+            "tap", "tzx", "z80", "sna", "trd", "scl", "szx", "pzx", "rzx",
+        ],
         libretro_systems: &["Sinclair - ZX Spectrum"],
         homebrew_hub: false,
         mister_games_dir: Some("Spectrum"),
@@ -1027,6 +1029,11 @@ pub fn library_family(raw: &str) -> String {
 
 /// Extensions that name one platform even when another also accepts the file.
 const UNIQUE_EXTS: &[(&str, &str)] = &[
+    ("trd", "zxspectrum"),
+    ("scl", "zxspectrum"),
+    ("szx", "zxspectrum"),
+    ("pzx", "zxspectrum"),
+    ("rzx", "zxspectrum"),
     ("lnx", "lynx"),
     ("ngp", "ngp"),
     ("pce", "pce"),

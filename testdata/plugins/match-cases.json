@@ -21,5 +21,9 @@
   {"kind": "context", "id": "harpmudd.Mp3Player", "platforms": [], "expect": ["harpmudd"]},
   {"kind": "context", "id": "x.y", "platforms": ["mp3player"], "expect": ["harpmudd"]},
   {"kind": "context", "id": "", "platforms": ["gb"], "expect": ["gb-palettes"]},
-  {"kind": "context", "id": "", "platforms": ["nes"], "expect": []}
+  {"kind": "context", "id": "", "platforms": ["nes"], "expect": []},
+  {"kind": "core", "id": "alfatreze.SpectrumDeck", "platform": "spectrumdeck", "media_platform": "spectrumdeck", "author": "alfatreze", "library_capable": false, "playlist": false, "expect": ["spectrumdeck"]},
+  {"kind": "core", "id": "dave18.ZXSpectrum", "platform": "zxspectrum", "media_platform": "zxspectrum", "author": "dave18", "library_capable": false, "playlist": false, "expect": []},
+  {"kind": "context", "id": "", "platforms": ["spectrumdeck"], "expect": ["spectrumdeck"]},
+  {"kind": "context", "id": "", "platforms": ["zxspectrum"], "expect": []}
 ]

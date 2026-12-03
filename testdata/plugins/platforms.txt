@@ -62,7 +62,7 @@ atarist st,msa
 atari800 atr,xex,car
 msx rom,mx1,dsk
 msx2 rom,mx2,dsk
-zxspectrum tap,tzx,z80,sna
+zxspectrum tap,tzx,z80,sna,trd,scl,szx,pzx,rzx
 amstrad dsk,cdt,sna
 apple2 dsk,do,po,woz
 mac dsk,img

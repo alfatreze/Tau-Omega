@@ -4031,6 +4031,7 @@ dependencies = [
  "tau-modules",
  "tau-net",
  "tau-providers",
+ "tau-spectrum",
  "tau-targets",
  "tauri",
  "tauri-build",
@@ -4044,6 +4045,13 @@ version = "0.6.4"
 dependencies = [
  "serde",
  "tau-engine",
+]
+
+[[package]]
+name = "tau-spectrum"
+version = "0.6.4"
+dependencies = [
+ "crc32fast",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 <script lang="ts">
   // A plugin section opened from the main menu (D-034): its views as tabs, for one of the cores they work with.
   import { Button, EmptyState, Tabs } from '@ui';
-  import { extensionsForSection, menuSections, type CoreExtensionRenderContext, type CorePluginHost } from './coreExtensions';
+  import { extensionsForSection, extensionsWithoutCore, menuSections, type CoreExtensionRenderContext, type CorePluginHost } from './coreExtensions';
   import { pluginSettings, type PluginSettings } from './pluginSettingsStore';
   import type { Core } from './types';
 
@@ -30,20 +30,20 @@
     .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
   $: chosen = cores.find((c) => c.id === coreId) ?? null;
   $: base = matching.find((c) => c.id === coreId) ?? matching[0] ?? null;
-  $: views = base ? viewsFor(base, $pluginSettings) : [];
+  $: views = base ? viewsFor(base, $pluginSettings) : extensionsWithoutCore(sectionId, $pluginSettings);
 
   let tab = '';
   $: if (views.length && !views.some((v) => v.id === tab)) tab = (views.find((v) => v.defaultTab) ?? views[0]).id;
   $: view = views.find((v) => v.id === tab) ?? null;
   // A view with its own picker may be pointed at any core the user chose in it.
   $: core = view?.ownsCorePicker ? (chosen ?? base) : base;
-  $: renderContext = core
+  $: renderContext = views.length
     ? ({
         card,
         cardLabel,
-        coreId: core.id,
-        coreLabel: core.shortname || core.id,
-        mediaRoot: card && core.media_platform ? `${card.replace(/\/+$/, '')}/Assets/${core.media_platform}/common` : '',
+        coreId: core?.id ?? '',
+        coreLabel: core ? core.shortname || core.id : '',
+        mediaRoot: card && core?.media_platform ? `${card.replace(/\/+$/, '')}/Assets/${core.media_platform}/common` : '',
         core,
         host,
         chooseCore,

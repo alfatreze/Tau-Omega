@@ -1,0 +1,70 @@
+//! SpectrumDeck: a library of Spectrum games, written the way the core reads it (D-038).
+
+use tau_engine::{
+    device::DeviceKind,
+    plugin::{
+        ExtensionTier, FormatManifest, LibraryManifest, MatchClause as C, MatchRule,
+        PluginManifest, ViewManifest, ViewNeed,
+    },
+};
+
+/// Best first. Only the first four can be started from the core's library today.
+const FORMATS: &[(&str, &str, bool)] = &[
+    ("tzx", "TZX tape", true),
+    ("tap", "TAP tape", true),
+    ("z80", "Z80 snapshot", true),
+    ("sna", "SNA snapshot", true),
+    ("szx", "SZX snapshot", false),
+    ("pzx", "PZX tape", false),
+    ("csw", "CSW tape recording", false),
+    ("wav", "WAV tape recording", false),
+    ("rzx", "RZX replay", false),
+    ("trd", "TRD disk", false),
+    ("scl", "SCL disk", false),
+    ("dsk", "DSK disk", false),
+    ("mgt", "MGT disk", false),
+    ("img", "IMG disk", false),
+    ("vhd", "VHD disk", false),
+];
+
+pub(crate) fn manifest() -> PluginManifest {
+    PluginManifest {
+        id: "spectrumdeck".into(),
+        name: "SpectrumDeck".into(),
+        description: "A library of ZX Spectrum games for the SpectrumDeck core.".into(),
+        tier: ExtensionTier::Native,
+        matches: vec![MatchRule {
+            device: DeviceKind::AnaloguePocket,
+            any: vec![
+                C::IdPrefix("alfatreze.spectrumdeck".into()),
+                C::Platform("spectrumdeck".into()),
+            ],
+            none: vec![],
+        }],
+        views: vec![ViewManifest {
+            default_tab: true,
+            needs: ViewNeed::Nothing,
+            ..crate::core_view("spectrum_library", "Games", 10)
+        }],
+        sections: vec![crate::core_section(
+            "spectrum",
+            "Spectrum",
+            "game-controller",
+            20,
+            &["spectrum_library"],
+        )],
+        library: Some(LibraryManifest {
+            platform: "zxspectrum".into(),
+            core_dir: "Assets/spectrumdeck/alfatreze.SpectrumDeck".into(),
+            media_dir: "Assets/spectrumdeck/common".into(),
+            formats: FORMATS
+                .iter()
+                .map(|&(extension, label, launchable)| FormatManifest {
+                    extension: extension.into(),
+                    label: label.into(),
+                    launchable,
+                })
+                .collect(),
+        }),
+    }
+}

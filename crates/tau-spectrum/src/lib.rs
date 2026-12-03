@@ -4,6 +4,7 @@
 
 pub mod artwork;
 pub mod catalog;
+pub mod ids;
 
 use std::fmt;
 

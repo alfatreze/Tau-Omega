@@ -3,6 +3,7 @@
 
 mod gb_palettes;
 mod harpmudd;
+mod spectrumdeck;
 mod tau;
 
 use tau_engine::plugin::{
@@ -15,6 +16,7 @@ pub fn plugins() -> Vec<PluginManifest> {
         tau::manifest(),
         harpmudd::manifest(),
         gb_palettes::manifest(),
+        spectrumdeck::manifest(),
     ]
 }
 

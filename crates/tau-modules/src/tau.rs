@@ -39,5 +39,6 @@ pub(crate) fn manifest() -> PluginManifest {
             10,
             &["music", "playlists", "meters", "halcyon", "appearance"],
         )],
+        library: None,
     }
 }

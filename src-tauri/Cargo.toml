@@ -11,6 +11,7 @@ tau-engine = { path = "../crates/tau-engine", features = ["serde"] }
 tau-targets = { path = "../crates/tau-targets", features = ["serde"] }
 tau-modules = { path = "../crates/tau-modules" }
 tau-providers = { path = "../crates/tau-providers" }
+tau-spectrum = { path = "../crates/tau-spectrum" }
 tau-host = { path = "../crates/tau-host" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

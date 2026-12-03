@@ -1,0 +1,205 @@
+<script lang="ts">
+  // The SpectrumDeck library (D-038): the user's Spectrum files grouped into games, the file of each that would be sent,
+  // and what the open card already holds. Nothing on this screen writes to a card.
+  import { Badge, Button, EmptyState, Input } from '@ui';
+  import { errorMessage } from './backend';
+  import type { GameView, LibraryView, ReleaseView } from './generated';
+  import { pluginLibraryRefresh } from './tau-api';
+
+  export let card = '';
+
+  let library: LibraryView | null = null;
+  let loading = true;
+  let error = '';
+  let query = '';
+  let open = new Set<string>();
+  let limit = 60;
+  let request = 0;
+
+  async function load(c: string) {
+    const mine = ++request;
+    loading = true;
+    error = '';
+    try {
+      const next = await pluginLibraryRefresh('spectrumdeck', c || null);
+      if (mine === request) library = next;
+    } catch (e) {
+      if (mine === request) error = errorMessage(e);
+    } finally {
+      if (mine === request) loading = false;
+    }
+  }
+
+  $: void load(card);
+
+  function toggle(id: string) {
+    if (open.has(id)) open.delete(id);
+    else open.add(id);
+    open = open;
+  }
+
+  const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+  const lead = (game: GameView): ReleaseView => game.releases[0];
+  const models: Record<string, string> = { '48k': '48K', '128k': '128K', pentagon: 'Pentagon' };
+
+  $: needle = query.trim().toLowerCase();
+  $: found = (library?.games ?? []).filter((g) => !needle || g.title.toLowerCase().includes(needle));
+  $: shown = found.slice(0, limit);
+  $: cardLine = describeCard(library);
+
+  function describeCard(view: LibraryView | null): string {
+    const c = view?.card;
+    if (!c || c.state === 'no_card') return 'No card is open, so this shows your own files only.';
+    if (c.state === 'empty') return 'This card has no SpectrumDeck library yet.';
+    if (c.state === 'unreadable') return '';
+    const other = c.only_on_card ? ` ${count(c.only_on_card, 'game')} on it ${c.only_on_card === 1 ? 'is' : 'are'} not in your library.` : '';
+    return `This card’s library has ${count(c.games, 'game')}.${other}`;
+  }
+</script>
+
+<section class="spec" aria-label="Spectrum games" data-testid="spectrum-library">
+  <div class="spec-head">
+    <div>
+      <p>{library ? count(library.games.length, 'game') : 'Your Spectrum games'}</p>
+      {#if cardLine}<p class="spec-note">{cardLine}</p>{/if}
+    </div>
+    <Button variant="secondary" size="sm" disabled={loading} on:click={() => load(card)}>{loading ? 'Reading…' : 'Refresh'}</Button>
+  </div>
+
+  {#if error}<p class="spec-warn" role="alert">{error}</p>{/if}
+  {#if library?.card.state === 'unreadable'}
+    <p class="spec-warn" role="alert">Omega cannot read the library on this card, so it will leave it as it is. ({library.card.problem})</p>
+  {/if}
+  {#if library?.unidentified}
+    <p class="spec-warn" role="status">{count(library.unidentified, 'file')} could not be read and {library.unidentified === 1 ? 'is' : 'are'} not listed. Scan the folder again in Library.</p>
+  {/if}
+
+  {#if loading && !library}
+    <p class="spec-note" role="status">Reading your library…</p>
+  {:else if library && !library.games.length}
+    <EmptyState
+      icon="game-controller"
+      title="No Spectrum games yet"
+      description="Add the folder that holds your Spectrum files in Library and scan it. They appear here grouped by game."
+    />
+  {:else if library}
+    <Input type="search" ariaLabel="Search Spectrum games" placeholder="Search by title" bind:value={query} />
+    {#if !found.length}
+      <EmptyState compact title="No games match" description="Try another title." />
+    {/if}
+    <ul class="spec-list" aria-label="Spectrum games">
+      {#each shown as game (game.game_id)}
+        <li>
+          <Button variant="ghost" className="spec-toggle" ariaExpanded={open.has(game.game_id)} on:click={() => toggle(game.game_id)}>
+            <span class="spec-row">
+              <strong>{game.title}</strong>
+              <span class="spec-badges">
+                <Badge>{models[game.model] ?? game.model}</Badge>
+                <Badge>{count(game.releases.length, 'file')}</Badge>
+                {#if !lead(game).launchable}<Badge tone="warn" title="It can be copied to the card, but the core cannot start it from its library.">Copy only</Badge>{/if}
+                {#if game.on_card}<Badge tone="accent">On card</Badge>{/if}
+              </span>
+            </span>
+          </Button>
+          {#if open.has(game.game_id)}
+            <ul class="spec-files" aria-label={`Files of ${game.title}`}>
+              {#each game.releases as file (file.release.sha256)}
+                <li>
+                  <span class="spec-file"><strong>{file.release.label}</strong><small>{file.release.rel_path}</small></span>
+                  <span class="spec-badges">
+                    <Badge>{file.release.format.toUpperCase()}</Badge>
+                    {#if file.preferred}<Badge tone="info" title="The file Omega would send">Preferred</Badge>{/if}
+                    <Badge tone={file.launchable ? 'neutral' : 'warn'}>{file.launchable ? 'Starts from library' : 'Copy only'}</Badge>
+                    {#if file.on_card}<Badge tone="accent">On card</Badge>{/if}
+                    {#if !file.present}<Badge tone="danger">Missing</Badge>{/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if found.length > shown.length}
+      <Button variant="secondary" size="sm" on:click={() => (limit += 60)}>Show more ({(found.length - shown.length).toLocaleString()})</Button>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .spec {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .spec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .spec-head p,
+  .spec-warn,
+  .spec-note {
+    margin: 0;
+  }
+  .spec-note {
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+  .spec-warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  .spec-list,
+  .spec-files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .spec :global(button.spec-toggle) {
+    width: 100%;
+    height: auto;
+    padding: 10px 12px;
+    justify-content: flex-start;
+    white-space: normal;
+    line-height: 1.3;
+  }
+  .spec-list > li {
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .spec-row,
+  .spec-files li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+  }
+  .spec-files {
+    padding: 0 12px 10px 24px;
+  }
+  .spec-files li {
+    padding: 6px 0;
+  }
+  .spec-file {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .spec-file small {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+  .spec-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+</style>

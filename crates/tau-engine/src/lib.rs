@@ -24,6 +24,7 @@ pub mod save_sync;
 pub mod staging;
 pub mod target_pack;
 pub mod trash;
+pub mod variants;
 
 #[cfg(test)]
 mod ts_export_tests {
@@ -72,6 +73,14 @@ mod ts_export_tests {
         crate::plugin::ViewManifest::export_all().unwrap();
         crate::plugin::SectionPlacement::export_all().unwrap();
         crate::plugin::SectionManifest::export_all().unwrap();
+        crate::plugin::FormatManifest::export_all().unwrap();
+        crate::plugin::LibraryManifest::export_all().unwrap();
+        crate::variants::PluginGame::export_all().unwrap();
+        crate::variants::PluginRelease::export_all().unwrap();
+        crate::variants::ReleaseView::export_all().unwrap();
+        crate::variants::GameView::export_all().unwrap();
+        crate::variants::CardLibrary::export_all().unwrap();
+        crate::variants::LibraryView::export_all().unwrap();
         crate::plugin::PluginManifest::export_all().unwrap();
         crate::save_sync::SaveFormat::export_all().unwrap();
         crate::save_sync::SaveSyncState::export_all().unwrap();

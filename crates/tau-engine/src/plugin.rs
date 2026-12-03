@@ -164,6 +164,35 @@ pub struct SectionManifest {
     pub core_page: bool,
 }
 
+/// A file type a plugin's library accepts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct FormatManifest {
+    /// Lower case, without the dot.
+    pub extension: String,
+    pub label: String,
+    /// The core can start it from its own library.
+    pub launchable: bool,
+}
+
+/// A library of games that the plugin keeps and publishes to its core.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct LibraryManifest {
+    /// Platform id of the library files it takes from the user's sources.
+    pub platform: String,
+    /// Card folder holding the files the core reads its library from.
+    pub core_dir: String,
+    /// Card folder the games are copied under.
+    pub media_dir: String,
+    /// Best first: this order ranks the files of a game.
+    pub formats: Vec<FormatManifest>,
+}
+
 /// Everything Omega knows about one plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -177,6 +206,7 @@ pub struct PluginManifest {
     pub matches: Vec<MatchRule>,
     pub views: Vec<ViewManifest>,
     pub sections: Vec<SectionManifest>,
+    pub library: Option<LibraryManifest>,
 }
 
 impl PluginManifest {

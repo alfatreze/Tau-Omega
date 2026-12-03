@@ -306,6 +306,8 @@ export const activityRecord = (record: import('./generated').ActivityRecord) =>
   invoke<void>('activity_record', { record });
 export const corePluginsList = () =>
   invoke<import('./generated').PluginManifest[]>('core_plugins_list');
+export const pluginLibraryRefresh = (pluginId: string, card: string | null) =>
+  invoke<import('./generated').LibraryView>('plugin_library_refresh', { pluginId, card });
 export const librarySourcesList = () =>
   invoke<import('./generated').LibrarySourceConfig[]>('library_sources_list');
 export const librarySourcesUpsert = (source: import('./generated').LibrarySourceConfig) =>

@@ -85,7 +85,8 @@
         "default_placement": "core_page",
         "core_page": true
       }
-    ]
+    ],
+    "library": null
   },
   {
     "id": "harpmudd",
@@ -138,7 +139,8 @@
         "default_placement": "core_page",
         "core_page": true
       }
-    ]
+    ],
+    "library": null
   },
   {
     "id": "gb-palettes",
@@ -179,6 +181,134 @@
         "default_placement": "core_page",
         "core_page": true
       }
-    ]
+    ],
+    "library": null
+  },
+  {
+    "id": "spectrumdeck",
+    "name": "SpectrumDeck",
+    "description": "A library of ZX Spectrum games for the SpectrumDeck core.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "id_prefix",
+            "value": "alfatreze.spectrumdeck"
+          },
+          {
+            "kind": "platform",
+            "value": "spectrumdeck"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "spectrum_library",
+        "label": "Games",
+        "needs": "nothing",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "spectrum",
+        "label": "Spectrum",
+        "icon": "game-controller",
+        "order": 20,
+        "views": [
+          "spectrum_library"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": {
+      "platform": "zxspectrum",
+      "core_dir": "Assets/spectrumdeck/alfatreze.SpectrumDeck",
+      "media_dir": "Assets/spectrumdeck/common",
+      "formats": [
+        {
+          "extension": "tzx",
+          "label": "TZX tape",
+          "launchable": true
+        },
+        {
+          "extension": "tap",
+          "label": "TAP tape",
+          "launchable": true
+        },
+        {
+          "extension": "z80",
+          "label": "Z80 snapshot",
+          "launchable": true
+        },
+        {
+          "extension": "sna",
+          "label": "SNA snapshot",
+          "launchable": true
+        },
+        {
+          "extension": "szx",
+          "label": "SZX snapshot",
+          "launchable": false
+        },
+        {
+          "extension": "pzx",
+          "label": "PZX tape",
+          "launchable": false
+        },
+        {
+          "extension": "csw",
+          "label": "CSW tape recording",
+          "launchable": false
+        },
+        {
+          "extension": "wav",
+          "label": "WAV tape recording",
+          "launchable": false
+        },
+        {
+          "extension": "rzx",
+          "label": "RZX replay",
+          "launchable": false
+        },
+        {
+          "extension": "trd",
+          "label": "TRD disk",
+          "launchable": false
+        },
+        {
+          "extension": "scl",
+          "label": "SCL disk",
+          "launchable": false
+        },
+        {
+          "extension": "dsk",
+          "label": "DSK disk",
+          "launchable": false
+        },
+        {
+          "extension": "mgt",
+          "label": "MGT disk",
+          "launchable": false
+        },
+        {
+          "extension": "img",
+          "label": "IMG disk",
+          "launchable": false
+        },
+        {
+          "extension": "vhd",
+          "label": "VHD disk",
+          "launchable": false
+        }
+      ]
+    }
   }
 ]
