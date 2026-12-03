@@ -1,21 +1,16 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { open, save } from '@tauri-apps/plugin-dialog';
-  import type { ConnectionKind, BackupPlan, CapacityCheck, Comparison, Core, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, HistoryEntry } from './lib/types';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import type { ConnectionKind, BackupPlan, CapacityCheck, Comparison, Core, PackageManifest, PackagePlan, PackageReport, Plan, Problem, RemovePlan, RemoveReport, HistoryEntry } from './lib/types';
   import { invoke } from './lib/backend';
-  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executePlaylistImport, executePlaylistRename, executePlaylistWrite, executeRemoveCore, exportPlaylist, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, newJobId, planBackup, planCoreCopy, planPackageInstall, planPlaylistImport, planPlaylistRename, planPlaylistWrite, planRemoveCore, readCoreIcon, readPlatformImage, recordRecentCard, scanMedia, listHistory, pruneHistory } from './lib/tau-api';
+  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executeRemoveCore, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, newJobId, planBackup, planCoreCopy, planPackageInstall, planRemoveCore, readCoreIcon, readPlatformImage, recordRecentCard, listHistory, pruneHistory } from './lib/tau-api';
   import SettingsView from './lib/SettingsView.svelte';
   import HistoryView from './lib/HistoryView.svelte';
-  import PlaylistsView from './lib/PlaylistsView.svelte';
   import ProblemsView from './lib/ProblemsView.svelte';
   import BackupView from './lib/BackupView.svelte';
-  import Workbench from './lib/Workbench.svelte';
   import CompareView from './lib/CompareView.svelte';
   import CardsView from './lib/CardsView.svelte';
   import CardIcon from './lib/CardIcon.svelte';
-  import MetersView from './lib/MetersView.svelte';
-  import AppearanceView from './lib/AppearanceView.svelte';
-  import HalcyonView from './lib/HalcyonView.svelte';
   import LibrarySettings from './lib/LibrarySettings.svelte';
   import ThemeSettings from './lib/ThemeSettings.svelte';
   import GeneralSettings from './lib/GeneralSettings.svelte';
@@ -50,15 +45,19 @@
   import { coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './lib/coresStore';
   import { cardBindingStore, cardDevice, cardTargetInspectStore, inspectAndMaybeWizard, loadSystems, setActiveSystem, syncSystemForCard } from './lib/systemStore';
   import { autoCheckUpdates } from './lib/updatesStore';
-  import { isMusicCoreAllowed, musicFeatures, refreshMusicFlagsFromStorage, syncDetectedMusicCores } from './lib/musicFlagsStore';
+  import { isMusicCoreAllowed, musicFeatures, syncDetectedMusicCores } from './lib/musicFlagsStore';
   import { hydrateHostState } from './lib/hostState';
   import { refreshCoreFavoritesFromStorage } from './lib/coreFavoritesStore';
   import { refreshCoreNotesFromStorage } from './lib/coreNotesStore';
   import { refreshGameNotesFromStorage } from './lib/gameNotesStore';
   import { refreshGameStatusFromStorage } from './lib/gameStatusStore';
-  import type { CorePluginHost } from './lib/coreExtensions';
+  import { extensionsForCore, extensionsForSection, menuSections, type CorePluginHost } from './lib/coreExtensions';
+  import { pluginSettings, refreshPluginSettings } from './lib/pluginSettingsStore';
+  import PluginSectionView from './lib/PluginSectionView.svelte';
+  import PluginSettings from './lib/PluginSettings.svelte';
+  import type { IconName } from './lib/icons/phosphor';
   import { get } from 'svelte/store';
-  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'marketplace' | 'library' | 'activity' | 'cores' | 'feedback' | 'help' = 'cards'; let libraryResetTick = 0; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = '';
+  let page: 'cards' | 'compare' | 'settings' | 'problems' | 'backup' | 'package' | 'section' | 'marketplace' | 'library' | 'activity' | 'cores' | 'feedback' | 'help' = 'cards'; let libraryResetTick = 0; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false;
   let backupSourcePath = ''; let backupDestPath = ''; let backupPlanResult: BackupPlan | null = null; let backupNotice = ''; let backupCapacity: CapacityCheck | null = null;
   let packageZipPath = ''; let packageCardPath = ''; let tauUpdateZip = ''; let packageManifest: PackageManifest | null = null; let packageInspectNotice = ''; let packagePlan: PackagePlan | null = null; let packagePlanNotice = ''; let packageReport: PackageReport | null = null; let packageConfirmNotice = '';
   async function inspectPackageZip() { packageManifest = null; packagePlan = null; packageReport = null; packagePlanNotice = ''; packageConfirmNotice = ''; try { packageManifest = await inspectPackage(packageZipPath); packageInspectNotice = `${packageManifest.entries.length} files found. Nothing was changed.`; } catch (error) { packageInspectNotice = `Could not read this package: ${errorMessage(error)}`; } }
@@ -79,7 +78,7 @@
       refreshCoreNotesFromStorage();
       refreshGameNotesFromStorage();
       refreshGameStatusFromStorage();
-      refreshMusicFlagsFromStorage();
+      refreshPluginSettings();
     });
     void feedbackInfo().then((i) => { feedbackOn = i.enabled; }, () => {});
     try { reportsDir = (await getReportsDir()) ?? ''; } catch { /* Compare cores then asks for a report file */ }
@@ -202,48 +201,14 @@
   const autoJournalPath = (kind: string) => `${reportsDir}/${Date.now()}-${kind}.json`;
   let notice = 'Open a card folder to inspect it. Tau Omega will not write anything at this stage.';
   let leftCore = ''; let rightCore = ''; let comparison: Comparison | null = null; let compareNotice = ''; let copyReportPath = ''; let coreCopyPlan: Plan | null = null; let moveSource = false; let moveBackupPath = ''; let approveDeletion = false;
-  async function chooseFolder(target: 'card' | 'source' | 'destination' | 'left' | 'right' | 'manifest' | 'copyReport' | 'backup' | 'playlists' | 'problems' | 'library' | 'importSource' | 'backupSource' | 'backupDestination' | 'packageZip' | 'packageCard') {
-    const selected = await open({ directory: !['manifest', 'copyReport', 'importSource', 'packageZip'].includes(target), multiple: target === 'source' });
+  async function scanProblems() { problemsLoading = true; try { problems = await findProblems(problemsPath); problemsNotice = `${problems.length} problem${problems.length === 1 ? '' : 's'} found. Nothing was changed.`; } catch (error) { problems = null; problemsNotice = `Could not scan this folder: ${errorMessage(error)}`; } finally { problemsLoading = false; } }
+  async function chooseFolder(target: 'card' | 'source' | 'destination' | 'left' | 'right' | 'manifest' | 'copyReport' | 'backup' | 'problems' | 'library' | 'backupSource' | 'backupDestination' | 'packageZip' | 'packageCard') {
+    const selected = await open({ directory: !['manifest', 'copyReport', 'packageZip'].includes(target), multiple: target === 'source' });
     if (!selected) return;
     const value = Array.isArray(selected) ? selected.join('\n') : selected;
     if (target === 'card') { path = value; await openFolder(); } 
-    if (target === 'left') leftCore = value; if (target === 'right') rightCore = value; if (target === 'copyReport') copyReportPath = value; if (target === 'backup') moveBackupPath = value; if (target === 'playlists') playlistPath = value; if (target === 'problems') problemsPath = value; if (target === 'importSource') importSource = value; if (target === 'backupSource') backupSourcePath = value; if (target === 'backupDestination') backupDestPath = value; if (target === 'packageZip') packageZipPath = value; if (target === 'packageCard') packageCardPath = value;
+    if (target === 'left') leftCore = value; if (target === 'right') rightCore = value; if (target === 'copyReport') copyReportPath = value; if (target === 'backup') moveBackupPath = value; if (target === 'problems') problemsPath = value; if (target === 'backupSource') backupSourcePath = value; if (target === 'backupDestination') backupDestPath = value; if (target === 'packageZip') packageZipPath = value; if (target === 'packageCard') packageCardPath = value;
   }
-  async function choosePlaylistOutput() {
-    const chosen = await save({ defaultPath: playlistOutput || 'playlist.m3u', filters: [{ name: 'Playlist', extensions: ['m3u'] }] });
-    if (chosen) playlistOutput = chosen;
-  }
-  async function scanPlaylists() { try { playlistResult = await scanMedia(playlistPath, newJobId()); playlistNotice = `${playlistResult.playlists.length} playlists found. Nothing was changed.`; } catch (error) { playlistResult = null; playlistNotice = `Could not scan this folder: ${errorMessage(error)}`; } }
-  async function scanProblems() { problemsLoading = true; try { problems = await findProblems(problemsPath); problemsNotice = `${problems.length} problem${problems.length === 1 ? '' : 's'} found. Nothing was changed.`; } catch (error) { problems = null; problemsNotice = `Could not scan this folder: ${errorMessage(error)}`; } finally { problemsLoading = false; } }
-  async function exportSelectedPlaylist() { try { await exportPlaylist(playlistPath, selectedPlaylist, playlistOutput); playlistNotice = `Exported ${selectedPlaylist}. Nothing in the source library was changed.`; } catch (error) { playlistNotice = `Could not export playlist: ${errorMessage(error)}`; } }
-
-  $: selectedPlaylistDetail = playlistResult?.playlists.find((p) => p.name === selectedPlaylist) ?? null;
-  let reorderTracks: string[] = [];
-  $: if (selectedPlaylistDetail && reorderTracks.length === 0) reorderTracks = [...selectedPlaylistDetail.tracks];
-  $: if (!selectedPlaylistDetail) reorderTracks = [];
-  let reorderPlan: PlaylistPlan | null = null; let reorderNotice = '';
-  function moveTrack(index: number, delta: -1 | 1) {
-    const target = index + delta;
-    if (target < 0 || target >= reorderTracks.length) return;
-    const copy = [...reorderTracks];
-    [copy[index], copy[target]] = [copy[target], copy[index]];
-    reorderTracks = copy;
-    reorderPlan = null;
-  }
-  async function reviewReorder() { if (!selectedPlaylistDetail) return; reorderPlan = null; reorderNotice = ''; try { reorderPlan = await planPlaylistWrite(playlistPath, selectedPlaylistDetail.file, reorderTracks); reorderNotice = `Plan ${reorderPlan.id} is ready for review. Nothing has been written.`; } catch (error) { reorderNotice = `Could not plan this change: ${errorMessage(error)}`; } }
-  async function confirmReorder() { if (!reorderPlan || !selectedPlaylistDetail) return; try { await executePlaylistWrite(playlistPath, selectedPlaylistDetail.file, reorderTracks, reorderPlan.id); reorderNotice = 'Saved. Nothing else was changed.'; reorderPlan = null; await scanPlaylists(); } catch (error) { reorderNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
-
-  let renameNewFile = ''; let renamePlan: PlaylistPlan | null = null; let renameNotice = '';
-  async function reviewRename() { if (!selectedPlaylistDetail || !renameNewFile.trim()) return; renamePlan = null; renameNotice = ''; try { renamePlan = await planPlaylistRename(playlistPath, selectedPlaylistDetail.file, renameNewFile.trim()); renameNotice = `Plan ${renamePlan.id} is ready for review. Nothing has been written.`; } catch (error) { renameNotice = `Could not plan this rename: ${errorMessage(error)}`; } }
-  async function confirmRename() { if (!renamePlan || !selectedPlaylistDetail) return; try { await executePlaylistRename(playlistPath, selectedPlaylistDetail.file, renameNewFile.trim(), renamePlan.id); renameNotice = 'Renamed. Nothing else was changed.'; renamePlan = null; renameNewFile = ''; selectedPlaylist = ''; await scanPlaylists(); } catch (error) { renameNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
-
-  let createFile = ''; let createTracksText = ''; let createPlan: PlaylistPlan | null = null; let createNotice = '';
-  async function reviewCreate() { createPlan = null; createNotice = ''; const tracks = createTracksText.split('\n').map((line) => line.trim()).filter(Boolean); try { createPlan = await planPlaylistWrite(playlistPath, createFile.trim(), tracks); createNotice = `Plan ${createPlan.id} is ready for review. Nothing has been written.`; } catch (error) { createNotice = `Could not plan this playlist: ${errorMessage(error)}`; } }
-  async function confirmCreate() { if (!createPlan) return; const tracks = createTracksText.split('\n').map((line) => line.trim()).filter(Boolean); try { await executePlaylistWrite(playlistPath, createFile.trim(), tracks, createPlan.id); createNotice = 'Created. Nothing else was changed.'; createPlan = null; createFile = ''; createTracksText = ''; await scanPlaylists(); } catch (error) { createNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
-
-  let importSource = ''; let importDestFile = ''; let importPlan: PlaylistPlan | null = null; let importNotice = '';
-  async function reviewImport() { importPlan = null; importNotice = ''; try { importPlan = await planPlaylistImport(playlistPath, importSource, importDestFile.trim()); importNotice = `Plan ${importPlan.id} is ready for review: ${importPlan.tracks.length} matched, ${importPlan.dropped.length} dropped.`; } catch (error) { importNotice = `Could not plan this import: ${errorMessage(error)}`; } }
-  async function confirmImport() { if (!importPlan) return; try { await executePlaylistImport(playlistPath, importSource, importDestFile.trim(), importPlan.id); importNotice = 'Imported. Nothing else was changed.'; importPlan = null; importSource = ''; importDestFile = ''; await scanPlaylists(); } catch (error) { importNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
   async function openFolder() {
     if (!path.trim()) { notice = 'Enter a staging-card folder path first.'; return; }
     const previousActiveId = activeCore?.id;
@@ -341,7 +306,6 @@
     return unique;
   })();
   $: otherTargets = $musicFeatures.music ? cores.filter((c) => audioRank(c) === 3).sort(byTarget) : [];
-  const formatsOf = (c: Core) => (c.library_capable ? 'library' : c.playlist ? 'playlist' : c.audio_formats.join(' + ').toUpperCase());
 
   // Real per-core artwork (Cores/<id>/icon.bin, decoded server-side). `null`
   // means "asked, no icon" (most cores don't ship one) -- distinct from
@@ -389,28 +353,33 @@
   let libraryNavGroupKey = '';
   let libraryNavTopTab: '' | 'platforms' | 'collections' | 'files' = '';
   let libraryNavTick = 0;
-  let settingsTab: 'general' | 'appearance' | 'library' | 'sync' | 'artwork' | 'ai' = 'general';
-  $: if (
-    (page === 'workbench' && !$musicFeatures.music) ||
-    (page === 'playlists' && !$musicFeatures.playlists) ||
-    (page === 'meters' && !$musicFeatures.meters) ||
-    (page === 'appearance' && !$musicFeatures.appearance) ||
-    (page === 'halcyon' && !$musicFeatures.halcyon)
-  ) {
-    page = 'cards';
+  let settingsTab: 'general' | 'plugins' | 'appearance' | 'library' | 'sync' | 'artwork' | 'ai' = 'general';
+  /** The plugin section opened from the main menu, and the core it is showing. */
+  let sectionId = ''; let sectionCore = '';
+  $: pluginSections = menuSections($pluginSettings);
+  $: if (page === 'section' && !pluginSections.some((s) => s.id === sectionId)) page = 'cards';
+  function openSection(id: string, coreId = '') {
+    sectionId = id;
+    sectionCore = coreId || sectionCore || activeCore?.id || '';
+    page = 'section';
+  }
+  function chooseSectionCore(id: string) {
+    sectionCore = id;
+    const c = cores.find((x) => x.id === id);
+    if (c) activeCore = c;
   }
   $: if (settingsTab === 'sync' && !$musicFeatures.music) settingsTab = 'general';
   let showSwitcher = false;
   async function switchToKnownCard(card: string) { showSwitcher = false; await openKnownCard(card); }
 
+  /** Opens a core's music library wherever its section is placed. */
   function openCoreLibrary(core: Core) {
     activeCore = core;
     if (!core.media_platform) { notice = `${core.id} has no declared platform, so its media root can't be located.`; return; }
-    if (findCore(get(coresTreeStore), core.id)) {
-      openCore(core.id, 'music');
-    } else {
-      page = 'workbench';
-    }
+    const ctx = { device: 'analogue_pocket' as const, coreId: core.id, platformIds: [core.platform], core, pluginSettings: get(pluginSettings) };
+    const onCorePage = extensionsForCore(ctx).some((e) => e.id === 'music');
+    if (!onCorePage && extensionsForSection('music', ctx).length) openSection('music', core.id);
+    else openCore(core.id, 'music');
   }
 
   async function compareCores() { comparison = null; compareNotice = ''; try { comparison = await compareMedia(leftCore, rightCore); compareNotice = `${comparison.differences.length} supported files compared. Nothing was changed.`; } catch (error) { compareNotice = `Could not compare these media roots: ${errorMessage(error)}`; } }
@@ -463,7 +432,7 @@
       <span class="active-context-text">
         <strong>{path ? cardName(path) : 'No card open'}</strong>
         <small>{path ? ($cardTargetInspectStore?.hardware_name ?? ($cardDevice?.device === 'game_bub' ? 'Game Bub' : 'Analogue Pocket')) : 'Open a card to begin'}</small>
-        {#if path && page !== 'workbench' && pendingFor(path, pendingTick)}<small class="ctx-pending">{pendingFor(path, pendingTick)} pending</small>{/if}
+        {#if path && !(page === 'section' && sectionId === 'music') && pendingFor(path, pendingTick)}<small class="ctx-pending">{pendingFor(path, pendingTick)} pending</small>{/if}
       </span>
       <Icon name="caret-down" size={14} className={`active-context-chevron ${showSwitcher ? 'open' : ''}`} />
     </button>
@@ -488,6 +457,12 @@
       <Icon name="squares-four" size={16} />
       <span class="nav-label">Library</span>
     </button>
+    {#each pluginSections as s (s.id)}
+      <button class:active={page === 'section' && sectionId === s.id} data-testid={`nav-section-${s.id}`} on:click={() => openSection(s.id)} title={railCollapsed ? s.label : undefined} aria-label={s.label}>
+        <Icon name={s.icon as IconName} size={16} />
+        <span class="nav-label">{s.label}</span>
+      </button>
+    {/each}
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'} title={railCollapsed ? 'Marketplace' : undefined} aria-label="Marketplace">
       <Icon name="package" size={16} />
       <span class="nav-label">Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</span>
@@ -549,18 +524,12 @@
   />
   {#if page === 'cards'}
     <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
-      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />
+      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if (pluginSections.some((s) => s.id === 'music')) openSection('music'); else browseCores(); }} />
     </CardsView>
-  {:else if page === 'workbench'}
-    <Workbench cores={cores.map((c) => ({ id: c.id, shortname: c.shortname, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable }))} cardPath={path} cardLabel={path ? cardName(path) : 'No card open'} coreLabel={activeCore ? (activeCore.shortname || activeCore.id) : ''} targets={audioCores.map((c) => ({ id: c.id, label: c.shortname || c.id, note: formatsOf(c) }))} otherTargets={otherTargets.map((c) => ({ id: c.id, label: c.shortname || c.id, note: '' }))} targetId={activeCore?.id ?? ''} chooseTarget={(id) => { const c = cores.find((x) => x.id === id); if (c) activeCore = c; }} mediaRoot={mediaRoot} playlist={activeCore?.playlist ?? null} revision={cardRevision} refreshedAt={refreshedAt} refresh={forceRefresh} openSettings={() => { settingsTab = 'sync'; page = 'settings'; }} connected={cardMounted} ejectedSafely={!!ejectedSafely && ejectedSafely === path} openHistory={openHistory} />
+  {:else if page === 'section'}
+    <PluginSectionView {sectionId} card={path} cardLabel={path ? cardName(path) : ''} {cores} coreId={sectionCore} host={corePluginHost} chooseCore={chooseSectionCore} openCards={() => (page = 'cards')} />
   {:else if page === 'compare'}
     <CompareView bind:leftCore bind:rightCore bind:copyReportPath {comparison} {compareNotice} {coreCopyPlan} {coreCopyCapacity} {size} {chooseFolder} {compareCores} {reviewCoreCopy} {runCoreCopy} />
-  {:else if page === 'playlists'}
-    <PlaylistsView bind:path={playlistPath} result={playlistResult} notice={playlistNotice} bind:output={playlistOutput} chooseOutput={choosePlaylistOutput} bind:selected={selectedPlaylist} choose={() => chooseFolder('playlists')} scan={scanPlaylists} exportList={exportSelectedPlaylist}
-      {selectedPlaylistDetail} {reorderTracks} {moveTrack} {reorderPlan} {reorderNotice} {reviewReorder} {confirmReorder}
-      bind:renameNewFile {renamePlan} {renameNotice} {reviewRename} {confirmRename}
-      bind:createFile bind:createTracksText {createPlan} {createNotice} {reviewCreate} {confirmCreate}
-      bind:importSource bind:importDestFile {importPlan} {importNotice} chooseImportSource={() => chooseFolder('importSource')} {reviewImport} {confirmImport} />
   {:else if page === 'problems'}
     <ProblemsView bind:path={problemsPath} {problems} notice={problemsNotice} loading={problemsLoading} choose={() => chooseFolder('problems')} scan={scanProblems} />
   {:else if page === 'backup'}
@@ -586,15 +555,10 @@
     <HelpView {feedbackOn} openFeedback={() => { helpOpen = true; page = 'feedback'; }} />
   {:else if page === 'cores'}
     <CoresView card={path} {cores} openLibrary={openCoreLibrary} reloadCard={() => { void openFolder(); }} pluginHost={corePluginHost} />
-  {:else if page === 'meters'}
-    <MetersView {mediaRoot} cardLabel={path ? cardName(path) : ''} card={path} />
-  {:else if page === 'halcyon'}
-    <HalcyonView {mediaRoot} cardLabel={path ? cardName(path) : ''} />
-  {:else if page === 'appearance'}
-    <AppearanceView {mediaRoot} cardLabel={path ? cardName(path) : ''} />
   {:else if page === 'settings'}
     <SettingsView bind:tab={settingsTab} showMusicTab={$musicFeatures.music}>
       <div slot="general"><GeneralSettings card={path} /></div>
+      <div slot="plugins"><PluginSettings {cores} /></div>
       <div slot="appearance"><ThemeSettings /></div>
       <div slot="library"><LibraryProvidersSettings /></div>
       <div slot="sync"><LibrarySettings openHistory={() => openHistory()} /><SyncSettings card={path} {mediaRoot} /></div>

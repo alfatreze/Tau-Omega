@@ -1,46 +1,5 @@
 [
   {
-    "id": "gb-palettes",
-    "name": "Game Boy palettes",
-    "description": "Colour palettes for Game Boy cores.",
-    "tier": "native",
-    "matches": [
-      {
-        "device": "analogue_pocket",
-        "any": [
-          {
-            "kind": "listed_platform",
-            "value": "gb"
-          }
-        ],
-        "none": []
-      }
-    ],
-    "views": [
-      {
-        "id": "palettes",
-        "label": "Palettes",
-        "needs": "matching_core",
-        "order": 5,
-        "default_tab": false,
-        "on_platform_page": true
-      }
-    ],
-    "sections": [
-      {
-        "id": "palettes",
-        "label": "Palettes",
-        "icon": "palette",
-        "order": 20,
-        "views": [
-          "palettes"
-        ],
-        "default_placement": "core_page",
-        "core_page": true
-      }
-    ]
-  },
-  {
     "id": "tau",
     "name": "Tau",
     "description": "Music library, playlists, meters, equaliser and appearance for Tau cores.",
@@ -175,6 +134,47 @@
         "order": 10,
         "views": [
           "music"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ]
+  },
+  {
+    "id": "gb-palettes",
+    "name": "Game Boy palettes",
+    "description": "Colour palettes for Game Boy cores.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "listed_platform",
+            "value": "gb"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "needs": "matching_core",
+        "order": 5,
+        "default_tab": false,
+        "on_platform_page": true
+      }
+    ],
+    "sections": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "icon": "palette",
+        "order": 20,
+        "views": [
+          "palettes"
         ],
         "default_placement": "core_page",
         "core_page": true

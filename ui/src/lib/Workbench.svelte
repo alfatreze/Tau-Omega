@@ -1111,7 +1111,7 @@
   .wb-warnlist{margin:6px 0 0;padding-left:18px;font-size:12px}
   .wb-keep{color:var(--warn-text)!important}
   .wb-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .wb-skip{position:absolute;left:12px;top:-40px;z-index:120;background:var(--accent-solid);color:var(--accent-on-solid);padding:8px 12px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none}.wb-skip:focus{top:8px}
+  .wb-skip{position:absolute;left:12px;top:-40px;z-index:120;background:var(--accent-solid);color:var(--accent-on-solid);padding:8px 12px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none}.wb-skip:not(:focus){opacity:0;pointer-events:none}.wb-skip:focus{top:8px}
   .wb-fit{color:var(--accent)}.wb-fit.bad{color:var(--danger-text);font-weight:650}.wb-fit-line{line-height:1.4}
   .wb-was{color:var(--text-muted);font-weight:400;font-size:12px;margin-left:6px}
   .wb-warn{margin:0 0 12px;padding:12px 14px;background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:10px;color:var(--warn-text);font-size:13px}.wb-warn p{margin:6px 0 8px;color:var(--warn-text)}.wb-warn .wb-check{margin:0}

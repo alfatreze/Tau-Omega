@@ -50,6 +50,7 @@
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
+  import { pluginSettings } from './pluginSettingsStore';
   import { coresGroups, coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './coresStore';
   import { plural } from './coresFormat';
   import { platformFallbackArt } from './platformArt';
@@ -174,14 +175,14 @@
   $: node = $coresTreeStore.find((n) => n.platform.id === $coresSelection.platform);
   $: activeDevice = ($coresSelection.platform === 'gamebub' ? 'game_bub' : 'analogue_pocket') as DeviceKind;
   $: matchedLib = detail ? (cores.find((c) => c.id === detail.id) ?? null) : null;
-  $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id) : [];
+  $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id, $pluginSettings) : [];
   $: coreExts = detail
     ? extensionsForCore({
         device: activeDevice,
         coreId: detail.id,
         platformIds: detail.platforms.map((p) => p.id),
         core: matchedLib,
-        musicFeatures: $musicFeatures,
+        pluginSettings: $pluginSettings,
       })
     : [];
   $: visibleTabs = [
@@ -304,7 +305,7 @@
         coreId: res.detail.id,
         platformIds: res.detail.platforms.map((p) => p.id),
         core: cores.find((c) => c.id === res.detail.id) ?? null,
-        musicFeatures: get(musicFeatures),
+        pluginSettings: get(pluginSettings),
       });
       const sel = get(coresSelection);
       const reqTab = sel.core === id ? sel.tab : undefined;

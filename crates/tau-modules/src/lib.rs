@@ -12,9 +12,9 @@ use tau_engine::plugin::{
 /// Returns every built-in plugin in display order.
 pub fn plugins() -> Vec<PluginManifest> {
     vec![
-        gb_palettes::manifest(),
         tau::manifest(),
         harpmudd::manifest(),
+        gb_palettes::manifest(),
     ]
 }
 

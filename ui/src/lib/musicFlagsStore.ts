@@ -1,8 +1,8 @@
 import { derived, writable } from 'svelte/store';
 import type { Core } from './types';
-import { persistHostKey } from './hostState';
+import { activationOf, pluginSettings, type Activation } from './pluginSettingsStore';
 
-export type MusicCoreMode = 'auto' | 'on' | 'off';
+export type MusicCoreMode = Activation;
 export type MusicCoreFlagsConfig = {
   tauAlpha: MusicCoreMode;
   harpmudd: MusicCoreMode;
@@ -22,62 +22,16 @@ export type MusicFeatures = {
   detectedHarpMudd: boolean;
 };
 
-const STORAGE_KEY = 'tau.musicFlags';
 export const DEFAULT_MUSIC_FLAGS: MusicCoreFlagsConfig = {
   tauAlpha: 'auto',
   harpmudd: 'auto',
 };
 
-function normalizeMode(v: unknown): MusicCoreMode {
-  return v === 'on' || v === 'off' || v === 'auto' ? v : 'auto';
-}
-
-function loadInitial(): MusicCoreFlagsConfig {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_MUSIC_FLAGS };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_MUSIC_FLAGS };
-    const parsed = JSON.parse(raw) as Partial<MusicCoreFlagsConfig> | null;
-    return {
-      tauAlpha: normalizeMode(parsed?.tauAlpha),
-      harpmudd: normalizeMode(parsed?.harpmudd),
-    };
-  } catch {
-    return { ...DEFAULT_MUSIC_FLAGS };
-  }
-}
-
-export const musicFlagsConfig = writable<MusicCoreFlagsConfig>(loadInitial());
-
-musicFlagsConfig.subscribe((cfg) => {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    if (cfg.tauAlpha === 'auto' && cfg.harpmudd === 'auto') {
-      localStorage.removeItem(STORAGE_KEY);
-    } else {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  void persistHostKey(STORAGE_KEY, cfg);
-});
-
-export function refreshMusicFlagsFromStorage(): void {
-  musicFlagsConfig.set(loadInitial());
-}
-
-export function setTauAlphaMode(mode: MusicCoreMode): void {
-  musicFlagsConfig.update((c) => ({ ...c, tauAlpha: normalizeMode(mode) }));
-}
-
-export function setHarpMuddMode(mode: MusicCoreMode): void {
-  musicFlagsConfig.update((c) => ({ ...c, harpmudd: normalizeMode(mode) }));
-}
-
-export function resetMusicFlags(): void {
-  musicFlagsConfig.set({ ...DEFAULT_MUSIC_FLAGS });
-}
+/** The two music plugins' on/off choices, kept with every plugin's settings. */
+export const musicFlagsConfig = derived(pluginSettings, ($s): MusicCoreFlagsConfig => ({
+  tauAlpha: activationOf($s, 'tau'),
+  harpmudd: activationOf($s, 'harpmudd'),
+}));
 
 /** Identifies Tau Alpha family music cores on a card. */
 export function isTauAlphaCore(

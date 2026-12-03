@@ -9,8 +9,9 @@ import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
-import type { MusicFeatures } from './musicFlagsStore';
+import type { SectionPlacement } from './generated';
 import { matchingPlugins, PLUGINS } from './pluginMatch';
+import { activationOf, placementOf, type PluginSettings } from './pluginSettingsStore';
 import type { Core, DeviceKind } from './types';
 
 export type CoreExtensionScope = 'core' | 'both';
@@ -34,7 +35,8 @@ export type CoreExtensionContext = {
   coreId: string;
   platformIds: string[];
   core?: Core | null;
-  musicFeatures?: MusicFeatures;
+  /** The user's plugin choices; without them every plugin is on and in its default place. */
+  pluginSettings?: PluginSettings;
 };
 
 export type CoreExtensionRenderContext = {
@@ -45,6 +47,8 @@ export type CoreExtensionRenderContext = {
   mediaRoot: string;
   core: Core | null;
   host: CorePluginHost | null;
+  /** Set when the view is on a main-menu page, where it may offer to change the core. */
+  chooseCore?: (coreId: string) => void;
 };
 
 export type CoreExtension = {
@@ -53,15 +57,17 @@ export type CoreExtension = {
   scope: CoreExtensionScope;
   fillHeight?: boolean;
   defaultTab?: boolean;
+  /** The view shows its own core picker, so the page around it does not. */
+  ownsCorePicker?: boolean;
   component: ComponentType;
   props: (ctx: CoreExtensionRenderContext) => Record<string, unknown>;
 };
 
-type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight'>;
+type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight' | 'ownsCorePicker'>;
 
 const VIEW_SCREENS: Record<string, ViewScreen> = {
   palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
-  music: { component: CoreMusicPlugin, props: (ctx) => ({ ctx }) },
+  music: { component: CoreMusicPlugin, ownsCorePicker: true, props: (ctx) => ({ ctx }) },
   playlists: {
     component: CorePlaylistsPlugin,
     props: (ctx) => ({ mediaRoot: ctx.mediaRoot, embedded: true }),
@@ -80,35 +86,63 @@ const VIEW_SCREENS: Record<string, ViewScreen> = {
   },
 };
 
-/** The music settings switch the two music plugins on and off; every other plugin is always on. */
-function enabled(pluginId: string, features: MusicFeatures | undefined): boolean {
-  if (pluginId === 'tau') return features?.tauAlpha ?? true;
-  if (pluginId === 'harpmudd') return features?.harpmudd ?? true;
-  return true;
-}
+const onCorePage = (placement: SectionPlacement) => placement !== 'main_menu';
+const inMainMenu = (placement: SectionPlacement) => placement !== 'core_page';
 
-export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
+/** The screens of the matching plugins whose section is placed where `wanted` says. */
+function collect(ctx: CoreExtensionContext, wanted: (placement: SectionPlacement) => boolean, sectionId?: string): CoreExtension[] {
+  const settings = ctx.pluginSettings ?? {};
   const views = new Map<string, CoreExtension & { order: number }>();
   for (const plugin of matchingPlugins(ctx)) {
-    if (!enabled(plugin.id, ctx.musicFeatures)) continue;
-    for (const view of plugin.views) {
-      const screen = VIEW_SCREENS[view.id];
-      if (!screen || views.has(view.id)) continue;
-      views.set(view.id, {
-        ...screen,
-        id: view.id,
-        label: view.label,
-        order: view.order,
-        scope: view.on_platform_page ? 'both' : 'core',
-        defaultTab: view.default_tab,
-      });
+    if (activationOf(settings, plugin.id) === 'off') continue;
+    for (const section of plugin.sections) {
+      if (sectionId && section.id !== sectionId) continue;
+      if (!wanted(placementOf(settings, plugin.id, section))) continue;
+      for (const view of plugin.views) {
+        const screen = VIEW_SCREENS[view.id];
+        if (!section.views.includes(view.id) || !screen || views.has(view.id)) continue;
+        views.set(view.id, {
+          ...screen,
+          id: view.id,
+          label: view.label,
+          order: view.order,
+          scope: view.on_platform_page ? 'both' : 'core',
+          defaultTab: view.default_tab,
+        });
+      }
     }
   }
   return [...views.values()].sort((a, b) => a.order - b.order);
 }
 
-export function extensionsForPlatform(device: DeviceKind, platformId: string): CoreExtension[] {
-  return extensionsForCore({ device, coreId: '', platformIds: [platformId] }).filter((ext) => ext.scope === 'both');
+/** Tabs for a core page. */
+export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
+  return collect(ctx, onCorePage);
+}
+
+/** Tabs of one main-menu section for a core. */
+export function extensionsForSection(sectionId: string, ctx: CoreExtensionContext): CoreExtension[] {
+  return collect(ctx, inMainMenu, sectionId);
+}
+
+export function extensionsForPlatform(device: DeviceKind, platformId: string, pluginSettings?: PluginSettings): CoreExtension[] {
+  return extensionsForCore({ device, coreId: '', platformIds: [platformId], pluginSettings }).filter((ext) => ext.scope === 'both');
+}
+
+export type MenuSection = { id: string; label: string; icon: string; order: number };
+
+/** The main-menu entries the user asked for. Plugins that share a section id share one entry. */
+export function menuSections(settings: PluginSettings): MenuSection[] {
+  const found = new Map<string, MenuSection>();
+  for (const plugin of PLUGINS) {
+    if (activationOf(settings, plugin.id) === 'off') continue;
+    for (const section of plugin.sections) {
+      if (!found.has(section.id) && inMainMenu(placementOf(settings, plugin.id, section))) {
+        found.set(section.id, { id: section.id, label: section.label, icon: section.icon, order: section.order });
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => a.order - b.order);
 }
 
 /** Views a manifest declares that have no screen here. Must be empty; checked by `plugin-match-test.cjs`. */

@@ -77,7 +77,7 @@ async function openHarpMuddCoreTabs(page) {
 
   // --- Test 1: Default card (both Tau Alpha and HarpMudd present) ---
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
-  await p.evaluate(() => localStorage.removeItem('tau.musicFlags'));
+  await p.evaluate(() => localStorage.clear());
   await p.reload({ waitUntil: 'networkidle' });
   await p.waitForTimeout(400);
 
@@ -130,10 +130,10 @@ async function openHarpMuddCoreTabs(page) {
   ok('gaming-only card hides Music libraries and Settings > Music & Sync');
 
   // --- Test 5: Settings overrides & persistence ---
-  await p.getByRole('tab', { name: 'General' }).click();
+  await p.getByRole('tab', { name: 'Plugins' }).click();
   await p.waitForTimeout(200);
-  const tauSel = p.getByRole('combobox', { name: 'Tau Alpha support' });
-  const hmSel = p.getByRole('combobox', { name: 'HarpMudd support' });
+  const tauSel = p.getByRole('combobox', { name: 'Tau support', exact: true });
+  const hmSel = p.getByRole('combobox', { name: 'HarpMudd Mp3Player support' });
 
   await hmSel.selectOption('on');
   await p.waitForTimeout(250);
@@ -147,7 +147,9 @@ async function openHarpMuddCoreTabs(page) {
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
   await p.waitForTimeout(400);
   await openSettings(p);
-  await p.getByRole('combobox', { name: 'Tau Alpha support' }).selectOption('off');
+  await p.getByRole('tab', { name: 'Plugins' }).click();
+  await p.waitForTimeout(150);
+  await p.getByRole('combobox', { name: 'Tau support', exact: true }).selectOption('off');
   await p.waitForTimeout(250);
 
   await p.reload({ waitUntil: 'networkidle' });
@@ -163,9 +165,9 @@ async function openHarpMuddCoreTabs(page) {
   ok('forcing Tau Alpha support Off persists across reload, hides Tau core tabs + Music libraries, and keeps HarpMudd Music active');
 
   // Now force HarpMudd Off too -> hides Music & Sync cleanly
-  await p.getByRole('tab', { name: 'General' }).click();
+  await p.getByRole('tab', { name: 'Plugins' }).click();
   await p.waitForTimeout(150);
-  await p.getByRole('combobox', { name: 'HarpMudd support' }).selectOption('off');
+  await p.getByRole('combobox', { name: 'HarpMudd Mp3Player support' }).selectOption('off');
   await p.waitForTimeout(250);
 
   await p.reload({ waitUntil: 'networkidle' });

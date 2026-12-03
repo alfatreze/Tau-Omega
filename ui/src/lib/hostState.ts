@@ -8,6 +8,7 @@ export const HOST_MIGRATED_KEYS = [
   'tau.gameNotes',
   'tau.gameStatus',
   'tau.musicFlags',
+  'tau.plugins',
 ] as const;
 
 export async function persistHostKey(key: string, value: unknown): Promise<void> {

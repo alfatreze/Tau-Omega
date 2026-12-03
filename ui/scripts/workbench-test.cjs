@@ -42,12 +42,13 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   // --- navigation ---------------------------------------------------------
   await fresh();
   assert.equal(await p.getByRole('button', { name: 'Sync library' }).count(), 0); ok('old Sync library screen is gone from the menu');
-  assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 0); ok('tools are collapsed by default');
+  const settingsEntry = () => p.locator('#more-tools button', { hasText: 'Settings' });
+  assert.equal(await settingsEntry().count(), 0); ok('tools are collapsed by default');
   assert.equal(await p.locator('#sidebar nav > button', { hasText: /^(Music|Playlists|Meter Lab|Appearance|Halcyon EQ)$/ }).count(), 0); ok('core music tools moved out of main sidebar');
   await p.getByRole('button', { name: /Tools & settings/ }).click();
-  assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 1); ok('tools & settings expands');
+  assert.equal(await settingsEntry().count(), 1); ok('tools & settings expands');
   await p.reload(); await p.waitForTimeout(600);
-  assert.equal(await p.getByRole('button', { name: 'Backup', exact: true }).count(), 0); ok('accordions start closed by default on reload');
+  assert.equal(await settingsEntry().count(), 0); ok('accordions start closed by default on reload');
 
   // --- first run ----------------------------------------------------------
   await fresh(); await openLibrary();
