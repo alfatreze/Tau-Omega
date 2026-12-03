@@ -39,6 +39,8 @@ pub(crate) fn manifest() -> PluginManifest {
             10,
             &["music", "playlists", "meters", "halcyon", "appearance"],
         )],
+        fallback: false,
+        playlist_limits: Vec::new(),
         providers: Vec::new(),
         library: None,
     }

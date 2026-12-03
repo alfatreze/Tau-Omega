@@ -8,6 +8,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
 };
+use tau_engine::filetypes::is_playable_audio;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -144,13 +145,9 @@ fn collect_files(root: &Path, at: &Path, files: &mut Vec<PathBuf>) -> Result<(),
 }
 
 fn supported(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .map(|extension| extension.to_ascii_lowercase())
-            .as_deref(),
-        Some("mp3" | "flac" | "m3u")
-    )
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("m3u") || is_playable_audio(e))
 }
 
 fn validate_media_root(root: &Path) -> Result<(), TauError> {

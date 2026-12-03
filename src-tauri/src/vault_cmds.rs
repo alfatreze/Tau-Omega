@@ -1,7 +1,7 @@
 //! Tauri commands for M2 Local Vault scanning, Layer-2 headerless hashing, bound-artifact move
 //! planning, and non-destructive IPS/BPS/UPS ROM patching (`D-027`, `D-030`).
 
-use crate::{game_art_cmds, host_cmds::HostState, TauError};
+use crate::{filetype_cmds, game_art_cmds, host_cmds::HostState, TauError};
 use std::{
     collections::HashMap,
     fs,
@@ -275,9 +275,10 @@ pub fn vault_scan_source(
     };
     update_and_emit(&app, &scan_key, initial_snap.clone());
 
+    let rules = filetype_cmds::rules(&state, &source.id)?;
     let mut latest_walk = tau_providers::LocalVaultWalkProgress::default();
     let items = LocalVaultAdapter
-        .list_items_with_progress(&source, Some(&control), |wp| {
+        .list_items_with_progress(&source, Some(&control), &rules, |wp| {
             latest_walk = wp.clone();
             let (active_ms, _) = active_elapsed_and_pause_for(&scan_key);
             let eta_seconds = if wp.top_dirs_done >= 1
@@ -866,9 +867,17 @@ pub fn vault_apply_patch(
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .or_else(|| Some("Patch".into()));
-            let hdr = rom_header::inspect_rom_header(&staged.patched_bytes, platforms::header_hint(&out_rel));
-            let resolved_plat =
-                platforms::detect(&out_rel, hdr.as_ref().and_then(|h| h.platform_id.as_deref()));
+            let rules = filetype_cmds::rules(&state, &src.id)?;
+            let hdr = filetype_cmds::header(&rules, &out_rel, &staged.patched_bytes);
+            let resolved_plat = rules
+                .catalog
+                .resolve(
+                    &out_rel,
+                    hdr.as_ref().and_then(|h| h.platform_id.as_deref()),
+                    &rules.choices,
+                )
+                .system
+                .or_else(|| system_of_item(&state, &src.id, base_rel.as_deref()));
             let mod_id = identity::compute_identity(&staged.patched_bytes, resolved_plat.as_deref());
             let title = Path::new(&staged.out_file_name)
                 .file_stem()
@@ -1142,9 +1151,17 @@ pub fn vault_apply_patch_chain(
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .or_else(|| Some("Patch".into()));
-            let hdr = rom_header::inspect_rom_header(&patched_bytes, platforms::header_hint(&out_rel));
-            let resolved_plat =
-                platforms::detect(&out_rel, hdr.as_ref().and_then(|h| h.platform_id.as_deref()));
+            let rules = filetype_cmds::rules(&state, &src.id)?;
+            let hdr = filetype_cmds::header(&rules, &out_rel, &patched_bytes);
+            let resolved_plat = rules
+                .catalog
+                .resolve(
+                    &out_rel,
+                    hdr.as_ref().and_then(|h| h.platform_id.as_deref()),
+                    &rules.choices,
+                )
+                .system
+                .or_else(|| system_of_item(&state, &src.id, base_rel.as_deref()));
             let mod_id = identity::compute_identity(&patched_bytes, resolved_plat.as_deref());
             let title = Path::new(&out_file_name)
                 .file_stem()
@@ -1439,6 +1456,11 @@ fn find_source(state: &HostState, source_id: &str) -> Result<LibrarySourceConfig
             code: ErrorCode::NotFound,
             message: format!("Unknown library source: {source_id}"),
         })
+}
+
+/// The system of an indexed file, for something made from it.
+fn system_of_item(state: &HostState, source_id: &str, rel_path: Option<&str>) -> Option<String> {
+    find_vault_item(state, source_id, rel_path?).ok()?.platform_id
 }
 
 fn find_vault_item(
@@ -2295,6 +2317,11 @@ pub fn vault_move_to_platform(
         state
             .store
             .vault_move_item(&src.id, &item.rel_path, &target_rel, Some(&canon_plat), true)
+            .and_then(|()| {
+                state
+                    .store
+                    .file_system_choice_set(&src.id, &target_rel, Some(&canon_plat))
+            })
             .map_err(|e| TauError {
                 code: ErrorCode::Io,
                 message: e.to_string(),
@@ -2334,6 +2361,7 @@ pub fn vault_import_files(
                 .unwrap_or_else(|| p.to_ascii_lowercase())
         });
 
+    let rules = filetype_cmds::rules(&state, &src.id)?;
     let mut imported = Vec::new();
     let now = unix_now();
     for raw_src in source_paths {
@@ -2349,22 +2377,28 @@ pub fn vault_import_files(
                 message: format!("Invalid source filename: {raw_src}"),
             })?
             .to_string();
-        let src_text = src_path.to_string_lossy();
-        let header_hint = hint_plat
-            .as_deref()
-            .or_else(|| platforms::header_hint(&src_text));
-
+        // Where the file comes from helps file it; the source's choices are about paths inside the source.
+        let from = src_path.to_string_lossy().replace('\\', "/");
         let header = fs::File::open(src_path).ok().and_then(|mut f| {
             let mut buf = vec![0u8; 65536];
             let n = f.read(&mut buf).ok()?;
-            rom_header::inspect_rom_header(&buf[..n], header_hint)
+            rom_header::inspect_rom_header(
+                &buf[..n],
+                hint_plat
+                    .as_deref()
+                    .or(rules.catalog.header_hint(&from).as_deref()),
+            )
         });
 
         let resolved_plat = hint_plat.clone().or_else(|| {
-            platforms::detect(
-                &src_text,
-                header.as_ref().and_then(|h| h.platform_id.as_deref()),
-            )
+            rules
+                .catalog
+                .resolve(
+                    &from,
+                    header.as_ref().and_then(|h| h.platform_id.as_deref()),
+                    &Default::default(),
+                )
+                .system
         });
         let folder = resolved_plat.as_deref().unwrap_or("unrecognized");
         let rel_path = format!("{folder}/{fname}");
@@ -2408,6 +2442,20 @@ pub fn vault_import_files(
             mod_label: None,
             is_recognized,
         };
+        let mut rec = rec;
+        // A system picked for the import is the user's say; so is one already given to where the file lands.
+        if hint_plat.is_some() {
+            state
+                .store
+                .file_system_choice_set(&src.id, &rec.rel_path, hint_plat.as_deref())
+                .map_err(|e| TauError {
+                    code: ErrorCode::Io,
+                    message: e.to_string(),
+                })?;
+        } else if let Some(chosen) = rules.choices.of(&rec.rel_path) {
+            rec.platform_id = Some(chosen.to_string());
+            rec.is_recognized = true;
+        }
         state.store.vault_upsert_item(&rec).map_err(|e| TauError {
             code: ErrorCode::Io,
             message: e.to_string(),

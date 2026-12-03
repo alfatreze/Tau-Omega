@@ -1,6 +1,7 @@
 //! Split out of the parent module unchanged (see the parent's docs).
 
 use super::*;
+use tau_engine::filetypes::is_playable_audio;
 
 pub(super) fn mirror_deletions(
     destination: &Path,
@@ -251,22 +252,14 @@ pub(super) fn collect_source(
     Ok(())
 }
 pub(crate) fn supported(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .as_deref(),
-        Some("mp3" | "flac" | "m3u")
-    )
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("m3u") || is_playable_audio(e))
 }
 pub(crate) fn audio_file(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .as_deref(),
-        Some("mp3" | "flac")
-    )
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(is_playable_audio)
 }
 pub(crate) fn is_junk(name: &str) -> bool {
     name.starts_with("._") || matches!(name, ".DS_Store" | "Thumbs.db")

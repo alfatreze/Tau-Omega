@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import LibrarySystemRow from './LibrarySystemRow.svelte';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
@@ -14,6 +15,7 @@
     vaultImportFiles,
     vaultLinkMod,
     vaultMoveToPlatform,
+    vaultSetSystem,
     vaultPlanReorganize,
     vaultRenameFile,
     vaultTrashEmpty,
@@ -328,6 +330,24 @@
     }
   }
 
+  const folderOf = (relPath: string) => relPath.slice(0, relPath.lastIndexOf('/') + 1);
+
+  /** Records a choice about a file or folder without moving anything, or with `null` takes it back. */
+  async function commitSystem(it: VaultItemRecord, path: string, platformId: string | null) {
+    busy = true;
+    try {
+      await vaultSetSystem(it.source_id, path, platformId);
+      moveTargetKey = '';
+      await onChanged();
+      const what = path.endsWith('/') ? `Files in ${path}` : `"${fileNameOnly(path)}"`;
+      onNotice(platformId ? `${what}: ${resolvePlatformMeta(platformId).name}.` : `${what}: filed by Omega again.`);
+    } catch (err) {
+      onNotice(`Could not change the system: ${errorMessage(err)}`);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function commitMovePlatform(it: VaultItemRecord) {
     if (!movePlat) return;
     busy = true;
@@ -471,6 +491,7 @@
     }
   }
 
+  // The menu itself is disabled while work runs. Items must not be: they are built once per row and would stay greyed.
   function fileRowMenuItems(
     it: VaultItemRecord,
     opts: { isDuplicate?: boolean; isKept?: boolean; onKeep?: () => void } = {},
@@ -481,7 +502,6 @@
       menu.push({
         id: 'keep',
         label: 'Keep this copy',
-        disabled: busy,
         onSelect: opts.onKeep,
       });
     }
@@ -489,13 +509,11 @@
       {
         id: 'identify',
         label: 'Identify header & hash',
-        disabled: busy,
         onSelect: () => void identifyOne(it),
       },
       {
         id: 'rename',
         label: 'Rename',
-        disabled: busy,
         onSelect: () => {
           moveTargetKey = '';
           modTargetKey = '';
@@ -505,8 +523,7 @@
       },
       {
         id: 'move',
-        label: 'Move platform…',
-        disabled: busy,
+        label: it.platform_id ? 'Change system…' : 'Choose system…',
         onSelect: () => {
           modTargetKey = '';
           moveTargetKey = moveTargetKey === k ? '' : k;
@@ -518,14 +535,12 @@
       menu.push({
         id: 'unlink-mod',
         label: 'Unlink mod',
-        disabled: busy,
         onSelect: () => void unlinkMod(it),
       });
     } else {
       menu.push({
         id: 'set-mod',
         label: 'Set as mod…',
-        disabled: busy,
         onSelect: () => {
           moveTargetKey = '';
           modTargetKey = modTargetKey === k ? '' : k;
@@ -539,7 +554,6 @@
       id: 'trash',
       label: 'Move to Trash',
       danger: true,
-      disabled: busy,
       onSelect: () => void moveToTrash(it),
     });
     return menu;
@@ -818,22 +832,16 @@
                   </div>
                 </li>
                 {#if moveTargetKey === k}
-                  <li class="lfv-subrow">
-                    <label>
-                      <span>Target platform</span>
-                      <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                        {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                          <option value={p.id}>{p.name}</option>
-                        {/each}
-                      </Select>
-                    </label>
-                    <label class="lfv-chk">
-                      <input type="checkbox" bind:checked={moveOnDisk} />
-                      <span>Move file into <code>{movePlat}/</code> on disk</span>
-                    </label>
-                    <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Move</Button>
-                    <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-                  </li>
+                  <LibrarySystemRow
+                    relPath={it.rel_path}
+                    bind:platform={movePlat}
+                    bind:moveOnDisk
+                    {busy}
+                    on:apply={() => commitMovePlatform(it)}
+                    on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+                    on:auto={(e) => commitSystem(it, e.detail.path, null)}
+                    on:cancel={() => (moveTargetKey = '')}
+                  />
                 {/if}
                 {#if modTargetKey === k}
                   {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}
@@ -921,22 +929,16 @@
                 </div>
               </li>
               {#if moveTargetKey === k}
-                <li class="lfv-subrow">
-                  <label>
-                    <span>Platform</span>
-                    <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                      {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                        <option value={p.id}>{p.name}</option>
-                      {/each}
-                    </Select>
-                  </label>
-                  <label class="lfv-chk">
-                    <input type="checkbox" bind:checked={moveOnDisk} />
-                    <span>Move file into <code>{movePlat}/</code> on disk</span>
-                  </label>
-                  <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Apply move</Button>
-                  <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-                </li>
+                <LibrarySystemRow
+                  relPath={it.rel_path}
+                  bind:platform={movePlat}
+                  bind:moveOnDisk
+                  {busy}
+                  on:apply={() => commitMovePlatform(it)}
+                  on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+                  on:auto={(e) => commitSystem(it, e.detail.path, null)}
+                  on:cancel={() => (moveTargetKey = '')}
+                />
               {/if}
               {#if modTargetKey === k}
                 {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}
@@ -1011,22 +1013,16 @@
           </div>
         </li>
         {#if moveTargetKey === k}
-          <li class="lfv-subrow">
-            <label>
-              <span>Target platform</span>
-              <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                  <option value={p.id}>{p.name}</option>
-                {/each}
-              </Select>
-            </label>
-            <label class="lfv-chk">
-              <input type="checkbox" bind:checked={moveOnDisk} />
-              <span>Move file into <code>{movePlat}/</code> on disk</span>
-            </label>
-            <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Move</Button>
-            <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-          </li>
+          <LibrarySystemRow
+            relPath={it.rel_path}
+            bind:platform={movePlat}
+            bind:moveOnDisk
+            {busy}
+            on:apply={() => commitMovePlatform(it)}
+            on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+            on:auto={(e) => commitSystem(it, e.detail.path, null)}
+            on:cancel={() => (moveTargetKey = '')}
+          />
         {/if}
         {#if modTargetKey === k}
           {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}

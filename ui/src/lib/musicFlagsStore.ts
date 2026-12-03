@@ -1,110 +1,45 @@
+/**
+ * Which cores play music, and whether music features are shown. Everything comes from the plugin manifests matched
+ * against what each core says of itself, and the user's plugin choices (D-040). No core is named here.
+ */
 import { derived, writable } from 'svelte/store';
+import type { PluginManifest } from './generated';
+import { matchingPlugins, PLUGINS } from './pluginMatch';
+import { activationOf, pluginSettings, type PluginSettings } from './pluginSettingsStore';
 import type { Core } from './types';
-import { activationOf, pluginSettings, type Activation } from './pluginSettingsStore';
 
-export type MusicCoreMode = Activation;
-export type MusicCoreFlagsConfig = {
-  tauAlpha: MusicCoreMode;
-  harpmudd: MusicCoreMode;
-};
+const playsMusic = (p: PluginManifest) => p.views.some((v) => v.id === 'music');
+
+/** The music plugins that belong to a core. */
+export function musicPluginsOf(c: Core): string[] {
+  return matchingPlugins({ device: 'analogue_pocket', coreId: c.id, platformIds: c.platforms, core: c })
+    .filter(playsMusic)
+    .map((p) => p.id);
+}
 
 export type MusicFeatures = {
-  tauAlpha: boolean;
-  harpmudd: boolean;
-  /** True when at least one supported music core (Tau Alpha or HarpMudd) is active. */
+  /** True when at least one music plugin is in use. */
   music: boolean;
-  /** Playlist editor, Meter Lab, Pocket Appearance, and Halcyon EQ belong to Tau Alpha only. */
-  playlists: boolean;
-  meters: boolean;
-  appearance: boolean;
-  halcyon: boolean;
-  detectedTauAlpha: boolean;
-  detectedHarpMudd: boolean;
+  /** The user's choices these answers were made with. */
+  settings: PluginSettings;
 };
 
-export const DEFAULT_MUSIC_FLAGS: MusicCoreFlagsConfig = {
-  tauAlpha: 'auto',
-  harpmudd: 'auto',
-};
-
-/** The two music plugins' on/off choices, kept with every plugin's settings. */
-export const musicFlagsConfig = derived(pluginSettings, ($s): MusicCoreFlagsConfig => ({
-  tauAlpha: activationOf($s, 'tau'),
-  harpmudd: activationOf($s, 'harpmudd'),
-}));
-
-/** Identifies Tau Alpha family music cores on a card. */
-export function isTauAlphaCore(
-  c: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable'>,
-): boolean {
-  if (c.library_capable) return true;
-  const id = (c.id || '').toLowerCase();
-  const plat = (c.platform || '').toLowerCase();
-  const mediaPlat = (c.media_platform || '').toLowerCase();
-  return (
-    /^(alfatreze\.)?tau($|[ ._])/.test(id) ||
-    id.startsWith('tau.') ||
-    plat === 'tau' ||
-    mediaPlat === 'tau'
-  );
-}
-
-/** Identifies HarpMudd Mp3Player music cores without matching unrelated HarpMudd arcade cores. */
-export function isHarpMuddCore(
-  c: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable' | 'playlist'>,
-): boolean {
-  if (c.library_capable) return false;
-  const id = (c.id || '').toLowerCase();
-  const author = (c.author || '').toLowerCase();
-  const plat = (c.platform || '').toLowerCase();
-  const mediaPlat = (c.media_platform || '').toLowerCase();
-  if (id.startsWith('harpmudd.mp3player')) return true;
-  if (plat === 'mp3player' || mediaPlat === 'mp3player') return true;
-  return author === 'harpmudd' && !!c.playlist;
-}
-
-export const detectedMusicCores = writable<{ tauAlpha: boolean; harpmudd: boolean }>({
-  tauAlpha: false,
-  harpmudd: false,
-});
+const detected = writable<string[]>([]);
 
 export function syncDetectedMusicCores(cores: Core[]): void {
-  detectedMusicCores.set({
-    tauAlpha: cores.some(isTauAlphaCore),
-    harpmudd: cores.some(isHarpMuddCore),
-  });
+  detected.set([...new Set(cores.flatMap(musicPluginsOf))]);
 }
 
-function resolveFlag(mode: MusicCoreMode, detected: boolean): boolean {
-  if (mode === 'on') return true;
-  if (mode === 'off') return false;
-  return detected;
-}
+export const musicFeatures = derived([pluginSettings, detected], ([$settings, $detected]): MusicFeatures => ({
+  music: PLUGINS.filter(playsMusic).some((p) => {
+    const mode = activationOf($settings, p.id);
+    return mode === 'on' || (mode === 'auto' && $detected.includes(p.id));
+  }),
+  settings: $settings,
+}));
 
-export const musicFeatures = derived(
-  [musicFlagsConfig, detectedMusicCores],
-  ([$cfg, $det]): MusicFeatures => {
-    const tauAlpha = resolveFlag($cfg.tauAlpha, $det.tauAlpha);
-    const harpmudd = resolveFlag($cfg.harpmudd, $det.harpmudd);
-    return {
-      tauAlpha,
-      harpmudd,
-      music: tauAlpha || harpmudd,
-      playlists: tauAlpha,
-      meters: tauAlpha,
-      appearance: tauAlpha,
-      halcyon: tauAlpha,
-      detectedTauAlpha: $det.tauAlpha,
-      detectedHarpMudd: $det.harpmudd,
-    };
-  },
-);
-
-export function isMusicCoreAllowed(
-  c: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable' | 'playlist'>,
-  features: Pick<MusicFeatures, 'tauAlpha' | 'harpmudd'>,
-): boolean {
-  if (isTauAlphaCore(c)) return features.tauAlpha;
-  if (isHarpMuddCore(c)) return features.harpmudd;
-  return features.tauAlpha || features.harpmudd;
+/** Whether a core is offered for music: not when the user switched its plugin off. */
+export function isMusicCoreAllowed(c: Core, features: MusicFeatures): boolean {
+  const own = musicPluginsOf(c);
+  return own.length ? own.some((id) => activationOf(features.settings, id) !== 'off') : features.music;
 }

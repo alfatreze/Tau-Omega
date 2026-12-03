@@ -37,6 +37,7 @@ fn matching_agrees_with_the_shared_cases() {
                 author: text(c, "author"),
                 library_capable: c["library_capable"].as_bool().unwrap(),
                 has_playlist: c["playlist"].as_bool().unwrap(),
+                plays_audio: c["audio"].as_bool().unwrap_or(false),
             }),
         };
         let got: BTreeSet<String> = tau_modules::matching(&subject).into_iter().collect();

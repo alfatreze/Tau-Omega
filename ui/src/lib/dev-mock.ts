@@ -143,7 +143,7 @@ const detailFor = (id: string) => {
   const slots = row.platform === 'gba' && id === 'Spiritualized.GBA'
     ? [slotOf('Cartridge', { required: true, extensions: ['gba', 'rom'] }), slotOf('Save RAM', { nonvolatile: true, extensions: ['sav'] }), slotOf('BIOS', { required: true, filename: 'gba_bios.bin', extensions: ['bin'], size_exact: 16384 })]
     : [slotOf('ROM', { required: true, extensions: row.platform === 'amiga' ? ['adf', 'hdf'] : ['gb', 'gbc'], platform: row.platform })];
-  return { id, shortname: row.shortname, author: row.author, description: `${row.shortname} for the Analogue Pocket.`, url: `https://example.org/${row.shortname}`, version: row.version, date_release: '2026-01-02', firmware_required: '1.1', dock_supported: true, link_port: false, sleep_supported: false, platforms: p, slots, has_icon: true, has_interact: true };
+  return { id, shortname: row.shortname, author: row.author, description: `${row.shortname} for the Analogue Pocket.`, url: `https://example.org/${row.shortname}`, version: row.version, date_release: '2026-01-02', firmware_required: '1.1', dock_supported: true, link_port: false, sleep_supported: false, platforms: p, slots, loads: [...new Set(slots.filter((s) => !s.filename && !s.nonvolatile).flatMap((s) => s.extensions.map((e: string) => e.toLowerCase())))].sort(), has_icon: true, has_interact: true };
 };
 const fe = (rel: string, bytes: number, kind: string, slot: string | null, extra: Record<string, unknown> = {}) => ({ rel_path: rel, name: rel.split('/').pop()!, bytes, modified: 1767225600, kind, slot, game: null, taken: null, group: kind === 'Rom' ? 'Game data' : '', purpose: '', purpose_source: '', support: false, ...extra });
 const mockRoms: string[] = ['Advance Wars (USA).gba', 'Boktai 2 (USA).gba', 'Golden Sun (USA).gba', 'Metroid Fusion (USA).gba', 'Mother 3.gba', 'Zelda - Minish Cap (USA).gba'];
@@ -2028,6 +2028,20 @@ const handlers: Record<string, (args: any) => unknown> = {
       const fname = it.rel_path.split('/').pop() ?? it.rel_path;
       const nextRel = moveOnDisk ? `${plat}/${fname}` : it.rel_path;
       const upd = { ...it, rel_path: nextRel, platform_id: plat, is_recognized: true, updated_at_unix: nowSecs() };
+      out.push(upd);
+      return upd;
+    });
+    return out;
+  },
+  vault_set_system: (a) => {
+    const sid = String(a.sourceId);
+    const path = String(a.path);
+    const plat = a.platformId ? String(a.platformId).toLowerCase() : null;
+    const out: import('./generated').VaultItemRecord[] = [];
+    mockVaultItems = mockVaultItems.map((it) => {
+      const covered = path === '' || it.rel_path === path || (path.endsWith('/') && it.rel_path.startsWith(path));
+      if (it.source_id !== sid || !covered) return it;
+      const upd = { ...it, platform_id: plat, is_recognized: !!plat, updated_at_unix: nowSecs() };
       out.push(upd);
       return upd;
     });

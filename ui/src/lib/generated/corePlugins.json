@@ -87,6 +87,8 @@
       }
     ],
     "library": null,
+    "fallback": false,
+    "playlist_limits": [],
     "providers": []
   },
   {
@@ -142,6 +144,16 @@
       }
     ],
     "library": null,
+    "fallback": false,
+    "playlist_limits": [
+      {
+        "core_id": "harpmudd.mp3player",
+        "max_tracks": 256,
+        "max_bytes": 12288,
+        "name_limit": 12,
+        "list_file": "playlists.m3u"
+      }
+    ],
     "providers": []
   },
   {
@@ -185,6 +197,8 @@
       }
     ],
     "library": null,
+    "fallback": false,
+    "playlist_limits": [],
     "providers": []
   },
   {
@@ -232,6 +246,9 @@
       }
     ],
     "library": {
+      "folder_names": [
+        "SpectrumDeck"
+      ],
       "title": "Spectrum",
       "view": "spectrum_library",
       "core_folder": "Cores/alfatreze.SpectrumDeck",
@@ -378,6 +395,8 @@
         }
       ]
     },
+    "fallback": false,
+    "playlist_limits": [],
     "providers": [
       {
         "id": "zxinfo",
@@ -390,5 +409,49 @@
         "attribution": "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL)."
       }
     ]
+  },
+  {
+    "id": "audio",
+    "name": "Other music players",
+    "description": "Music sending for any core whose files say it plays audio.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "plays_audio"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": null,
+    "fallback": true,
+    "playlist_limits": [],
+    "providers": []
   }
 ]

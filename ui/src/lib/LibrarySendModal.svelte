@@ -11,6 +11,7 @@
   import { size } from './coresFormat';
   import type { GameGroup, GameVariantFile } from './gameVariants';
   import {
+    coreDetail,
     coresTree,
     listMountedCards,
     offlineIntentExecute,
@@ -153,6 +154,29 @@
     }
     return out;
   })();
+
+  // What the chosen core says it loads, to warn before sending something it does not name (D-040).
+  let loads: string[] = [];
+  $: void readLoads(isConnected && !throughList ? targetBinding?.card_key : undefined, selectedCoreId);
+  async function readLoads(card: string | undefined, coreId: string) {
+    loads = [];
+    if (!card || !coreId) return;
+    const found = (await coreDetail(card, coreId).catch(() => null))?.loads ?? [];
+    if (coreId === selectedCoreId) loads = found;
+  }
+  const extensionOf = (name: string) => (fileNameOnly(name).match(/\.([^.]+)$/)?.[1] ?? '').toLowerCase();
+  $: unlisted = loads.length
+    ? [
+        ...new Set(
+          [
+            ...(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? [] : selectedVariants.map((v) => v.item.rel_path)),
+            ...chosenRecipes.map((r) => r.output_filename),
+          ]
+            .map(extensionOf)
+            .filter((e) => e && !loads.includes(e)),
+        ),
+      ]
+    : [];
 
   $: availableRecipes = (() => {
     const keys = new Set<string>();
@@ -389,6 +413,13 @@
         </fieldset>
       {/if}
 
+      {#if unlisted.length}
+        <p class="lsm-warn" data-testid="lsm-unlisted">
+          {chosenCore?.label ?? 'This core'} does not list {unlisted.map((e) => `.${e}`).join(', ')} files (it lists
+          {loads.map((e) => `.${e}`).join(', ')}). You can still send them, but the core may not open them.
+        </p>
+      {/if}
+
       <div class="lsm-summary">
         <strong>
           {(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length}
@@ -453,5 +484,9 @@
     padding: 9px 12px; border-radius: 9px; background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12.5px;
   }
   .lsm-summary span { color: var(--text-muted); }
+  .lsm-warn {
+    margin: 0; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--warn-border);
+    background: var(--warn-bg); font-size: 12.5px; line-height: 1.5; color: var(--warn-text);
+  }
   .lsm-err { margin: 0; font-size: 12.5px; color: var(--danger-text); }
 </style>

@@ -25,5 +25,10 @@
   {"kind": "core", "id": "alfatreze.SpectrumDeck", "platform": "spectrumdeck", "media_platform": "spectrumdeck", "author": "alfatreze", "library_capable": false, "playlist": false, "expect": ["spectrumdeck"]},
   {"kind": "core", "id": "dave18.ZXSpectrum", "platform": "zxspectrum", "media_platform": "zxspectrum", "author": "dave18", "library_capable": false, "playlist": false, "expect": []},
   {"kind": "context", "id": "", "platforms": ["spectrumdeck"], "expect": ["spectrumdeck"]},
-  {"kind": "context", "id": "", "platforms": ["zxspectrum"], "expect": []}
+  {"kind": "context", "id": "", "platforms": ["zxspectrum"], "expect": []},
+  {"kind": "core", "id": "someone.Jukebox", "platform": "jukebox", "media_platform": "jukebox", "author": "someone", "library_capable": false, "playlist": false, "audio": true, "expect": ["audio"]},
+  {"kind": "core", "id": "someone.Jukebox", "platform": "jukebox", "media_platform": "jukebox", "author": "someone", "library_capable": false, "playlist": false, "audio": false, "expect": []},
+  {"kind": "core", "id": "harpmudd.Mp3Player", "platform": "mp3player", "media_platform": "mp3player", "author": "harpmudd", "library_capable": false, "playlist": true, "audio": true, "expect": ["harpmudd"]},
+  {"kind": "core", "id": "someone.Player", "platform": "x", "media_platform": "x", "author": "someone", "library_capable": true, "playlist": false, "audio": true, "expect": ["tau"]},
+  {"kind": "core", "id": "Spiritualized.GB", "platform": "gb", "media_platform": "gb", "author": "Spiritualized", "library_capable": false, "playlist": false, "audio": true, "expect": ["audio", "gb-palettes"]}
 ]

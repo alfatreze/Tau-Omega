@@ -10,7 +10,7 @@ export type MatchContext = {
   device: DeviceKind;
   coreId: string;
   platformIds: string[];
-  core?: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable' | 'playlist'> | null;
+  core?: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable' | 'playlist' | 'audio_formats'> | null;
 };
 
 function holds(clause: MatchClause, ctx: MatchContext): boolean {
@@ -33,6 +33,8 @@ function holds(clause: MatchClause, ctx: MatchContext): boolean {
       return !!core?.library_capable;
     case 'author_with_playlist':
       return !!core?.playlist && same(core.author, clause.value);
+    case 'plays_audio':
+      return !!core?.audio_formats?.length;
   }
 }
 
@@ -42,6 +44,9 @@ export function pluginMatches(plugin: PluginManifest, ctx: MatchContext): boolea
   );
 }
 
+/** The plugins that belong to a core. A fallback plugin steps aside where another matching plugin offers one of its sections. */
 export function matchingPlugins(ctx: MatchContext): PluginManifest[] {
-  return PLUGINS.filter((p) => pluginMatches(p, ctx));
+  const found = PLUGINS.filter((p) => pluginMatches(p, ctx));
+  const taken = new Set(found.filter((p) => !p.fallback).flatMap((p) => p.sections.map((s) => s.id)));
+  return found.filter((p) => !p.fallback || p.sections.every((s) => !taken.has(s.id)));
 }

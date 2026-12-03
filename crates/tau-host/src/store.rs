@@ -644,6 +644,49 @@ impl HostStore {
                 params![unix_now()],
             )?;
         }
+
+        if current.unwrap_or(0) < 10 {
+            // The user's own system choices, kept apart from what a scan guesses (D-040).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS file_system_choices (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    platform_id TEXT NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                )",
+            )?;
+            let indexed: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = 'vault_items'",
+                [],
+                |r| r.get(0),
+            )?;
+            if indexed == 1 {
+                // Earlier versions kept a hand-made move only in the index. A system no rule of theirs could have
+                // arrived at must have been one.
+                let filed: Vec<(String, String, String)> = tx
+                    .prepare(
+                        "SELECT source_id, rel_path, platform_id FROM vault_items
+                         WHERE platform_id IS NOT NULL AND parent_rel_path IS NULL",
+                    )?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (source, rel, platform) in filed {
+                    if !tau_engine::filetypes::once_guessable(&rel, &platform) {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO file_system_choices (source_id, path, platform_id)
+                             VALUES (?1, ?2, ?3)",
+                            params![source, rel, platform],
+                        )?;
+                    }
+                }
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (10, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -1254,7 +1297,69 @@ impl HostStore {
         tx.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
         // The scanned games are only an index of the folder, so they go with it.
         tx.execute("DELETE FROM vault_items WHERE source_id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM file_system_choices WHERE source_id = ?1",
+            params![id],
+        )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// The user's own say about what system files are, by path in a source: `dir/name.ext`, `dir/` or empty for the
+    /// whole source.
+    pub fn file_system_choices(
+        &self,
+        source_id: &str,
+    ) -> Result<BTreeMap<String, String>, HostError> {
+        let conn = self.lock_conn()?;
+        let choices = conn
+            .prepare("SELECT path, platform_id FROM file_system_choices WHERE source_id = ?1")?
+            .query_map(params![source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(choices)
+    }
+
+    /// Records a choice, or with `None` leaves the path to Omega again.
+    pub fn file_system_choice_set(
+        &self,
+        source_id: &str,
+        path: &str,
+        platform_id: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        match platform_id {
+            Some(platform) => conn.execute(
+                "INSERT INTO file_system_choices (source_id, path, platform_id) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(source_id, path) DO UPDATE SET platform_id = excluded.platform_id",
+                params![source_id, path, platform],
+            )?,
+            None => conn.execute(
+                "DELETE FROM file_system_choices WHERE source_id = ?1 AND path = ?2",
+                params![source_id, path],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// Files an indexed item under a system, or under none.
+    pub fn vault_set_item_system(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+        platform_id: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE vault_items SET platform_id = ?3, is_recognized = ?4, updated_at = ?5
+             WHERE source_id = ?1 AND rel_path = ?2",
+            params![
+                source_id,
+                rel_path,
+                platform_id,
+                i64::from(platform_id.is_some()),
+                unix_now()
+            ],
+        )?;
         Ok(())
     }
 
@@ -1271,7 +1376,8 @@ impl HostStore {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
-        // Preserve user mod links, manual platform overrides, and cached identity for unchanged rel_paths.
+        // Preserve mod links and cleaned-up titles for unchanged rel_paths. A system is never carried over from the
+        // last scan: the rules and the user's choices give it afresh (D-040).
         let mut preserved: std::collections::HashMap<
             String,
             (
@@ -1280,12 +1386,11 @@ impl HostStore {
                 Option<String>,
                 Option<String>,
                 Option<String>,
-                bool,
             ),
         > = std::collections::HashMap::new();
         {
             let mut prev_stmt = tx.prepare(
-                "SELECT rel_path, platform_id, canonical_title, parent_rel_path, mod_label, is_recognized FROM vault_items WHERE source_id = ?1",
+                "SELECT rel_path, platform_id, canonical_title, parent_rel_path, mod_label FROM vault_items WHERE source_id = ?1",
             )?;
             let prev_rows = prev_stmt.query_map(params![source_id], |r| {
                 Ok((
@@ -1294,11 +1399,10 @@ impl HostStore {
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, Option<String>>(4)?,
-                    r.get::<_, i64>(5)? != 0,
                 ))
             })?;
             for row in prev_rows.flatten() {
-                preserved.insert(row.0, (row.1, row.2, row.3, row.4, None, row.5));
+                preserved.insert(row.0, (row.1, row.2, row.3, row.4, None));
             }
         }
 
@@ -1319,10 +1423,11 @@ impl HostStore {
             )?;
             for item in items {
                 let prev = preserved.get(&item.rel_path);
+                // A patched file that says nothing for itself stays with the system of the game it was made from.
                 let eff_plat = item
                     .platform_id
                     .as_deref()
-                    .or_else(|| prev.and_then(|p| p.0.as_deref()));
+                    .or_else(|| prev.filter(|p| p.2.is_some()).and_then(|p| p.0.as_deref()));
                 let eff_canon = item
                     .canonical_title
                     .as_deref()
@@ -1335,7 +1440,7 @@ impl HostStore {
                     .mod_label
                     .as_deref()
                     .or_else(|| prev.and_then(|p| p.3.as_deref()));
-                let eff_recognized = item.is_recognized || prev.is_some_and(|p| p.5);
+                let eff_recognized = eff_plat.is_some();
 
                 let hm = item
                     .hash_method
@@ -1449,6 +1554,12 @@ impl HostStore {
             params![source_id, old_rel, new_rel, now],
         )?;
         migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        if old_rel != new_rel {
+            tx.execute(
+                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1484,6 +1595,12 @@ impl HostStore {
             params![source_id, old_rel, new_rel, new_platform_id, now],
         )?;
         migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        if old_rel != new_rel {
+            tx.execute(
+                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }

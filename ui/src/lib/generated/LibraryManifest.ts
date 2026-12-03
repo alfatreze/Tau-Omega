@@ -7,6 +7,10 @@ import type { FormatManifest } from "./FormatManifest";
  */
 export type LibraryManifest = { 
 /**
+ * Folder names that mean this system in the user's own folders, besides the system's own.
+ */
+folder_names: Array<string>, 
+/**
  * A short name for these games, as in "Spectrum games".
  */
 title: string, 

@@ -1,6 +1,30 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-03): core plugins and SpectrumDeck, branch `explore/core-plugins` (worktree `../tau-omega-plugins`)
+## LATEST (2026-12-03, later): file types and music grounded in one model (D-040)
+
+Asked by the owner after the SpectrumDeck review: fix how files get to a plugin, and make the rules part of one model.
+Model: `docs/FILE_TYPES_AND_CAPABILITIES.md`; code: `crates/tau-engine/src/filetypes.rs`.
+
+- **Fault fixed:** the scan ignored plugin formats, and the system table filed MGT as SAM Coupé, VHD as MS-DOS and DSK/IMG
+  nowhere, so a CSW/WAV tape or a disk image never reached SpectrumDeck by a real scan. The scan, imports and patch
+  results now use one resolver; a folder named after a system (or a plugin's own folder name, e.g. `SpectrumDeck`) wins for
+  those types. A loose ZIP is unknown now (was Arcade); a ZIP in a system folder belongs to that system.
+- **My earlier statement was wrong:** I said there was no way to assign a system yourself. There was (Library, Files and
+  Imports, "Move platform"). The real faults were that a rescan kept an old guess when detection gave no answer and
+  dropped your choice when detection had its own. Choices are now stored apart (database v10, existing hand moves are
+  kept on upgrade) and a rescan applies the current rules plus your choices. A choice can cover one file or a folder,
+  and can be handed back ("Let Omega decide"). The row menu stayed greyed after any action; fixed.
+- **Cores teach file types:** the types a core's open slots load are remembered when its card is read; they only count
+  for types nothing else declares. Library send warns when the chosen core does not list a file's type.
+- **Music:** no core names in the music screens; `musicFlagsStore.ts` matches manifests; a fallback "audio" plugin gives
+  basic music features to any core that declares MP3/FLAC; the audio list is `filetypes::PLAYABLE_AUDIO` (a test rejects a
+  second copy); playlist limits moved from `tau-core` into the HarpMudd manifest.
+- **Order differs from what I first listed:** file contents still outrank a folder name for ambiguous types (as before).
+- **Owner must rescan** each library folder once: the stored systems come from the old rules until then.
+- Tests: real scans of every declared plugin format, choices and migration (`tau-host`), CSW from folder to converted
+  library (`src-tauri`), core learning, browser suite `file-types`. Test build `0.9.0-dev.24`.
+
+## LATEST-1 (2026-12-03): core plugins and SpectrumDeck, branch `explore/core-plugins` (worktree `../tau-omega-plugins`)
 
 **Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform
 registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,

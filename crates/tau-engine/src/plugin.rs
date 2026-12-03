@@ -44,6 +44,8 @@ pub enum MatchClause {
     LibraryCapable,
     /// The loaded core is by this author and has a playlist.
     AuthorWithPlaylist(String),
+    /// The loaded core's file slots take audio Omega can put on a card.
+    PlaysAudio,
 }
 
 /// A plugin belongs to a core when the device matches, some `any` clause holds and no `none` clause holds.
@@ -65,6 +67,7 @@ pub struct LoadedCore<'a> {
     pub author: &'a str,
     pub library_capable: bool,
     pub has_playlist: bool,
+    pub plays_audio: bool,
 }
 
 /// The core, or just the id and platforms, being matched.
@@ -94,6 +97,7 @@ impl MatchClause {
             Self::AuthorWithPlaylist(a) => {
                 s.core.is_some_and(|c| c.has_playlist && same(c.author, a))
             }
+            Self::PlaysAudio => s.core.is_some_and(|c| c.plays_audio),
         }
     }
 }
@@ -192,12 +196,30 @@ pub struct ConverterManifest {
     pub summary: String,
 }
 
+/// Limits a core documents for its playlists but does not state in its own files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PlaylistLimits {
+    /// Compared without case.
+    pub core_id: String,
+    pub max_tracks: u32,
+    /// Largest playlist file read, in bytes.
+    pub max_bytes: u32,
+    /// Longest playlist name remembered, unless the playlist is named in `list_file`.
+    pub name_limit: u8,
+    pub list_file: String,
+}
+
 /// A library of games that the plugin keeps and publishes to its core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct LibraryManifest {
+    /// Folder names that mean this system in the user's own folders, besides the system's own.
+    pub folder_names: Vec<String>,
     /// A short name for these games, as in "Spectrum games".
     pub title: String,
     /// The view, among the plugin's own, that shows the library.
@@ -251,6 +273,11 @@ pub struct PluginManifest {
     pub views: Vec<ViewManifest>,
     pub sections: Vec<SectionManifest>,
     pub library: Option<LibraryManifest>,
+    /// Applies only to a core for which no other matching plugin offers any of the same sections.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fallback: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub playlist_limits: Vec<PlaylistLimits>,
     /// Online services the plugin can ask about its files. All are off until the user turns them on.
     #[cfg_attr(feature = "serde", serde(default))]
     pub providers: Vec<ProviderManifest>,

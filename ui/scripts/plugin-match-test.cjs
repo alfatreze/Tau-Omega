@@ -17,7 +17,7 @@ const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../../testdata/pl
     const { viewsWithoutScreen } = await import('/src/lib/coreExtensions.ts');
     const got = list.map((c) => {
       const core = c.kind === 'core'
-        ? { id: c.id, author: c.author, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable, playlist: c.playlist ? { file: 'playlist.m3u' } : null }
+        ? { id: c.id, author: c.author, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable, playlist: c.playlist ? { file: 'playlist.m3u' } : null, audio_formats: c.audio ? ['mp3'] : [] }
         : null;
       const platformIds = c.kind === 'core' ? [c.platform] : c.platforms;
       return matchingPlugins({ device: 'analogue_pocket', coreId: c.id, platformIds, core }).map((m) => m.id).sort();

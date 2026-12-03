@@ -176,3 +176,52 @@ fn asks_a_provider_once_and_shows_its_names_only_while_it_is_on() {
         "atic"
     );
 }
+
+/// The whole way from a folder on disk: the scan files a tape the system table does not know, and the plugin takes it
+/// up and converts it.
+#[test]
+fn a_scanned_tape_recording_reaches_the_library_and_is_converted() {
+    let root = ApprovedTempRoot::new_in_system_temp("plugin-scan").unwrap();
+    let mut csw = b"Compressed Square Wave\x1a\x01\x01".to_vec();
+    csw.extend(44100u16.to_le_bytes());
+    csw.extend([1, 0, 0, 0, 0]);
+    csw.extend([27; 1000]);
+    let vault = root.path().join("vault");
+    std::fs::create_dir_all(vault.join("SpectrumDeck")).unwrap();
+    std::fs::write(vault.join("SpectrumDeck/Recording.csw"), csw).unwrap();
+    let store = HostStore::open_in_memory().unwrap();
+    let source: tau_engine::library_source::LibrarySourceConfig =
+        serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v", "location": vault.to_string_lossy(),
+            "enabled": true, "capabilities": {"offline_available": true,
+                "supports_collections": false, "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+    store.library_source_upsert(&source).unwrap();
+    let found = tau_providers::LocalVaultAdapter
+        .list_items_with_progress(&source, None, &Default::default(), |_| {})
+        .unwrap();
+    let records: Vec<VaultItemRecord> = found
+        .iter()
+        .map(|f| {
+            let mut record = item(&f.rel_path, "");
+            record.raw_sha256 = None;
+            record.platform_id.clone_from(&f.platform_id);
+            record
+        })
+        .collect();
+    store.vault_replace_source_items("s", &records).unwrap();
+    let converted = root.path().join("converted");
+    std::fs::create_dir_all(&converted).unwrap();
+    let seen = refresh(
+        &store,
+        &plugin("spectrumdeck").unwrap(),
+        None,
+        &converted,
+        &ConversionSettings::default(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(seen.games.len(), 1, "{seen:?}");
+    assert_eq!(seen.games[0].releases.len(), 2, "{seen:?}");
+}

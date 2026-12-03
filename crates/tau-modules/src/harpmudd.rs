@@ -2,7 +2,9 @@
 
 use tau_engine::{
     device::DeviceKind,
-    plugin::{ExtensionTier, MatchClause as C, MatchRule, PluginManifest, ViewManifest},
+    plugin::{
+        ExtensionTier, MatchClause as C, MatchRule, PlaylistLimits, PluginManifest, ViewManifest,
+    },
 };
 
 pub(crate) fn manifest() -> PluginManifest {
@@ -31,6 +33,14 @@ pub(crate) fn manifest() -> PluginManifest {
             10,
             &["music"],
         )],
+        fallback: false,
+        playlist_limits: vec![PlaylistLimits {
+            core_id: "harpmudd.mp3player".into(),
+            max_tracks: 256,
+            max_bytes: 12 * 1024,
+            name_limit: 12,
+            list_file: "playlists.m3u".into(),
+        }],
         providers: Vec::new(),
         library: None,
     }

@@ -1,0 +1,69 @@
+# File types and core capabilities
+
+How Omega answers "what is this file?" and "what can this core do?" (D-040). Every feature asks the same model.
+
+## Three kinds of knowledge
+
+| Knowledge | Where it is declared | Examples |
+|---|---|---|
+| **Systems** | `tau-engine/src/platforms.rs` | Systems, their folder names and usual extensions |
+| **Plugins** | manifests in `tau-modules` | Extra file types and folder names for a system, screens, quirks of a core its own files do not state |
+| **Cores** | the core's own files on a card | The types its file slots load, whether it takes a library, a playlist or audio |
+
+The user's choices sit above all three.
+
+## What system is this file?
+
+One resolver, `tau-engine/src/filetypes.rs`, used by the library scan, imports and patch results. Nothing else may
+decide it. In order:
+
+1. **The user's choice** for the file, else for the nearest folder above it, else for the whole source.
+2. **The file's contents**, for extensions the name cannot settle (shared or generic ones).
+3. **A folder named after a system** that takes the extension. Containers (`zip`, `7z`) belong to whatever system
+   folder holds them. Plugins add folder names (a folder called `SpectrumDeck` is a Spectrum folder).
+4. **The extension alone**, only when it settles it: one system claims it, or the system table names a usual owner.
+   Containers and generic types (`zip`, `bin`, `iso`, `img`, `vhd`, `rom`, `chd`, `cue`, `wav`) never settle anything
+   alone.
+5. Otherwise **unknown**. Omega never guesses a destination for an unknown file.
+
+### Claims and their weight
+
+- The system table and plugin manifests are **declared** claims. They are the same on every computer.
+- Cores seen on the user's cards are **observed** claims. They only count for an extension nothing declares, so
+  installing a core can never change how an already-understood file is filed. They are remembered, so a result does
+  not depend on whether the card is plugged in.
+- A core's types are those of slots the user loads: not saves, not fixed file names such as a BIOS.
+
+### Files that are not games
+
+Documents, pictures, saves, patches and playlists are not listed. Audio files are listed only when a folder or a
+choice puts them in a system that takes them (a WAV tape in a Spectrum folder); music is not an unknown game.
+
+### The user's choice
+
+Stored by itself (`file_system_choices`), never inferred from a previous scan result. A rescan applies the current
+rules plus the choices, so a corrected rule takes effect and a choice is never lost.
+
+## What can this core take?
+
+`filetypes::loadable` reads a core's slots. The core's file screen and Library "Send to card" warn from the same list
+when a core does not name a file's type. A warning, never a block: a core may read more than it declares.
+
+A plugin library is different: its manifest lists what the library takes, including types it converts first.
+
+## Music
+
+- Which cores play music, and which screens they get, comes only from plugin manifests matched against core facts.
+  The interface holds no core names.
+- A core that declares audio files but matches no music plugin gets the **generic music plugin** (a fallback: it
+  applies only when nothing more specific offers the same section).
+- The audio types Omega can put on a card are listed once, `filetypes::PLAYABLE_AUDIO`.
+- Limits a core documents but does not declare (playlist length) are declared in its plugin's manifest.
+
+Tau's library index, sync, release channels and package rules are Tau's own and stay inside Tau code (D-033).
+
+## Enforced by
+
+- The detection functions live only in `filetypes`; `platforms` has no way to ask about a file.
+- Tests that scan real folders, including every format each plugin declares.
+- A test and the UI audit that reject a second audio list and core names in the music screens.

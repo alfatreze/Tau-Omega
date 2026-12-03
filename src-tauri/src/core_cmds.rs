@@ -24,8 +24,13 @@ fn paths(list: Vec<String>) -> Vec<PathBuf> {
 
 /// Installed cores grouped by main platform (the Cores menu).
 #[tauri::command(async)]
-pub fn cores_tree(card: String) -> Result<Vec<PlatformNode>, TauError> {
-    tau_core::corehub::platform_tree(Path::new(&card))
+pub fn cores_tree(
+    state: tauri::State<'_, crate::host_cmds::HostState>,
+    card: String,
+) -> Result<Vec<PlatformNode>, TauError> {
+    let tree = tau_core::corehub::platform_tree(Path::new(&card))?;
+    crate::filetype_cmds::learn_cores(&state, Path::new(&card), &tree);
+    Ok(tree)
 }
 
 #[tauri::command(async)]

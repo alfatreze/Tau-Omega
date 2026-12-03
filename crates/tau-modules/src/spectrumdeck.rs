@@ -53,6 +53,8 @@ pub(crate) fn manifest() -> PluginManifest {
             20,
             &["spectrum_library"],
         )],
+        fallback: false,
+        playlist_limits: Vec::new(),
         providers: vec![ProviderManifest {
             id: "zxinfo".into(),
             name: "ZXInfo".into(),
@@ -62,6 +64,7 @@ pub(crate) fn manifest() -> PluginManifest {
             attribution: "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL).".into(),
         }],
         library: Some(LibraryManifest {
+            folder_names: vec!["SpectrumDeck".into()],
             title: "Spectrum".into(),
             view: "spectrum_library".into(),
             core_folder: "Cores/alfatreze.SpectrumDeck".into(),

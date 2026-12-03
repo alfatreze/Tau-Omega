@@ -27,6 +27,8 @@ pub(crate) fn manifest() -> PluginManifest {
             20,
             &["palettes"],
         )],
+        fallback: false,
+        playlist_limits: Vec::new(),
         providers: Vec::new(),
         library: None,
     }

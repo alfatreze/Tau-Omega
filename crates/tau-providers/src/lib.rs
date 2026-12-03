@@ -11,11 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 use tau_engine::{
+    filetypes::{self, Catalog, Choices},
     library_source::{
         LibraryItemSummary, LibrarySourceAdapter, LibrarySourceCapabilities, LibrarySourceConfig,
         LibrarySourceKind,
     },
-    platforms, rom_header,
+    rom_header,
 };
 
 /// Sentinel error returned by `LocalVaultAdapter::list_items_with_progress` when cancelled.
@@ -193,6 +194,7 @@ impl LocalVaultAdapter {
         &self,
         config: &LibrarySourceConfig,
         control: Option<&VaultScanControl>,
+        rules: &ScanRules,
         mut on_progress: F,
     ) -> Result<Vec<LibraryItemSummary>, String>
     where
@@ -238,6 +240,7 @@ impl LocalVaultAdapter {
         top_dirs.sort();
 
         let mut walk = WalkState {
+            rules,
             root,
             source_id: &config.id,
             control,
@@ -283,11 +286,41 @@ impl LibrarySourceAdapter for LocalVaultAdapter {
     }
 
     fn list_items(&self, config: &LibrarySourceConfig) -> Result<Vec<LibraryItemSummary>, String> {
-        self.list_items_with_progress(config, None, |_| {})
+        self.list_items_with_progress(config, None, &ScanRules::default(), |_| {})
+    }
+}
+
+/// What a scan files by: everything known about file types, and the user's choices for this source.
+#[derive(Debug, Clone)]
+pub struct ScanRules {
+    pub catalog: Catalog,
+    pub choices: Choices,
+}
+
+impl Default for ScanRules {
+    /// What is declared, with no cores seen and no choices made.
+    fn default() -> Self {
+        Self {
+            catalog: tau_modules::catalog(),
+            choices: Choices::default(),
+        }
+    }
+}
+
+impl ScanRules {
+    /// Whether a file could belong in a list of games, judged before opening it.
+    fn may_list(&self, rel: &str) -> bool {
+        // `.md` is looked into: only its folder or header can make it a game.
+        if filetypes::extension_of(rel) == "md" {
+            return true;
+        }
+        let verdict = self.catalog.resolve(rel, None, &self.choices);
+        self.catalog.is_listed(rel, &verdict)
     }
 }
 
 struct WalkState<'a, F: FnMut(&LocalVaultWalkProgress)> {
+    rules: &'a ScanRules,
     root: &'a Path,
     source_id: &'a str,
     control: Option<&'a VaultScanControl>,
@@ -326,59 +359,19 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             self.emit_throttled();
             return Ok(());
         }
-        let ext_lc = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if matches!(
-            ext_lc.as_str(),
-            "txt"
-                | "nfo"
-                | "pdf"
-                | "jpg"
-                | "jpeg"
-                | "png"
-                | "bmp"
-                | "webp"
-                | "gif"
-                | "svg"
-                | "json"
-                | "xml"
-                | "dat"
-                | "sav"
-                | "srm"
-                | "sta"
-                | "rtc"
-                | "ips"
-                | "bps"
-                | "ups"
-                | "xdelta"
-                | "delta"
-                | "vcdiff"
-                | "ppf"
-                | "aps"
-                | "rup"
-                | "m3u"
-                | "log"
-                | "html"
-                | "css"
-                | "js"
-                | "db"
-                | "ds_store"
-        ) {
-            self.emit_throttled();
-            return Ok(());
-        }
-
         let rel = path
             .strip_prefix(self.root)
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
+        // Documents, pictures, saves and loose audio are not worth opening.
+        if !self.rules.may_list(&rel) {
+            self.emit_throttled();
+            return Ok(());
+        }
         self.progress.current_file = Some(rel.clone());
 
-        let header_hint = platforms::header_hint(&rel);
+        let header_hint = self.rules.catalog.header_hint(&rel);
 
         // Read up to 64 KiB header slice to identify internal codes/titles and ambiguous binary dumps.
         let header_info = fs::File::open(path).ok().and_then(|mut f| {
@@ -387,18 +380,19 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
                 return None;
             }
             let n = f.read(&mut buf).ok()?;
-            rom_header::inspect_rom_header(&buf[..n], header_hint)
+            rom_header::inspect_rom_header(&buf[..n], header_hint.as_deref())
         });
 
-        let resolved_plat = platforms::detect(
+        let verdict = self.rules.catalog.resolve(
             &rel,
             header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
+            &self.rules.choices,
         );
-        // A Markdown file is not an unrecognised game.
-        if ext_lc == "md" && resolved_plat.is_none() {
+        if !self.rules.catalog.is_listed(&rel, &verdict) {
             self.emit_throttled();
             return Ok(());
         }
+        let resolved_plat = verdict.system;
 
         let is_recognized = resolved_plat.is_some();
         self.progress.roms_found += 1;

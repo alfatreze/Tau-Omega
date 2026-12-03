@@ -165,6 +165,7 @@ fn notebook() -> Plugin {
         backend: &Notebook,
         library: LibraryManifest {
             title: "Notebook".into(),
+            folder_names: Vec::new(),
             view: "notebook_games".into(),
             core_folder: "Cores/maker.Notebook".into(),
             needed_files: vec!["pen.bin".into()],

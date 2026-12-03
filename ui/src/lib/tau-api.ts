@@ -468,6 +468,10 @@ export const vaultMoveToPlatform = (
     moveOnDisk,
   });
 
+/** The user's say about a file (`dir/name`), a folder (`dir/`) or a whole source (empty); `null` takes it back. */
+export const vaultSetSystem = (sourceId: string, path: string, platformId: string | null) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_set_system', { sourceId, path, platformId });
+
 export const vaultImportFiles = (
   sourceId: string,
   sourcePaths: string[],

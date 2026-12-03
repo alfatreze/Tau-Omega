@@ -10,6 +10,7 @@ crc32fast = "1.5"
 png = "0.18"
 tau-audio = { path = "../tau-audio" }
 tau-engine = { path = "../tau-engine" }
+tau-modules = { path = "../tau-modules" }
 resize = { version = "0.8", default-features = false }
 rgb = { version = "0.8", default-features = false }
 serde = "1.0"

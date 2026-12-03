@@ -1,6 +1,7 @@
 //! Split out of the parent module unchanged (see the parent's docs).
 
 use super::*;
+use tau_engine::filetypes::is_playable_audio;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -351,9 +352,9 @@ fn scan_dir_threads(
             .unwrap_or_default()
             .to_ascii_lowercase();
         let convert = kind.convertible
-            && !matches!(extension.as_str(), "mp3" | "flac")
+            && !is_playable_audio(&extension)
             && crate::convert::convertible_extension(&path);
-        if !(matches!(extension.as_str(), "mp3" | "flac") || convert)
+        if !(is_playable_audio(&extension) || convert)
             || path
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with("._"))

@@ -9,6 +9,7 @@ pub mod collections;
 pub mod device;
 pub mod durability;
 pub mod enricher;
+pub mod filetypes;
 pub mod filter_1g1r;
 pub mod identity;
 pub mod layout;

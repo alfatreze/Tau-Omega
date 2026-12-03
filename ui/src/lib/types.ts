@@ -337,7 +337,9 @@ export type PlatformNode = { platform: PlatformInfo; cores: CoreRow[] };
 export type SlotInfo = { id: string; name: string; required: boolean; filename: string; extensions: string[]; nonvolatile: boolean; core_specific: boolean; platform: string; size_exact: number | null; size_maximum: number | null };
 export type CoreDetail = {
   id: string; shortname: string; author: string; description: string; url: string; version: string; date_release: string; firmware_required: string;
-  dock_supported: boolean | null; link_port: boolean | null; sleep_supported: boolean | null; platforms: PlatformInfo[]; slots: SlotInfo[]; has_icon: boolean; has_interact: boolean;
+  dock_supported: boolean | null; link_port: boolean | null; sleep_supported: boolean | null; platforms: PlatformInfo[]; slots: SlotInfo[];
+  /** The file types the user can load into this core. */
+  loads: string[]; has_icon: boolean; has_interact: boolean;
 };
 export type FolderRole = 'AssetsShared' | 'AssetsCore' | 'SavesShared' | 'SavesCore' | 'SaveStates';
 export type EntryKind = 'Rom' | 'Bios' | 'Tape' | 'Disk' | 'Save' | 'State' | 'Other';

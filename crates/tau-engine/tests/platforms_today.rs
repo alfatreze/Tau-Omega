@@ -1,7 +1,10 @@
 //! The platform registry's ids, extensions and aliases (D-035).
 //! A later change to any of these must change this file on purpose.
 
-use tau_engine::platforms;
+use tau_engine::{
+    filetypes::{Catalog, Choices},
+    platforms,
+};
 
 #[test]
 fn platform_ids_and_extensions_are_unchanged() {
@@ -105,7 +108,9 @@ fn generated_alias_file_is_current() {
 
 #[test]
 fn files_are_filed_by_header_then_folder_then_extension_else_not_at_all() {
-    let d = |rel: &str, header: Option<&str>| platforms::detect(rel, header);
+    let catalog = Catalog::builtin();
+    let d =
+        |rel: &str, header: Option<&str>| catalog.resolve(rel, header, &Choices::default()).system;
     assert_eq!(d("x/Tetris.gb", None).as_deref(), Some("gb"));
     assert_eq!(d("x/Zelda.gb", Some("gbc")).as_deref(), Some("gbc"));
     assert_eq!(d("x/game.pce", None).as_deref(), Some("pce"));
@@ -122,7 +127,9 @@ fn files_are_filed_by_header_then_folder_then_extension_else_not_at_all() {
     assert_eq!(d("x/game.bin", Some("genesis")).as_deref(), Some("genesis"));
     assert_eq!(d("x/game.bin", None), None);
     assert_eq!(d("snes/pack.zip", None).as_deref(), Some("snes"));
-    assert_eq!(d("x/pack.zip", None).as_deref(), Some("arcade"));
+    // A container says nothing by itself; a system folder does (D-040).
+    assert_eq!(d("x/pack.zip", None), None);
+    assert_eq!(d("mame/pack.zip", None).as_deref(), Some("arcade"));
     assert_eq!(d("docs/README.md", None), None);
     assert_eq!(d("x/Sonic.md", Some("genesis")).as_deref(), Some("genesis"));
     assert_eq!(d("megadrive/Sonic.md", None).as_deref(), Some("genesis"));

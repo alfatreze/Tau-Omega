@@ -3,4 +3,4 @@
 /**
  * One test of a core. Text comparisons ignore case.
  */
-export type MatchClause = { "kind": "id_word", "value": string } | { "kind": "id_prefix", "value": string } | { "kind": "platform", "value": string } | { "kind": "listed_platform", "value": string } | { "kind": "library_capable" } | { "kind": "author_with_playlist", "value": string };
+export type MatchClause = { "kind": "id_word", "value": string } | { "kind": "id_prefix", "value": string } | { "kind": "platform", "value": string } | { "kind": "listed_platform", "value": string } | { "kind": "library_capable" } | { "kind": "author_with_playlist", "value": string } | { "kind": "plays_audio" };
