@@ -110,7 +110,7 @@ const ok = (msg) => {
   assert.equal(await sendNowBtn.isDisabled(), false, 'Send to card now enabled when connected');
   await sendNowBtn.click();
   await sendModal.waitFor({ state: 'hidden' });
-  await p.locator('.libv-notice[role="status"]', { hasText: /Sent to/ }).first().waitFor({ state: 'visible' });
+  await p.locator('.libv-notice[role="status"]', { hasText: /Sent to .*, in Assets\/snes\/common: / }).first().waitFor({ state: 'visible' });
   ok('Send to card now executes immediate transfer on a connected card');
 
   // 3. Navigate to Cores -> Game Boy Advance -> Spiritualized.GBA

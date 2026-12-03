@@ -2,6 +2,7 @@
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/spectrum-library-test.cjs
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { openGame } = require('./lib-nav.cjs');
 
 const url = process.env.URL || 'http://localhost:5173';
 let passed = 0;
@@ -117,6 +118,19 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.match(await text(), /Asked about 2 files and recognised 1\./);
   assert.match(await text(), /Atic Atac 1983, Ultimate, Arcade/);
   assert.match(await text(), /using the ZXDB database \(ODbL\)/); ok('what was found is shown and credited');
+
+  await fresh();
+  await p.locator('#sidebar nav > button[aria-label="Library"]').click();
+  await openGame(p, 'zxspectrum', 'Jet Pac');
+  await p.locator('.hero-actions').getByRole('button', { name: 'Send to card / core\u2026' }).click();
+  const librarySend = p.getByTestId('library-send-modal');
+  await librarySend.getByTestId('lsm-through-list').waitFor({ state: 'visible' });
+  assert.equal(await p.getByRole('button', { name: 'Send to card now' }).count(), 0);
+  await p.getByRole('button', { name: /Review send to SpectrumDeck/ }).click(); await p.waitForTimeout(500);
+  assert.match((await dialog().innerText()).replace(/\s+/g, ' '), /1 new game, 1 updated/); ok('sending a Spectrum game from the Library goes through the core\u2019s own list');
+  await sendButton().click(); await p.waitForTimeout(600);
+  assert.equal(await p.getByRole('dialog').count(), 0);
+  assert.match(await p.locator('.libv-notice[role="status"]').first().innerText(), /SpectrumDeck.s games were sent/); ok('the Library says the games were sent');
 
   await fresh({ 'tau.plugins': { spectrumdeck: { placement: { spectrum: 'main_menu' } } } });
   await p.getByTestId('nav-section-spectrum').click();

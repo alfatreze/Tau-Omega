@@ -475,6 +475,14 @@ let mockVaultItems: import('./generated').VaultItemRecord[] = queryEmptyLibrary(
   ? []
   : SEED_VAULT_ITEMS.map((it) => ({ ...it }));
 
+// With a SpectrumDeck card (`?card_cores=spectrum`) the library also holds one Spectrum tape.
+if (!queryEmptyLibrary() && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('card_cores') === 'spectrum') {
+  mockVaultItems.push({
+    ...SEED_VAULT_ITEMS[0], source_id: 'local-default', rel_path: 'zxspectrum/Jet Pac.tzx', platform_id: 'zxspectrum',
+    title: 'Jet Pac', canonical_title: 'Jet Pac', region: null, bytes: 8_192, internal_id: null, internal_title: null,
+  });
+}
+
 const mockVaultScans = new Map<
   string,
   { paused: boolean; cancelled: boolean; lastSnap: import('./types').VaultScanProgress }

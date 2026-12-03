@@ -4,6 +4,10 @@
   import { onMount } from 'svelte';
   import { Badge, Button, Modal, Select } from '@ui';
   import { errorMessage } from './backend';
+  import { get } from 'svelte/store';
+  import { matchingPlugins } from './pluginMatch';
+  import { activationOf, pluginSettings } from './pluginSettingsStore';
+  import SpectrumSendModal from './SpectrumSendModal.svelte';
   import { size } from './coresFormat';
   import type { GameGroup, GameVariantFile } from './gameVariants';
   import {
@@ -14,7 +18,7 @@
     offlineIntentReconcile,
   } from './tau-api';
   import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
-  import type { CardBindingRecord, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
+  import type { CardBindingRecord, DeviceKind, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
   export let groups: GameGroup[] = [];
@@ -71,6 +75,7 @@
     lastCoresCard = cardKey;
     coreNodes = [];
     selectedCoreId = '';
+    offeredFor = '';
     if (!cardKey || (hwId !== 'analogue_pocket' && hwId !== 'game_bub')) return;
     if (!mountedCards.includes(normPath(cardKey))) return;
     try {
@@ -80,8 +85,42 @@
     }
   }
 
-  $: if (targetBinding && targetBinding.card_key !== lastCoresCard) {
+  // Not before the list of connected cards is in: asking earlier found none and never asked again.
+  $: if (!loading && targetBinding && targetBinding.card_key !== lastCoresCard) {
     void loadCoresForCard(targetBinding.card_key, targetBinding.hardware_id);
+  }
+
+  // A core that keeps its own game list takes games through that list: a file copied beside it never shows up.
+  $: listCore = (() => {
+    const plats = new Set(groups.map((g) => g.platformId.toLowerCase()));
+    if (!targetBinding || plats.size !== 1) return null;
+    for (const node of coreNodes) {
+      for (const c of node.cores) {
+        if (c.disabled) continue;
+        const plugin = matchingPlugins({
+          device: targetBinding.hardware_id as DeviceKind,
+          coreId: c.id,
+          platformIds: [c.platform, ...c.platforms],
+        }).find((p) => p.library && plats.has(p.library.platform) && activationOf(get(pluginSettings), p.id) !== 'off');
+        // Sending a library is built for SpectrumDeck only so far.
+        if (plugin?.id === 'spectrumdeck') return { coreId: c.id, name: c.shortname || c.id };
+      }
+    }
+    return null;
+  })();
+  // Offered first when it is there; the user can still pick a folder or another core.
+  let offeredFor = '';
+  $: if (listCore && offeredFor !== lastCoresCard) {
+    offeredFor = lastCoresCard;
+    selectedCoreId = listCore.coreId;
+  }
+  $: throughList = !!listCore && selectedCoreId === listCore.coreId;
+  let reviewing = false;
+
+  async function listSent() {
+    reviewing = false;
+    await onSent(`SpectrumDeck's games were sent to ${targetBinding?.card_label || 'the card'}.`);
+    onClose();
   }
 
   $: compatibleCoreOptions = (() => {
@@ -93,9 +132,9 @@
         if (c.disabled) continue;
         opts.push({
           id: c.id,
-          label: `${node.platform.name} — ${c.shortname || c.id}`,
+          label: c.id === listCore?.coreId ? `${listCore.name} — its own game list` : `${node.platform.name} — ${c.shortname || c.id}`,
           platformId: pid,
-          preferred: groupPlats.has(pid),
+          preferred: groupPlats.has(pid) || c.id === listCore?.coreId,
         });
       }
     }
@@ -151,6 +190,18 @@
     });
   }
 
+  /** The card folders the chosen files would go to. */
+  function destFoldersFor(binding: CardBindingRecord, variants = selectedVariants): string[] {
+    const paths = variants.map((v) => defaultDestRel(binding, v.item));
+    return [...new Set(paths.filter(Boolean).map((p) => p.replace(/\/[^/]+$/, '')))];
+  }
+
+  // Recomputed when the choices it depends on change.
+  $: goingTo = foldersShown(targetBinding, selectedVariants, chosenCore?.platformId, destFolderOverride);
+  function foldersShown(binding: CardBindingRecord | null, variants: typeof selectedVariants, ..._choices: unknown[]) {
+    return binding ? destFoldersFor(binding, variants) : [];
+  }
+
   async function queueAllForCard(executeImmediately: boolean) {
     if (!targetBinding || (selectedVariants.length === 0 && chosenRecipes.length === 0)) return;
     const unfiled = [...selectedVariants.map((v) => v.item), ...chosenRecipes.map((r) => vaultByKey.get(`${r.source_id}:${r.base_rel_path}`))]
@@ -163,6 +214,7 @@
     error = '';
     try {
       const intentIds: string[] = [];
+      const folders = destFoldersFor(targetBinding);
       const recipeBases = new Set(chosenRecipes.map((r) => `${r.source_id}:${r.base_rel_path}`));
 
       if (!skipBaseWhenRecipeSelected || chosenRecipes.length === 0) {
@@ -219,7 +271,7 @@
           await refreshOfflineReconcile(targetBinding.card_key);
         }
         const label = targetBinding.card_label || fileNameOnly(targetBinding.card_key);
-        const msg = `Sent to ${label}: ${report.applied} written, ${report.already_satisfied} already on card${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
+        const msg = `Sent to ${label}, in ${folders.join(' and ')}: ${report.applied} written, ${report.already_satisfied} already there${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
         await onSent(msg);
       } else {
         if ($cardBindingStore && normPath($cardBindingStore.card_key) === normPath(targetBinding.card_key)) {
@@ -237,6 +289,9 @@
   }
 </script>
 
+{#if reviewing && targetBinding}
+  <SpectrumSendModal card={targetBinding.card_key} onClose={() => (reviewing = false)} onSent={listSent} />
+{:else}
 <Modal
   eyebrow="LIBRARY TRANSFER"
   title={groups.length === 1 ? `Send "${groups[0].title}" to card or core` : `Send ${groups.length} selected titles`}
@@ -281,6 +336,12 @@
         </div>
       {/if}
 
+      {#if throughList}
+        <p class="lsm-note" data-testid="lsm-through-list">
+          {listCore?.name} shows only the games in its own list. The next step sends your whole Spectrum library to that
+          list, not only the titles picked here, and shows what changes before anything is written.
+        </p>
+      {:else}
       <fieldset class="lsm-mode">
         <legend>Variants to send</legend>
         <label>
@@ -334,8 +395,9 @@
           {(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length}
           file{((skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length) === 1 ? '' : 's'}
         </strong>
-        <span>{size(totalBytes)} total · staged via verified SHA-256 transfer</span>
+        <span>{size(totalBytes)} total{goingTo.length ? ` · to ${goingTo.join(' and ')}` : ''}</span>
       </div>
+      {/if}
     {/if}
 
     {#if error}
@@ -344,7 +406,11 @@
   </div>
 
   <svelte:fragment slot="footer">
-    {#if bindings.length > 0}
+    {#if throughList}
+      <Button variant="primary" size="md" disabled={busy || loading || !isConnected} on:click={() => (reviewing = true)}>
+        Review send to {listCore?.name}…
+      </Button>
+    {:else if bindings.length > 0}
       <Button
         variant="secondary"
         size="md"
@@ -364,6 +430,7 @@
     {/if}
   </svelte:fragment>
 </Modal>
+{/if}
 
 <style>
   .lsm { display: grid; gap: 14px; }
