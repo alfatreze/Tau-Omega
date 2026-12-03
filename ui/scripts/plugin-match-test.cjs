@@ -12,24 +12,20 @@ const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../../testdata/pl
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const p = await b.newPage();
   await p.goto(url, { waitUntil: 'networkidle' });
-  const got = await p.evaluate(async (list) => {
-    const { extensionsForCore } = await import('/src/lib/coreExtensions.ts');
-    const byTab = { palettes: 'gb-palettes' };
-    return list.map((c) => {
+  const { got, missing } = await p.evaluate(async (list) => {
+    const { matchingPlugins } = await import('/src/lib/pluginMatch.ts');
+    const { viewsWithoutScreen } = await import('/src/lib/coreExtensions.ts');
+    const got = list.map((c) => {
       const core = c.kind === 'core'
         ? { id: c.id, author: c.author, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable, playlist: c.playlist ? { file: 'playlist.m3u' } : null }
         : null;
       const platformIds = c.kind === 'core' ? [c.platform] : c.platforms;
-      const tabs = extensionsForCore({ device: 'analogue_pocket', coreId: c.id, platformIds, core });
-      const ids = new Set();
-      for (const t of tabs) {
-        if (byTab[t.id]) ids.add(byTab[t.id]);
-        else ids.add(tabs.some((x) => x.id === 'playlists') ? 'tau' : 'harpmudd');
-      }
-      return [...ids].sort();
+      return matchingPlugins({ device: 'analogue_pocket', coreId: c.id, platformIds, core }).map((m) => m.id).sort();
     });
+    return { got, missing: viewsWithoutScreen() };
   }, cases);
+  assert.deepEqual(missing, [], 'every manifest view has a screen');
   cases.forEach((c, i) => assert.deepEqual(got[i], [...c.expect].sort(), `case ${i}: ${JSON.stringify(c)} -> ${JSON.stringify(got[i])}`));
-  console.log(`ok - ${cases.length} matching cases\n1 checks passed`);
+  console.log(`ok - ${cases.length} matching cases, every view has a screen\n2 checks passed`);
   await b.close();
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

@@ -1,4 +1,9 @@
-//! Core extension trust tiers and UI tab manifest descriptors (`D-027`, `D-028`).
+//! Core plugin manifest (D-033, D-034): what a plugin is, which cores it belongs to and which screens it adds.
+//!
+//! A manifest is data only. The code behind a view ships inside Omega and is found by id; the registry of compiled-in
+//! plugins is `tau-modules`. Nothing here belongs to any one core's own conventions.
+
+use crate::device::DeviceKind;
 
 /// Backend extension trust tier from Tau Omega Architecture v3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,28 +22,165 @@ pub enum ExtensionTier {
     StagingProcessor,
 }
 
-/// Declarative description of a core-scoped UI tab rendered ahead of `Files`.
+/// One test of a core. Text comparisons ignore case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(tag = "kind", content = "value", rename_all = "snake_case")
+)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
-pub struct CoreExtensionTabManifest {
-    pub id: String,
-    pub label: String,
-    pub icon: String,
-    pub order_before_files: i32,
-    pub requires_music_core: bool,
+pub enum MatchClause {
+    /// The core id is this word, or starts with it followed by a space, `.` or `_`.
+    IdWord(String),
+    /// The core id starts with this text.
+    IdPrefix(String),
+    /// The core's own platform or media platform; without a loaded core, any platform of the lookup.
+    Platform(String),
+    /// Any platform listed for the page being shown, whether or not a core is loaded.
+    ListedPlatform(String),
+    /// The loaded core says it keeps a library.
+    LibraryCapable,
+    /// The loaded core is by this author and has a playlist.
+    AuthorWithPlaylist(String),
 }
 
-/// Full-stack descriptor linking a backend `tau-modules` plugin to frontend core tabs.
+/// A plugin belongs to a core when the device matches, some `any` clause holds and no `none` clause holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
-pub struct CoreModuleDescriptor {
+pub struct MatchRule {
+    pub device: DeviceKind,
+    pub any: Vec<MatchClause>,
+    pub none: Vec<MatchClause>,
+}
+
+/// What is known about a core that was read from a card.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoadedCore<'a> {
+    pub platform: &'a str,
+    pub media_platform: &'a str,
+    pub author: &'a str,
+    pub library_capable: bool,
+    pub has_playlist: bool,
+}
+
+/// The core, or just the id and platforms, being matched.
+#[derive(Debug, Clone, Copy)]
+pub struct MatchSubject<'a> {
+    pub device: DeviceKind,
+    pub core_id: &'a str,
+    pub listed_platforms: &'a [&'a str],
+    pub core: Option<LoadedCore<'a>>,
+}
+
+impl MatchClause {
+    pub fn holds(&self, s: &MatchSubject<'_>) -> bool {
+        let id = s.core_id.to_ascii_lowercase();
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        match self {
+            Self::IdWord(word) => id
+                .strip_prefix(&word.to_ascii_lowercase())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '.', '_'])),
+            Self::IdPrefix(prefix) => id.starts_with(&prefix.to_ascii_lowercase()),
+            Self::Platform(p) => match s.core {
+                Some(c) => same(c.platform, p) || same(c.media_platform, p),
+                None => s.listed_platforms.iter().any(|l| same(l, p)),
+            },
+            Self::ListedPlatform(p) => s.listed_platforms.iter().any(|l| same(l, p)),
+            Self::LibraryCapable => s.core.is_some_and(|c| c.library_capable),
+            Self::AuthorWithPlaylist(a) => {
+                s.core.is_some_and(|c| c.has_playlist && same(c.author, a))
+            }
+        }
+    }
+}
+
+impl MatchRule {
+    pub fn matches(&self, s: &MatchSubject<'_>) -> bool {
+        self.device == s.device
+            && self.any.iter().any(|c| c.holds(s))
+            && !self.none.iter().any(|c| c.holds(s))
+    }
+}
+
+/// What must be present for a view to work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub enum ViewNeed {
+    Nothing,
+    Card,
+    MatchingCore,
+}
+
+/// One screen a plugin ships. The interface maps the id to a component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ViewManifest {
+    pub id: String,
+    pub label: String,
+    pub needs: ViewNeed,
+    /// Tab position on a core page; lower is further left, and all sit before `Files`.
+    pub order: u32,
+    /// Opened first on a matching core page.
+    pub default_tab: bool,
+    /// Also offered on the platform page.
+    pub on_platform_page: bool,
+}
+
+/// Where a section can appear (D-034).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub enum SectionPlacement {
+    CorePage,
+    MainMenu,
+    Both,
+}
+
+/// A named group of views that is placed as one: tabs on the core page, a main-menu entry, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct SectionManifest {
+    pub id: String,
+    pub label: String,
+    /// Phosphor icon name.
+    pub icon: String,
+    pub order: u32,
+    pub views: Vec<String>,
+    pub default_placement: SectionPlacement,
+    /// False for a section that has no core page behind it.
+    pub core_page: bool,
+}
+
+/// Everything Omega knows about one plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PluginManifest {
     pub id: String,
     pub name: String,
     pub description: String,
     pub tier: ExtensionTier,
-    pub tabs: Vec<CoreExtensionTabManifest>,
+    pub matches: Vec<MatchRule>,
+    pub views: Vec<ViewManifest>,
+    pub sections: Vec<SectionManifest>,
+}
+
+impl PluginManifest {
+    pub fn matches(&self, s: &MatchSubject<'_>) -> bool {
+        self.matches.iter().any(|r| r.matches(s))
+    }
 }

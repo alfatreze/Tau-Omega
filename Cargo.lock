@@ -1171,6 +1171,7 @@ dependencies = [
 name = "tau-modules"
 version = "0.6.4"
 dependencies = [
+ "serde_json",
  "tau-engine",
 ]
 

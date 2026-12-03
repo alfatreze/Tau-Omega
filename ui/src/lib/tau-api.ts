@@ -304,8 +304,8 @@ export const activityList = (limit = 100, problemsOnly = false) =>
   invoke<import('./generated').ActivityRecord[]>('activity_list', { limit, problemsOnly });
 export const activityRecord = (record: import('./generated').ActivityRecord) =>
   invoke<void>('activity_record', { record });
-export const coreModulesList = () =>
-  invoke<import('./generated').CoreModuleDescriptor[]>('core_modules_list');
+export const corePluginsList = () =>
+  invoke<import('./generated').PluginManifest[]>('core_plugins_list');
 export const librarySourcesList = () =>
   invoke<import('./generated').LibrarySourceConfig[]>('library_sources_list');
 export const librarySourcesUpsert = (source: import('./generated').LibrarySourceConfig) =>

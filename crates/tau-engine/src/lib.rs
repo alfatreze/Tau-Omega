@@ -65,8 +65,13 @@ mod ts_export_tests {
         crate::library_source::LibraryItemSummary::export_all().unwrap();
         crate::library_source::VaultItemRecord::export_all().unwrap();
         crate::plugin::ExtensionTier::export_all().unwrap();
-        crate::plugin::CoreExtensionTabManifest::export_all().unwrap();
-        crate::plugin::CoreModuleDescriptor::export_all().unwrap();
+        crate::plugin::MatchClause::export_all().unwrap();
+        crate::plugin::MatchRule::export_all().unwrap();
+        crate::plugin::ViewNeed::export_all().unwrap();
+        crate::plugin::ViewManifest::export_all().unwrap();
+        crate::plugin::SectionPlacement::export_all().unwrap();
+        crate::plugin::SectionManifest::export_all().unwrap();
+        crate::plugin::PluginManifest::export_all().unwrap();
         crate::save_sync::SaveFormat::export_all().unwrap();
         crate::save_sync::SaveSyncState::export_all().unwrap();
         crate::save_sync::SaveSyncDirection::export_all().unwrap();

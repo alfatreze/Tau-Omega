@@ -1,8 +1,6 @@
 /**
- * Standard Core Plugin / Extension Registry for core-specific feature tabs (such as
- * Music, Playlists, Meter Lab, Halcyon EQ, Appearance, and Game Boy Palettes).
- * Register new core-specific plugins declaratively here rather than hardcoding per-core
- * branches inside `CoresView.svelte` or `App.svelte`.
+ * The screens behind the core plugins. Which plugin belongs to which core, the tab labels and their order come from the
+ * plugin manifests (`crates/tau-modules`, D-033); this file only maps a view id to its component and props.
  */
 import type { ComponentType } from 'svelte';
 import AppearanceView from './AppearanceView.svelte';
@@ -11,7 +9,8 @@ import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
-import { isHarpMuddCore, isTauAlphaCore, type MusicFeatures } from './musicFlagsStore';
+import type { MusicFeatures } from './musicFlagsStore';
+import { matchingPlugins, PLUGINS } from './pluginMatch';
 import type { Core, DeviceKind } from './types';
 
 export type CoreExtensionScope = 'core' | 'both';
@@ -54,102 +53,65 @@ export type CoreExtension = {
   scope: CoreExtensionScope;
   fillHeight?: boolean;
   defaultTab?: boolean;
-  match: (ctx: CoreExtensionContext) => boolean;
   component: ComponentType;
   props: (ctx: CoreExtensionRenderContext) => Record<string, unknown>;
 };
 
-function isTauCoreContext(ctx: CoreExtensionContext): boolean {
-  if (ctx.device !== 'analogue_pocket') return false;
-  if (ctx.core) return isTauAlphaCore(ctx.core);
-  const id = (ctx.coreId || '').toLowerCase();
-  return (
-    /^(alfatreze\.)?tau($|[ ._])/i.test(id) ||
-    id.startsWith('tau.') ||
-    ctx.platformIds.includes('tau')
-  );
-}
+type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight'>;
 
-function isHarpMuddCoreContext(ctx: CoreExtensionContext): boolean {
-  if (ctx.device !== 'analogue_pocket') return false;
-  if (ctx.core) return isHarpMuddCore(ctx.core);
-  const id = (ctx.coreId || '').toLowerCase();
-  return id.startsWith('harpmudd.mp3player') || ctx.platformIds.includes('mp3player');
-}
-
-export const CORE_EXTENSIONS: CoreExtension[] = [
-  {
-    id: 'palettes',
-    label: 'Palettes',
-    scope: 'both',
-    match: (ctx) => ctx.device === 'analogue_pocket' && ctx.platformIds.includes('gb'),
-    component: GbPalettesTab,
-    props: (ctx) => ({ card: ctx.card }),
-  },
-  {
-    id: 'music',
-    label: 'Music',
-    scope: 'core',
-    defaultTab: true,
-    match: (ctx) =>
-      (isTauCoreContext(ctx) && (ctx.musicFeatures?.tauAlpha ?? true)) ||
-      (isHarpMuddCoreContext(ctx) && (ctx.musicFeatures?.harpmudd ?? true)),
-    component: CoreMusicPlugin,
-    props: (ctx) => ({ ctx }),
-  },
-  {
-    id: 'playlists',
-    label: 'Playlists',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.playlists ?? true),
+const VIEW_SCREENS: Record<string, ViewScreen> = {
+  palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
+  music: { component: CoreMusicPlugin, props: (ctx) => ({ ctx }) },
+  playlists: {
     component: CorePlaylistsPlugin,
     props: (ctx) => ({ mediaRoot: ctx.mediaRoot, embedded: true }),
   },
-  {
-    id: 'meters',
-    label: 'Meter Lab',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.meters ?? true),
+  meters: {
     component: MetersView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      card: ctx.card,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, card: ctx.card, embedded: true }),
   },
-  {
-    id: 'halcyon',
-    label: 'Halcyon EQ',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.halcyon ?? true),
+  halcyon: {
     component: HalcyonView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, embedded: true }),
   },
-  {
-    id: 'appearance',
-    label: 'Appearance',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.appearance ?? true),
+  appearance: {
     component: AppearanceView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, embedded: true }),
   },
-];
+};
+
+/** The music settings switch the two music plugins on and off; every other plugin is always on. */
+function enabled(pluginId: string, features: MusicFeatures | undefined): boolean {
+  if (pluginId === 'tau') return features?.tauAlpha ?? true;
+  if (pluginId === 'harpmudd') return features?.harpmudd ?? true;
+  return true;
+}
 
 export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
-  return CORE_EXTENSIONS.filter((ext) => ext.match(ctx));
+  const views = new Map<string, CoreExtension & { order: number }>();
+  for (const plugin of matchingPlugins(ctx)) {
+    if (!enabled(plugin.id, ctx.musicFeatures)) continue;
+    for (const view of plugin.views) {
+      const screen = VIEW_SCREENS[view.id];
+      if (!screen || views.has(view.id)) continue;
+      views.set(view.id, {
+        ...screen,
+        id: view.id,
+        label: view.label,
+        order: view.order,
+        scope: view.on_platform_page ? 'both' : 'core',
+        defaultTab: view.default_tab,
+      });
+    }
+  }
+  return [...views.values()].sort((a, b) => a.order - b.order);
 }
 
 export function extensionsForPlatform(device: DeviceKind, platformId: string): CoreExtension[] {
-  return CORE_EXTENSIONS.filter(
-    (ext) => ext.scope === 'both' && ext.match({ device, coreId: '', platformIds: [platformId] }),
-  );
+  return extensionsForCore({ device, coreId: '', platformIds: [platformId] }).filter((ext) => ext.scope === 'both');
+}
+
+/** Views a manifest declares that have no screen here. Must be empty; checked by `plugin-match-test.cjs`. */
+export function viewsWithoutScreen(): string[] {
+  return PLUGINS.flatMap((p) => p.views.filter((v) => !VIEW_SCREENS[v.id]).map((v) => `${p.id}:${v.id}`));
 }

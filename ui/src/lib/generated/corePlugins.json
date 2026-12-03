@@ -1,0 +1,184 @@
+[
+  {
+    "id": "gb-palettes",
+    "name": "Game Boy palettes",
+    "description": "Colour palettes for Game Boy cores.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "listed_platform",
+            "value": "gb"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "needs": "matching_core",
+        "order": 5,
+        "default_tab": false,
+        "on_platform_page": true
+      }
+    ],
+    "sections": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "icon": "palette",
+        "order": 20,
+        "views": [
+          "palettes"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ]
+  },
+  {
+    "id": "tau",
+    "name": "Tau",
+    "description": "Music library, playlists, meters, equaliser and appearance for Tau cores.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "library_capable"
+          },
+          {
+            "kind": "id_word",
+            "value": "tau"
+          },
+          {
+            "kind": "id_word",
+            "value": "alfatreze.tau"
+          },
+          {
+            "kind": "platform",
+            "value": "tau"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      },
+      {
+        "id": "playlists",
+        "label": "Playlists",
+        "needs": "matching_core",
+        "order": 20,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "meters",
+        "label": "Meter Lab",
+        "needs": "matching_core",
+        "order": 30,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "halcyon",
+        "label": "Halcyon EQ",
+        "needs": "matching_core",
+        "order": 40,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "appearance",
+        "label": "Appearance",
+        "needs": "matching_core",
+        "order": 50,
+        "default_tab": false,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music",
+          "playlists",
+          "meters",
+          "halcyon",
+          "appearance"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ]
+  },
+  {
+    "id": "harpmudd",
+    "name": "HarpMudd Mp3Player",
+    "description": "Music sync and playlist export for HarpMudd's Mp3Player.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "id_prefix",
+            "value": "harpmudd.mp3player"
+          },
+          {
+            "kind": "platform",
+            "value": "mp3player"
+          },
+          {
+            "kind": "author_with_playlist",
+            "value": "harpmudd"
+          }
+        ],
+        "none": [
+          {
+            "kind": "library_capable"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ]
+  }
+]

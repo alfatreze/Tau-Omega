@@ -8,6 +8,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { platformFallbackArt } from './platformArt';
+import corePlugins from './generated/corePlugins.json';
 
 const CARD = '/Volumes/Pocket';
 const MEDIA = `${CARD}/Assets/tau/common`;
@@ -1598,7 +1599,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   ]),
   activity_record: () => null,
   activity_advance_stage: () => null,
-  core_modules_list: () => ([]),
+  core_plugins_list: () => corePlugins,
   library_sources_list: () => mockLibrarySources,
   library_sources_upsert: (a) => {
     const src = a.source as import('./generated').LibrarySourceConfig;
