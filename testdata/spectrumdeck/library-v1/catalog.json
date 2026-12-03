@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "generation": 1,
+  "collections": ["Featured", "Arcade", "Adventure"],
+  "games": [
+    {
+      "id": "d5619f4e-15df-5485-aceb-ab5a66fc3cf9",
+      "title": "Orbit Station",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/001-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "cb3e5dfd443391b82632834d2f49199184a42a2cd8754d717bcc43c75143296f"
+        },
+        {
+          "path": "fixture-media/001-2.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 2; launch unavailable",
+          "sha256": "e91d1f8c1772559f7f6fa7db2c75e97cfc22d5ea512173b3aef0667d7015a1d1"
+        }
+      ],
+      "coverTile": 0,
+      "collectionMask": 1
+    },
+    {
+      "id": "8d38e9be-f1d9-586b-903d-d60a4a00d3f7",
+      "title": "Paper Pilot",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/002-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "b49ca0a1843294c015efcb8885cd1c736988298cd8d273b962aad12a8d9d00ae"
+        }
+      ],
+      "coverTile": 1,
+      "collectionMask": 2
+    },
+    {
+      "id": "7247948a-60f6-5d90-a81f-4a7f85c149b8",
+      "title": "Midnight Circuit",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/003-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "43a561be8a4309cb69c5a93a6f8bd91aec8a7ce04fa863811aa72acf347db878"
+        }
+      ],
+      "coverTile": 2,
+      "collectionMask": 4
+    },
+    {
+      "id": "713f1d17-4efa-5759-bbf8-ee679aec4951",
+      "title": "Crystal Cavern",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/004-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "f577e12cdd5e791ed9e41a862b7f2d4293a52ca12b23bdebbf6d2c94eb02bb86"
+        }
+      ],
+      "coverTile": 3,
+      "collectionMask": 1
+    },
+    {
+      "id": "64307dc6-5c9d-559f-a713-e09554926869",
+      "title": "Signal Lost",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/005-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "f0cf6e5db2aaf23de7e4fecbd6f39d93ba0b1ce16fd4efa06c259e3bc6d60fb6"
+        }
+      ],
+      "coverTile": 4,
+      "collectionMask": 2
+    },
+    {
+      "id": "5c415035-a87f-56ab-8e99-b71306a6a090",
+      "title": "Red Horizon",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/006-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "16be5ba2c0e1e859f5ece79fff6a15730c45b9c687f07949df06df01a2e61587"
+        }
+      ],
+      "coverTile": 5,
+      "collectionMask": 4
+    },
+    {
+      "id": "236dfe00-da77-5a8b-9f44-cb5ae8aeebc0",
+      "title": "The Last Lighthouse",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/007-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "031cf7c6cc93f4f99dd4a386ce53e95968790e005560b83475899aaae03da7a6"
+        }
+      ],
+      "coverTile": 6,
+      "collectionMask": 1
+    },
+    {
+      "id": "c4315065-d2e8-5b54-86a5-fcb72d174f77",
+      "title": "Copper Valley",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/008-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "3fb47934fb06d4106e5a729765999127102f12b8b0baf6bccdadbc336ebe3fd8"
+        }
+      ],
+      "coverTile": 7,
+      "collectionMask": 2
+    },
+    {
+      "id": "a5d055ec-529e-5317-80c8-80d131cf52bd",
+      "title": "Pocket Patrol",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/009-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "69a35e9944a0268352f39099f83623e1d0dee642b29e43ac81a6b2242c592c38"
+        }
+      ],
+      "coverTile": 8,
+      "collectionMask": 4
+    },
+    {
+      "id": "23c8abf4-2f5e-5606-a70e-9c26caf6bb10",
+      "title": "Solar Courier",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/010-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "d4757175d833d31af5387a9ea30d154c4f9e9bf6fd4dc88c1d3eec80e281a249"
+        }
+      ],
+      "coverTile": 9,
+      "collectionMask": 1
+    },
+    {
+      "id": "383d49af-5e3a-5cd2-9874-889cd895714d",
+      "title": "Blue Shift",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/011-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "32ef465d01efd26d73b9d92c95edcb8d2197f865336dae8cba5774a9380473d9"
+        }
+      ],
+      "coverTile": 10,
+      "collectionMask": 2
+    },
+    {
+      "id": "fdb3a621-f903-5f29-9da6-89268efa2790",
+      "title": "Clockwork Castle",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/012-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "dcd658edb4ba8d5df6b1ddcbdedc581bc5e821f563679a1f70ed9a2a8e75a8e4"
+        }
+      ],
+      "coverTile": 11,
+      "collectionMask": 4
+    },
+    {
+      "id": "e628a175-0bbf-5d92-a187-78c07b43eed6",
+      "title": "Ocean Relay",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/013-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "04e25dc01a8f8cddd50d649ce4ac8f3393c9154183aa64836a081bf1eff4d087"
+        }
+      ],
+      "coverTile": 12,
+      "collectionMask": 1
+    },
+    {
+      "id": "731c49f4-0d13-59c8-9276-3f972c888e0d",
+      "title": "Vector Garden",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/014-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "2616893f834259d966ac6a722fa086090e0afdb04acee43cbea7371b9917253a"
+        }
+      ],
+      "coverTile": 13,
+      "collectionMask": 2
+    },
+    {
+      "id": "b2aa99ff-5ffa-5dc9-8731-b599645d8828",
+      "title": "Moon Harbour",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/015-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "6179e7703226ebbecacf5a68bafd568822d9055d24bb33fb99c807291db68824"
+        }
+      ],
+      "coverTile": 14,
+      "collectionMask": 4
+    },
+    {
+      "id": "ce9dee87-87ff-5dac-94cc-f8443c49aa9b",
+      "title": "Silent Arcade",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/016-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "f8d30209f163500f4c94496cd47852d091d6362de2921e313a7bbd8e02cc7310"
+        }
+      ],
+      "coverTile": 15,
+      "collectionMask": 1
+    },
+    {
+      "id": "42517f8f-7c17-55e7-acc8-f8b98bac0b1b",
+      "title": "Glass Mountain",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/017-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "142953697e128903112724880911432ae53d8fa9ffd6d74f8e4ce01a3a7f6873"
+        }
+      ],
+      "coverTile": 16,
+      "collectionMask": 2
+    },
+    {
+      "id": "525297c7-3cde-53d3-abf2-01f8fd61a9cd",
+      "title": "Café Espacial",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/018-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "188ab8bc823d7b46419c21e9b131b79e7d1f1b06bc272a56387ba11581cb9920"
+        }
+      ],
+      "coverTile": 17,
+      "collectionMask": 4
+    },
+    {
+      "id": "27c4fb23-75f6-54b9-b9b8-959fbe97a2d9",
+      "title": "A Very Long Journey Beyond the Spectrum",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/019-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "1d181813ac064ed731398126e0c39588748c00d2fff6cdefae51ef2afe6c33e9"
+        }
+      ],
+      "coverTile": 18,
+      "collectionMask": 1
+    },
+    {
+      "id": "c1c4d74c-ed81-5a21-8629-1d2868fe61dc",
+      "title": "Unknown File 020",
+      "details": "Original interface fixture. Not a downloadable or playable Spectrum game. Used to test covers, selection, metadata and release identity.",
+      "releases": [
+        {
+          "path": "fixture-media/020-1.fixture",
+          "format": "fixture",
+          "model": "48k",
+          "label": "UI test variant 1; launch unavailable",
+          "sha256": "a35041e0fe28274503a5c6121020e07dda1a8baa451ee80b713ed23924f65fc5"
+        }
+      ],
+      "coverTile": 19,
+      "collectionMask": 2
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+[package]
+name = "tau-spectrum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SpectrumDeck's library files for Tau Omega: read and write index.bin and artwork.bin. Pure: bytes in, bytes out."
+
+[dependencies]
+crc32fast = "1.5"
+
+[dev-dependencies]
+serde_json = "1.0"
+sha2 = "0.10"
+
+[lints]
+workspace = true

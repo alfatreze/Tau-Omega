@@ -8,6 +8,7 @@ members = [
     "crates/tau-modules",
     "crates/tau-net",
     "crates/tau-providers",
+    "crates/tau-spectrum",
     "crates/tau-targets",
     "crates/testkit",
 ]

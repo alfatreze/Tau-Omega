@@ -1196,6 +1196,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tau-spectrum"
+version = "0.6.4"
+dependencies = [
+ "crc32fast",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "tau-targets"
 version = "0.6.4"
 dependencies = [
