@@ -172,7 +172,7 @@ fn a_zip_is_filed_by_what_is_inside_it_and_a_system_folder_still_wins() {
         .collect();
     assert_eq!(found["loose/nes.zip"].as_deref(), Some("nes"));
     assert_eq!(found["loose/mixed.zip"], None);
-    assert_eq!(found["loose/empty.zip"], None);
+    assert!(!found.contains_key("loose/empty.zip"), "no game inside");
     assert_eq!(found["mame/pack.zip"].as_deref(), Some("arcade"));
 }
 

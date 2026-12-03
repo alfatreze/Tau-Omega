@@ -110,7 +110,7 @@
 
   $: totalTrashBytes = scopedTrashItems.reduce((sum, t) => sum + t.bytes, 0);
 
-  $: unrecognizedCount = scopedItems.filter((it) => !it.is_recognized || !it.platform_id).length;
+  $: unrecognizedCount = scopedItems.filter(needsSystem).length;
   $: duplicateSummary = findVaultDuplicates(scopedItems);
   $: filteredDuplicateGroups = (() => {
     const q = query.trim().toLowerCase();
@@ -149,7 +149,7 @@
   $: visibleItems = (() => {
     const q = query.trim().toLowerCase();
     return scopedItems.filter((it) => {
-      if (scope === 'unrecognized' && it.is_recognized && it.platform_id) return false;
+      if (scope === 'unrecognized' && !needsSystem(it)) return false;
       if (scope === 'all' && platFilter && normalizePlatformIdForCoreMatch(it.platform_id) !== platFilter) {
         return false;
       }
@@ -187,6 +187,11 @@
         totalBytes: list.reduce((n, x) => n + x.bytes, 0),
       }));
   })();
+
+  // A BIOS or boot file is not a game, so it never waits for a system.
+  function needsSystem(it: VaultItemRecord): boolean {
+    return !it.system_file && (!it.is_recognized || !it.platform_id);
+  }
 
   function itemKey(it: VaultItemRecord): string {
     return `${it.source_id}:${it.rel_path}`;
@@ -953,9 +958,12 @@
                   {:else}
                     <strong>{fileNameOnly(it.rel_path)}</strong>
                     <div class="lfv-badges">
-                      <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
-                        {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
-                      </Badge>
+                      {#if it.platform_id || !it.system_file}
+                        <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
+                          {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
+                        </Badge>
+                      {/if}
+                      {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
                       {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                       {#if it.parent_rel_path}<Badge tone="neutral" size="sm">Mod of {fileNameOnly(it.parent_rel_path)}</Badge>{/if}
                       <small class="mono">{fmtBytes(it.bytes)}</small>
@@ -1031,9 +1039,12 @@
             {:else}
               <div class="lfv-title-line">
                 <strong>{fileNameOnly(it.rel_path)}</strong>
-                <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
-                  {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
-                </Badge>
+                {#if it.platform_id || !it.system_file}
+                  <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
+                    {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
+                  </Badge>
+                {/if}
+                {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
                 {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                 {#if it.parent_rel_path}
                   <Badge tone="neutral" size="sm">Mod: {fileNameOnly(it.parent_rel_path)}</Badge>

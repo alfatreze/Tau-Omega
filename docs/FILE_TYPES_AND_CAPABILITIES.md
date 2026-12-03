@@ -30,7 +30,8 @@ again for the system, which can add or correct one but never remove it. In order
    nothing). 7z is not read.
 5. **The extension alone**, only when it settles it: one system claims it, or the system table names a usual owner.
    Containers and generic types (`zip`, `bin`, `iso`, `img`, `vhd`, `rom`, `chd`, `cue`, `wav`) never settle anything
-   alone.
+   alone. Neither do vague endings that other software uses far more (`sv`, `st`, `gen`, `min`, `col`, `exe`, `com`,
+   `cmd`, `crt`, `do`, `po`, `hex`, `car`, `int`): they need a folder, the contents, a database match or the user.
 6. Otherwise **unknown**. Omega never guesses a destination for an unknown file.
 
 ### Suggestions
@@ -49,8 +50,19 @@ here are Nintendo DS"). Accepting stores an ordinary choice; asking files nothin
 
 ### Files that are not games
 
-Documents, pictures, saves, patches and playlists are not listed. Audio files are listed only when a folder or a
+A file is listed when a system, plugin or seen core uses its type, or when its contents, a database or the user filed
+it. Documents, pictures, saves, patches and playlists are not listed. Audio files are listed only when a folder or a
 choice puts them in a system that takes them (a WAV tape in a Spectrum folder); music is not an unknown game.
+
+A ZIP is left out when its table of contents shows only documents, pictures, music and other everyday files, even in a
+system folder. Unfamiliar names inside count as possible games (arcade sets are full of them), as does a type the
+folder's system takes. A ZIP that cannot be read, and 7z, stay listed.
+
+### BIOS and boot files
+
+`filetypes::is_system_file` tells them from the path: a `bios` folder, a `[BIOS]` name, a `.bin` or `.rom` with the
+word `bios`, and a few well-known names. They stay in the file list with a BIOS label, are not counted as waiting for a
+system, are not part of folder suggestions and do not appear among a platform's games.
 
 ### The user's choice
 

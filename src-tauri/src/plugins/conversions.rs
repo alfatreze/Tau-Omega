@@ -177,6 +177,7 @@ pub(super) fn present(library: &PluginLibrary, converted: &Path) -> Vec<VaultIte
             parent_rel_path: None,
             mod_label: None,
             is_recognized: true,
+            system_file: false,
         })
         .collect()
 }

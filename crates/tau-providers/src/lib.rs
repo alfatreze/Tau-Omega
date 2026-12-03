@@ -335,7 +335,7 @@ impl ScanRules {
             return true;
         }
         let verdict = self.catalog.resolve(rel, None, &self.choices);
-        self.catalog.is_listed(rel, &verdict)
+        self.catalog.may_be_game(rel, &verdict)
     }
 }
 
@@ -413,7 +413,11 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .rules
             .catalog
             .resolve_with(&rel, &evidence, &self.rules.choices);
-        if !self.rules.catalog.is_listed(&rel, &verdict) {
+        if !self
+            .rules
+            .catalog
+            .is_listed(&rel, &verdict, inside.as_deref())
+        {
             self.emit_throttled();
             return Ok(());
         }

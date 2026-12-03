@@ -41,6 +41,10 @@ const ok = (msg) => {
   await suggestions.waitFor({ state: 'hidden' });
   ok('an unfiled file gets a folder suggestion, accepted in one click');
   await files.getByRole('button', { name: /^All/ }).first().click();
+  const bios = files.locator('[data-testid="lfv-file-row"]', { hasText: 'gba_bios.bin' }).first();
+  assert.match(await bios.innerText(), /BIOS/);
+  assert.doesNotMatch(await bios.innerText(), /Unrecognized/);
+  ok('a BIOS file is labelled as one, not as an unrecognized game');
 
   const openSystemRow = async () => {
     const row = files.locator('[data-testid="lfv-file-row"]', { hasText: 'Golden Sun' }).first();

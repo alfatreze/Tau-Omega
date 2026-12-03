@@ -27,6 +27,19 @@ const CONTAINERS: &[&str] = &["zip", "7z"];
 /// Extensions used for too many things to settle a system by themselves.
 const GENERIC: &[&str] = &["bin", "iso", "rom", "chd", "cue", "img", "vhd", "md"];
 
+/// Endings that games use but other software uses far more: SystemVerilog `.sv`, minified `.min`, a Windows `.exe`.
+/// Like the generic ones, the name alone never settles them.
+const VAGUE: &[&str] = &[
+    "sv", "st", "gen", "min", "col", "exe", "com", "cmd", "crt", "do", "po", "hex", "car", "int",
+];
+
+/// Everyday work files. Not a list of everything that is not a game, only what is common inside a ZIP.
+const OTHER_WORK: &[&str] = &[
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "csv", "mp4", "mov", "mkv",
+    "avi", "webm", "ttf", "otf", "psd", "ai", "tif", "tiff", "heic", "c", "h", "cpp", "rs", "py",
+    "java", "ts", "sh", "yml", "yaml", "toml", "plist", "url", "lnk",
+];
+
 /// Extensions whose files are looked into before the name is believed, besides those several systems claim.
 const LOOK_INSIDE: &[&str] = &["iso", "bin", "rom", "chd", "cue", "img", "gb"];
 
@@ -326,7 +339,11 @@ impl Catalog {
                 return Some((system, Basis::Folder));
             }
         }
-        if container || GENERIC.contains(&ext.as_str()) || AUDIO.contains(&ext.as_str()) {
+        if container
+            || [GENERIC, VAGUE, AUDIO]
+                .iter()
+                .any(|k| k.contains(&ext.as_str()))
+        {
             return None;
         }
         if let Some(owner) = self.owner(&ext) {
@@ -412,12 +429,81 @@ impl Catalog {
         verdict
     }
 
-    /// Whether a file belongs in a list of games at all.
-    pub fn is_listed(&self, rel_path: &str, verdict: &Verdict) -> bool {
+    /// Whether a file is worth opening to see if it is a game: not a document, picture or save, and not loose audio.
+    pub fn may_be_game(&self, rel_path: &str, verdict: &Verdict) -> bool {
         let ext = extension_of(rel_path);
         let quiet = AUDIO.contains(&ext.as_str()) || ext == "md";
         !NOT_GAMES.contains(&ext.as_str()) && (verdict.system.is_some() || !quiet)
     }
+
+    /// Whether a file belongs in a list of games, once everything about it is known: its type is one a system or core
+    /// uses (or something else filed it), and a ZIP holds something that could be a game. `inside` as in [`Evidence`].
+    pub fn is_listed(&self, rel_path: &str, verdict: &Verdict, inside: Option<&[String]>) -> bool {
+        if !self.may_be_game(rel_path, verdict) {
+            return false;
+        }
+        if matches!(verdict.basis, Some(Basis::Choice | Basis::Database)) {
+            return true;
+        }
+        let ext = extension_of(rel_path);
+        if CONTAINERS.contains(&ext.as_str()) {
+            return inside.is_none_or(|names| self.holds_game(names, verdict.system.as_deref()));
+        }
+        verdict.system.is_some() || !self.claimants(&ext).is_empty()
+    }
+
+    /// False only when every file in an archive is plainly something else. Unfamiliar names count as possible games:
+    /// arcade sets are full of them.
+    fn holds_game(&self, inside: &[String], system: Option<&str>) -> bool {
+        let mut files = inside
+            .iter()
+            .filter(|n| !n.split('/').any(|p| p.starts_with('.') || p == "__MACOSX"))
+            .peekable();
+        files.peek().is_none()
+            || files.any(|name| {
+                let ext = extension_of(name);
+                system.is_some_and(|s| self.claimants(&ext).contains(s))
+                    || ![NOT_GAMES, AUDIO, OTHER_WORK]
+                        .iter()
+                        .any(|k| k.contains(&ext.as_str()))
+            })
+    }
+}
+
+/// A BIOS or boot file a system needs, not a game: in a folder called `bios`, marked `[BIOS]`, a `.bin` or `.rom`
+/// with `bios` in its name, or one of the well-known names.
+pub fn is_system_file(rel_path: &str) -> bool {
+    let path = rel_path.replace('\\', "/").to_ascii_lowercase();
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", &path));
+    if folders.split('/').any(|f| f == "bios") || name.starts_with("[bios]") {
+        return true;
+    }
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let dump = matches!(ext, "bin" | "rom");
+    let says_bios = stem
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| word.trim_end_matches(|c: char| c.is_ascii_digit()) == "bios");
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    (dump && (says_bios || numbered("scph")))
+        || matches!(
+            name,
+            "dmg_boot.bin"
+                | "cgb_boot.bin"
+                | "sgb_boot.bin"
+                | "boot.rom"
+                | "boot0.rom"
+                | "boot1.rom"
+                | "disksys.rom"
+                | "biosnds7.rom"
+                | "biosnds9.rom"
+                | "biosdsi7.rom"
+                | "biosdsi9.rom"
+                | "lynxboot.img"
+        )
+        || (ext == "pce" && numbered("syscard"))
 }
 
 /// A folder whose unfiled files most of the filed files beside it would explain.
@@ -456,6 +542,7 @@ pub fn suggest_folders(
                 *entry.1.entry(s).or_default() += 1;
                 entry.2 += 1;
             }
+            None if is_system_file(rel) => {}
             None => entry.0.push(rel),
         }
     }
@@ -551,14 +638,115 @@ mod tests {
     }
 
     #[test]
+    fn a_vague_ending_needs_a_folder_the_contents_or_the_user() {
+        let c = spectrum();
+        let at =
+            |rel: &str, header: Option<&str>| c.resolve(rel, header, &Choices::default()).system;
+        for rel in [
+            "work/top.sv",
+            "work/notes.st",
+            "work/lib.gen",
+            "work/a.min",
+            "work/s.col",
+            "work/setup.exe",
+        ] {
+            assert_eq!(at(rel, None), None, "{rel}");
+        }
+        assert_eq!(
+            at("Supervision/top.sv", None).as_deref(),
+            Some("supervision")
+        );
+        assert_eq!(at("dos/setup.exe", None).as_deref(), Some("dos"));
+        assert_eq!(
+            at("dumps/sonic.gen", Some("genesis")).as_deref(),
+            Some("genesis")
+        );
+    }
+
+    #[test]
+    fn only_types_something_uses_and_zips_that_could_hold_a_game_are_listed() {
+        let c = spectrum();
+        let listed = |rel: &str, inside: Option<&[&str]>| {
+            let names: Option<Vec<String>> =
+                inside.map(|n| n.iter().map(|s| s.to_string()).collect());
+            let evidence = Evidence {
+                inside: names.as_deref(),
+                ..Evidence::default()
+            };
+            let verdict = c.resolve_with(rel, &evidence, &Choices::default());
+            c.is_listed(rel, &verdict, names.as_deref())
+        };
+        for rel in [
+            "work/report.docx",
+            "work/movie.mp4",
+            "work/font.ttf",
+            "work/Makefile",
+            "snes/readme.docx",
+        ] {
+            assert!(!listed(rel, None), "{rel}");
+        }
+        assert!(
+            listed("work/notes.st", None),
+            "unplaced, but a type a system uses"
+        );
+        assert!(!listed(
+            "snes/manuals.zip",
+            Some(&["manual.pdf", "__MACOSX/._manual.pdf"])
+        ));
+        assert!(!listed(
+            "Genesis/albums.zip",
+            Some(&["cover.jpg", "01.mp3", "notes.docx"])
+        ));
+        assert!(listed("arcade/puckman.zip", Some(&["pm1.6e", "pm1.6f"])));
+        assert!(listed(
+            "snes/Chrono.zip",
+            Some(&["Chrono.sfc", "readme.txt"])
+        ));
+        assert!(
+            listed("zxspectrum/tape.zip", Some(&["side1.wav"])),
+            "a tape recording is the game"
+        );
+        assert!(listed("snes/unreadable.zip", None));
+        assert!(listed("snes/old.7z", None));
+        let chosen = Choices([("odd/".to_string(), "snes".to_string())].into());
+        assert!(c.is_listed("odd/x.zzz", &c.resolve("odd/x.zzz", None, &chosen), None));
+    }
+
+    #[test]
+    fn bios_and_boot_files_are_told_from_games() {
+        for rel in [
+            "bios/anything.dat",
+            "gba/gba_bios.bin",
+            "SCPH1001.bin",
+            "nds/biosnds7.rom",
+            "x/bios9.bin",
+            "[BIOS] Game Boy Advance (World).gba",
+            "dmg_boot.bin",
+            "Assets/zx/boot.rom",
+            "pcecd/syscard3.pce",
+        ] {
+            assert!(is_system_file(rel), "{rel}");
+        }
+        for rel in [
+            "snes/BioShock.bin",
+            "gb/Bios Fear (USA).gb",
+            "psx/game.bin",
+            "pce/Bonk.pce",
+            "boot.tzx",
+        ] {
+            assert!(!is_system_file(rel), "{rel}");
+        }
+    }
+
+    #[test]
     fn audio_is_only_listed_where_something_puts_it_in_a_system() {
         let c = spectrum();
-        let listed = |rel: &str| c.is_listed(rel, &c.resolve(rel, None, &Choices::default()));
+        let listed = |rel: &str| c.is_listed(rel, &c.resolve(rel, None, &Choices::default()), None);
         assert!(!listed("Music/a.mp3"));
         assert!(!listed("Music/a.wav"));
         assert!(!listed("zx/cover.png"));
         assert!(listed("zx/tape.wav"));
-        assert!(listed("loose/a.xyz"));
+        assert!(!listed("loose/a.xyz"), "no system or core uses it");
     }
 
     #[test]

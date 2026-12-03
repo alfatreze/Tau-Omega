@@ -466,6 +466,7 @@ pub fn vault_scan_source(
             normalized_sha256: id.as_ref().map(|x| x.normalized_sha256.clone()),
             dat_verified: listed.is_some(),
             updated_at_unix: now,
+            system_file: tau_engine::filetypes::is_system_file(&item.rel_path),
             rel_path: item.rel_path,
             internal_id: item.internal_id,
             internal_title: item.internal_title,
@@ -909,6 +910,7 @@ pub fn vault_apply_patch(
                 parent_rel_path: base_rel.clone(),
                 mod_label: clean_label.clone(),
                 is_recognized: true,
+                system_file: tau_engine::filetypes::is_system_file(&out_rel),
             };
             let _ = state.store.vault_upsert_item(&item);
 
@@ -1193,6 +1195,7 @@ pub fn vault_apply_patch_chain(
                 parent_rel_path: base_rel.clone(),
                 mod_label: clean_label.clone(),
                 is_recognized: true,
+                system_file: tau_engine::filetypes::is_system_file(&out_rel),
             };
             let _ = state.store.vault_upsert_item(&item);
 
@@ -1753,6 +1756,7 @@ pub fn vault_update_mod_patch(
         parent_rel_path: Some(parent_rel.clone()),
         mod_label: mod_item.mod_label.clone(),
         is_recognized: true,
+        system_file: tau_engine::filetypes::is_system_file(&new_rel),
     };
     state
         .store
@@ -1984,6 +1988,7 @@ pub fn vault_revert_ppf_mod(
 
     let restored_item = VaultItemRecord {
         source_id: src.id.clone(),
+        system_file: tau_engine::filetypes::is_system_file(&out_rel),
         rel_path: out_rel,
         platform_id: resolved_plat,
         title,
@@ -2431,6 +2436,7 @@ pub fn vault_import_files(
         let is_recognized = resolved_plat.is_some();
         let rec = VaultItemRecord {
             source_id: src.id.clone(),
+            system_file: tau_engine::filetypes::is_system_file(&rel_path),
             rel_path,
             platform_id: resolved_plat,
             title,

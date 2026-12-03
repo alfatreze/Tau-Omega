@@ -39,6 +39,7 @@ fn item(rel: &str, sha: Option<&str>) -> VaultItemRecord {
         parent_rel_path: None,
         mod_label: None,
         is_recognized: true,
+        system_file: false,
     }
 }
 

@@ -218,7 +218,7 @@
   }
 
   function startPostSyncCoverSweep(vaultRows: VaultItemRecord[]) {
-    const topGames = vaultRows.filter((it) => !it.parent_rel_path && it.platform_id && it.is_recognized !== false);
+    const topGames = vaultRows.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
     if (!topGames.length) return;
     const grouped = groupGameEntries(
       topGames.map((it) => {
@@ -396,10 +396,10 @@
   $: vaultByKey = new Map(items.map((it) => [`${it.source_id}:${it.rel_path}`, it]));
   $: modMetaByKey = new Map(modMetadataList.map((m) => [`${m.source_id}:${m.rel_path}`, m]));
 
-  $: unrecognizedCount = items.filter((it) => !it.is_recognized || !it.platform_id).length;
+  $: unrecognizedCount = items.filter((it) => !it.system_file && (!it.is_recognized || !it.platform_id)).length;
   $: duplicateSummary = findVaultDuplicates(items);
 
-  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && it.platform_id && it.is_recognized !== false);
+  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
   $: modItems = items.filter((it) => !!it.parent_rel_path);
 
   $: allGroupedTitles = groupGameEntries(

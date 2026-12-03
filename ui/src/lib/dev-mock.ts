@@ -400,6 +400,7 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     parent_rel_path: null,
     mod_label: null,
     is_recognized: true,
+    system_file: false,
     updated_at_unix: nowSecs() - 600,
   },
   {
@@ -421,6 +422,7 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     parent_rel_path: null,
     mod_label: null,
     is_recognized: true,
+    system_file: false,
     updated_at_unix: nowSecs() - 1200,
   },
   {
@@ -442,6 +444,7 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     parent_rel_path: null,
     mod_label: null,
     is_recognized: true,
+    system_file: false,
     updated_at_unix: nowSecs() - 2400,
   },
   {
@@ -463,7 +466,30 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     parent_rel_path: null,
     mod_label: null,
     is_recognized: true,
+    system_file: false,
     updated_at_unix: nowSecs() - 2500,
+  },
+  {
+    source_id: 'local-default',
+    rel_path: 'bios/gba_bios.bin',
+    platform_id: null,
+    title: 'gba_bios',
+    canonical_title: null,
+    region: null,
+    bytes: 16_384,
+    hash_method: null,
+    raw_crc32: null,
+    raw_sha256: null,
+    normalized_crc32: null,
+    normalized_sha256: null,
+    dat_verified: false,
+    internal_id: null,
+    internal_title: null,
+    parent_rel_path: null,
+    mod_label: null,
+    is_recognized: false,
+    system_file: true,
+    updated_at_unix: nowSecs() - 2600,
   },
 ];
 
@@ -2092,6 +2118,7 @@ const handlers: Record<string, (args: any) => unknown> = {
         parent_rel_path: null,
         mod_label: null,
         is_recognized: guessed !== null,
+        system_file: false,
       };
       mockVaultItems = [...mockVaultItems.filter((x) => !(x.source_id === sid && x.rel_path === rec.rel_path)), rec];
       added.push(rec);
@@ -2420,6 +2447,7 @@ const handlers: Record<string, (args: any) => unknown> = {
       parent_rel_path: null,
       mod_label: null,
       is_recognized: true,
+      system_file: false,
       updated_at_unix: nowSecs(),
     };
     mockVaultItems = [...mockVaultItems.filter((it) => it.source_id !== id), syncedItem];

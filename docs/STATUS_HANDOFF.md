@@ -1,6 +1,19 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-03, night): game databases (D-041)
+## LATEST (2026-12-03): fewer wrong files in mixed folders
+
+Asked by the owner after a mixed-folder test (made-up files, current rules). Rules in
+`docs/FILE_TYPES_AND_CAPABILITIES.md`.
+
+- Vague endings (`sv`, `st`, `gen`, `min`, `col`, `exe` and a few more) no longer file a file by name alone.
+- ZIPs holding no possible game, and types no system or core uses, are no longer listed.
+- BIOS and boot files get a BIOS label and are not treated as games (`VaultItemRecord.system_file`, told from the path).
+- A folder must be rescanned for this to apply.
+- **Still listed as unplaced** in a mixed folder: vague endings without evidence, and any `.bin`, `.iso`, `.img`, ZIP.
+- **Next, proposed, not agreed:** an import review for mixed folders (certain / likely / needs you / ignored, copy into
+  the library), with disc sets grouped into one game.
+
+## 2026-12-03, night: game databases (D-041)
 
 - Library, Files and Imports: **Check databases…**. Off until turned on (there or in the library settings, "Use game
   databases"); shows which No-Intro and TOSEC lists would be downloaded and roughly how large; matches on this computer.

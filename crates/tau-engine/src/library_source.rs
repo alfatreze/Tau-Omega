@@ -100,6 +100,9 @@ pub struct VaultItemRecord {
     pub mod_label: Option<String>,
     #[cfg_attr(feature = "serde", serde(default = "default_true"))]
     pub is_recognized: bool,
+    /// A BIOS or boot file, not a game ([`crate::filetypes::is_system_file`]). Told from the path, never stored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub system_file: bool,
 }
 
 /// Pluggable read/browse interface shared by the Local Vault and remote adapters (RomM, NAS, etc.).

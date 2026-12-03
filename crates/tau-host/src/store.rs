@@ -1947,6 +1947,7 @@ impl HostStore {
             ) = row?;
             let hash_method: Option<HashMethod> =
                 hm_s.as_deref().map(serde_json::from_str).transpose()?;
+            let system_file = tau_engine::filetypes::is_system_file(&rel_path);
             out.push(VaultItemRecord {
                 source_id,
                 rel_path,
@@ -1967,6 +1968,7 @@ impl HostStore {
                 parent_rel_path,
                 mod_label,
                 is_recognized,
+                system_file,
             });
         }
         Ok(out)
@@ -3364,6 +3366,7 @@ mod tests {
                     parent_rel_path: None,
                     mod_label: None,
                     is_recognized: true,
+                    system_file: false,
                 }],
             )
             .unwrap();

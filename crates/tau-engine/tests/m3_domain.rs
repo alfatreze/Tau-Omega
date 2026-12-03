@@ -145,6 +145,7 @@ fn make_vault_item(
         parent_rel_path: None,
         mod_label: None,
         is_recognized: true,
+        system_file: false,
     }
 }
 

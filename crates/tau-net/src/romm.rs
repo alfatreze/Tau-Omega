@@ -228,6 +228,7 @@ pub fn parse_romm_roms_payload(
             parent_rel_path: None,
             mod_label: None,
             is_recognized,
+            system_file: false,
         });
     }
     Ok(out)
