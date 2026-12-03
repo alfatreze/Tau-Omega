@@ -102,3 +102,29 @@ fn generated_alias_file_is_current() {
         "run UPDATE_GENERATED=1 cargo test -p tau-engine"
     );
 }
+
+#[test]
+fn files_are_filed_by_header_then_folder_then_extension_else_not_at_all() {
+    let d = |rel: &str, header: Option<&str>| platforms::detect(rel, header);
+    assert_eq!(d("x/Tetris.gb", None).as_deref(), Some("gb"));
+    assert_eq!(d("x/Zelda.gb", Some("gbc")).as_deref(), Some("gbc"));
+    assert_eq!(d("x/game.pce", None).as_deref(), Some("pce"));
+    assert_eq!(d("x/game.ngp", None).as_deref(), Some("ngp"));
+    assert_eq!(d("x/game.tzx", None).as_deref(), Some("zxspectrum"));
+    assert_eq!(d("x/game.tap", None), None);
+    assert_eq!(
+        d("ZX Spectrum/game.tap", None).as_deref(),
+        Some("zxspectrum")
+    );
+    assert_eq!(d("Sega CD/game.chd", None).as_deref(), Some("megacd"));
+    assert_eq!(d("PS1/Disc 1/game.chd", None).as_deref(), Some("psx"));
+    assert_eq!(d("x/game.chd", None), None);
+    assert_eq!(d("x/game.bin", Some("genesis")).as_deref(), Some("genesis"));
+    assert_eq!(d("x/game.bin", None), None);
+    assert_eq!(d("snes/pack.zip", None).as_deref(), Some("snes"));
+    assert_eq!(d("x/pack.zip", None).as_deref(), Some("arcade"));
+    assert_eq!(d("docs/README.md", None), None);
+    assert_eq!(d("x/Sonic.md", Some("genesis")).as_deref(), Some("genesis"));
+    assert_eq!(d("megadrive/Sonic.md", None).as_deref(), Some("genesis"));
+    assert_eq!(d("x/what.xyz", None), None);
+}

@@ -866,17 +866,9 @@ pub fn vault_apply_patch(
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .or_else(|| Some("Patch".into()));
-            let ext_lc = final_path
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_ascii_lowercase())
-                .unwrap_or_default();
-            let ext_plat = platforms::PLATFORMS
-                .iter()
-                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string());
-            let hdr = rom_header::inspect_rom_header(&staged.patched_bytes, ext_plat.as_deref());
-            let resolved_plat = ext_plat.or_else(|| hdr.as_ref().and_then(|h| h.platform_id.clone()));
+            let hdr = rom_header::inspect_rom_header(&staged.patched_bytes, platforms::header_hint(&out_rel));
+            let resolved_plat =
+                platforms::detect(&out_rel, hdr.as_ref().and_then(|h| h.platform_id.as_deref()));
             let mod_id = identity::compute_identity(&staged.patched_bytes, resolved_plat.as_deref());
             let title = Path::new(&staged.out_file_name)
                 .file_stem()
@@ -1150,17 +1142,9 @@ pub fn vault_apply_patch_chain(
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .or_else(|| Some("Patch".into()));
-            let ext_lc = final_path
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_ascii_lowercase())
-                .unwrap_or_default();
-            let ext_plat = platforms::PLATFORMS
-                .iter()
-                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string());
-            let hdr = rom_header::inspect_rom_header(&patched_bytes, ext_plat.as_deref());
-            let resolved_plat = ext_plat.or_else(|| hdr.as_ref().and_then(|h| h.platform_id.clone()));
+            let hdr = rom_header::inspect_rom_header(&patched_bytes, platforms::header_hint(&out_rel));
+            let resolved_plat =
+                platforms::detect(&out_rel, hdr.as_ref().and_then(|h| h.platform_id.as_deref()));
             let mod_id = identity::compute_identity(&patched_bytes, resolved_plat.as_deref());
             let title = Path::new(&out_file_name)
                 .file_stem()
@@ -2365,29 +2349,10 @@ pub fn vault_import_files(
                 message: format!("Invalid source filename: {raw_src}"),
             })?
             .to_string();
-        let ext_lc = src_path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-
-        let ext_plat = if ext_lc.is_empty() {
-            None
-        } else {
-            platforms::PLATFORMS
-                .iter()
-                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string())
-        };
-        let is_ambiguous_ext = matches!(
-            ext_lc.as_str(),
-            "iso" | "bin" | "rom" | "chd" | "cue" | "img" | "gb"
-        );
-        let header_hint = hint_plat.as_deref().or(if is_ambiguous_ext {
-            None
-        } else {
-            ext_plat.as_deref()
-        });
+        let src_text = src_path.to_string_lossy();
+        let header_hint = hint_plat
+            .as_deref()
+            .or_else(|| platforms::header_hint(&src_text));
 
         let header = fs::File::open(src_path).ok().and_then(|mut f| {
             let mut buf = vec![0u8; 65536];
@@ -2395,15 +2360,12 @@ pub fn vault_import_files(
             rom_header::inspect_rom_header(&buf[..n], header_hint)
         });
 
-        let resolved_plat = hint_plat
-            .clone()
-            .or_else(|| match (ext_plat, header.as_ref().and_then(|h| h.platform_id.clone())) {
-                (_, Some(hp)) if is_ambiguous_ext => Some(hp),
-                (Some(ep), Some(hp)) if ep == "gb" && hp == "gbc" => Some(hp),
-                (Some(ep), _) => Some(ep),
-                (None, Some(hp)) => Some(hp),
-                (None, None) => None,
-            });
+        let resolved_plat = hint_plat.clone().or_else(|| {
+            platforms::detect(
+                &src_text,
+                header.as_ref().and_then(|h| h.platform_id.as_deref()),
+            )
+        });
         let folder = resolved_plat.as_deref().unwrap_or("unrecognized");
         let rel_path = format!("{folder}/{fname}");
         let dest_abs = root.join(validate_rel_path(&rel_path)?);

@@ -1025,6 +1025,150 @@ pub fn library_family(raw: &str) -> String {
     }
 }
 
+/// Extensions that name one platform even when another also accepts the file.
+const UNIQUE_EXTS: &[(&str, &str)] = &[
+    ("lnx", "lynx"),
+    ("ngp", "ngp"),
+    ("pce", "pce"),
+    ("sgx", "sgx"),
+    ("gg", "gg"),
+    ("gba", "gba"),
+    ("gbc", "gbc"),
+    ("gb", "gb"),
+    ("nds", "nds"),
+    ("min", "poke_mini"),
+    ("sfc", "snes"),
+    ("smc", "snes"),
+    ("nes", "nes"),
+    ("fds", "nes"),
+    ("adf", "amiga"),
+    ("z64", "n64"),
+    ("n64", "n64"),
+    ("sms", "sms"),
+    ("md", "genesis"),
+    ("gen", "genesis"),
+    ("32x", "32x"),
+    ("a26", "2600"),
+    ("a52", "5200"),
+    ("a78", "7800"),
+    ("j64", "jaguar"),
+    ("sv", "supervision"),
+    ("neo", "ng"),
+    ("wsc", "wonderswan"),
+    ("vec", "vectrex"),
+    ("p8", "pico8"),
+    ("mra", "arcade"),
+    ("st", "atarist"),
+    ("atr", "atari800"),
+    ("woz", "apple2"),
+    ("d88", "pc88"),
+    ("dim", "x68000"),
+];
+
+/// Extensions whose files must be looked into before the name is believed.
+const LOOK_INSIDE: &[&str] = &["iso", "bin", "rom", "chd", "cue", "img", "gb"];
+
+fn extension_of(rel_path: &str) -> String {
+    let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// The platform a folder is named after, by id, spelling, name or Libretro system name.
+fn folder_platform(folder: &str) -> Option<&'static PlatformSpec> {
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    find(folder).or_else(|| {
+        let name = squash(folder);
+        if name.is_empty() {
+            return None;
+        }
+        find(&name).or_else(|| {
+            PLATFORMS.iter().find(|p| {
+                squash(p.name) == name || p.libretro_systems.iter().any(|s| squash(s) == name)
+            })
+        })
+    })
+}
+
+/// The platform a file's folders and extension point to: the nearest folder named after a platform that takes the
+/// extension, else the one platform the extension names. `None` means it cannot be told (D-035).
+pub fn from_path(rel_path: &str) -> Option<&'static str> {
+    let ext = extension_of(rel_path);
+    let takes: Vec<&'static PlatformSpec> = PLATFORMS
+        .iter()
+        .filter(|p| p.extensions.iter().any(|e| *e == ext))
+        .collect();
+    if takes.is_empty() {
+        return None;
+    }
+    let folders = rel_path.rsplit(['/', '\\']).skip(1);
+    for spec in folders.filter_map(folder_platform) {
+        // An archive can hold anything, so any platform folder decides it.
+        if ext == "zip" || takes.iter().any(|t| t.id == spec.id) {
+            return Some(spec.id);
+        }
+    }
+    if let Some((_, id)) = UNIQUE_EXTS.iter().find(|(e, _)| *e == ext) {
+        return Some(id);
+    }
+    match takes.as_slice() {
+        [only] => Some(only.id),
+        _ => None,
+    }
+}
+
+/// True when what the file contains should outrank what its name suggests.
+fn look_inside(rel_path: &str) -> bool {
+    let ext = extension_of(rel_path);
+    LOOK_INSIDE.contains(&ext.as_str())
+        || (!UNIQUE_EXTS.iter().any(|(e, _)| *e == ext)
+            && PLATFORMS
+                .iter()
+                .filter(|p| p.extensions.iter().any(|e| *e == ext))
+                .count()
+                > 1)
+}
+
+/// The platform to expect when reading a file's header; `None` lets every header reader try.
+pub fn header_hint(rel_path: &str) -> Option<&'static str> {
+    if look_inside(rel_path) {
+        None
+    } else {
+        from_path(rel_path)
+    }
+}
+
+/// The platform of a file from what its header says and its path: header first for shared extensions, then folder,
+/// then extension, else unknown.
+pub fn detect(rel_path: &str, header: Option<&str>) -> Option<String> {
+    let path = from_path(rel_path);
+    let header = header.map(canonical_id);
+    let confirmed = header.clone();
+    let picked = match (path, header) {
+        (_, Some(h)) if look_inside(rel_path) => Some(h),
+        (Some(p), _) => Some(p.to_string()),
+        (None, h) => h,
+    };
+    // `.md` is also a text file: only a Mega Drive folder or header makes it a game.
+    if extension_of(rel_path) == "md" {
+        let in_folder = rel_path
+            .rsplit(['/', '\\'])
+            .skip(1)
+            .filter_map(folder_platform)
+            .any(|s| s.id == "genesis");
+        if !in_folder && !matches!(confirmed.as_deref(), Some("genesis" | "32x")) {
+            return None;
+        }
+    }
+    picked
+}
+
 /// Infers a canonical platform from a core's ID, display name, or accepted ROM file extensions.
 pub fn infer_from_core(
     core_id: &str,
@@ -1032,43 +1176,6 @@ pub fn infer_from_core(
     extensions: &[String],
 ) -> Option<&'static PlatformSpec> {
     // Prefer unique extension matches first (excluding shared disc/generic formats like bin/cue/chd/iso).
-    const UNIQUE_EXTS: &[(&str, &str)] = &[
-        ("lnx", "lynx"),
-        ("pce", "pce"),
-        ("sgx", "sgx"),
-        ("gg", "gg"),
-        ("gba", "gba"),
-        ("gbc", "gbc"),
-        ("gb", "gb"),
-        ("nds", "nds"),
-        ("min", "poke_mini"),
-        ("sfc", "snes"),
-        ("smc", "snes"),
-        ("nes", "nes"),
-        ("fds", "nes"),
-        ("adf", "amiga"),
-        ("z64", "n64"),
-        ("n64", "n64"),
-        ("sms", "sms"),
-        ("md", "genesis"),
-        ("gen", "genesis"),
-        ("32x", "32x"),
-        ("a26", "2600"),
-        ("a52", "5200"),
-        ("a78", "7800"),
-        ("j64", "jaguar"),
-        ("sv", "supervision"),
-        ("neo", "ng"),
-        ("wsc", "wonderswan"),
-        ("vec", "vectrex"),
-        ("p8", "pico8"),
-        ("mra", "arcade"),
-        ("st", "atarist"),
-        ("atr", "atari800"),
-        ("woz", "apple2"),
-        ("d88", "pc88"),
-        ("dim", "x68000"),
-    ];
     for ext in extensions {
         let clean = ext.trim().trim_start_matches('.').to_ascii_lowercase();
         if let Some((_, pid)) = UNIQUE_EXTS.iter().find(|(e, _)| *e == clean)

@@ -331,7 +331,6 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         if matches!(
             ext_lc.as_str(),
             "txt"
-                | "md"
                 | "nfo"
                 | "pdf"
                 | "jpg"
@@ -376,23 +375,7 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .replace('\\', "/");
         self.progress.current_file = Some(rel.clone());
 
-        let ext_platform = if ext_lc.is_empty() {
-            None
-        } else {
-            platforms::PLATFORMS
-                .iter()
-                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string())
-        };
-        let is_ambiguous_ext = matches!(
-            ext_lc.as_str(),
-            "iso" | "bin" | "rom" | "chd" | "cue" | "img" | "gb"
-        );
-        let header_hint = if is_ambiguous_ext {
-            None
-        } else {
-            ext_platform.as_deref()
-        };
+        let header_hint = platforms::header_hint(&rel);
 
         // Read up to 64 KiB header slice to identify internal codes/titles and ambiguous binary dumps.
         let header_info = fs::File::open(path).ok().and_then(|mut f| {
@@ -404,16 +387,15 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             rom_header::inspect_rom_header(&buf[..n], header_hint)
         });
 
-        let resolved_plat = match (
-            ext_platform,
-            header_info.as_ref().and_then(|h| h.platform_id.as_ref()),
-        ) {
-            (_, Some(hdr_p)) if is_ambiguous_ext => Some(hdr_p.clone()),
-            (Some(ext_p), Some(hdr_p)) if ext_p == "gb" && hdr_p == "gbc" => Some(hdr_p.clone()),
-            (Some(ext_p), _) => Some(ext_p),
-            (None, Some(hdr_p)) => Some(hdr_p.clone()),
-            (None, None) => None,
-        };
+        let resolved_plat = platforms::detect(
+            &rel,
+            header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
+        );
+        // A Markdown file is not an unrecognised game.
+        if ext_lc == "md" && resolved_plat.is_none() {
+            self.emit_throttled();
+            return Ok(());
+        }
 
         let is_recognized = resolved_plat.is_some();
         self.progress.roms_found += 1;
@@ -481,6 +463,52 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
 mod tests {
     use super::*;
     use tau_engine::staging::ApprovedTempRoot;
+
+    #[test]
+    fn local_vault_scan_files_mega_drive_md_and_leaves_shared_extensions_unknown() {
+        let root = ApprovedTempRoot::new_in_system_temp("vault-detect").unwrap();
+        let at = |rel: &str, bytes: &[u8]| {
+            let p = root.resolve_rel(Path::new(rel)).unwrap();
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        };
+        let mut rom = vec![0u8; 0x400];
+        rom[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+        at("v/dumps/Sonic.md", &rom);
+        at("v/Mega Drive/Homebrew.md", b"ROM");
+        at("v/dumps/NOTES.md", b"# notes");
+        at("v/dumps/unknown.bin", b"ROM");
+        at("v/psx/game.bin", b"ROM");
+        let cfg = LibrarySourceConfig {
+            id: "local".into(),
+            kind: LibrarySourceKind::LocalVault,
+            name: "Vault".into(),
+            location: root
+                .resolve_rel(Path::new("v"))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            enabled: true,
+            capabilities: LocalVaultAdapter.capabilities(),
+        };
+        let mut got: Vec<(String, Option<String>)> = LocalVaultAdapter
+            .list_items(&cfg)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.rel_path, i.platform_id))
+            .collect();
+        got.sort();
+        let want = |rel: &str, p: Option<&str>| (rel.to_string(), p.map(str::to_string));
+        assert_eq!(
+            got,
+            vec![
+                want("Mega Drive/Homebrew.md", Some("genesis")),
+                want("dumps/Sonic.md", Some("genesis")),
+                want("dumps/unknown.bin", None),
+                want("psx/game.bin", Some("psx")),
+            ]
+        );
+    }
 
     #[test]
     fn local_vault_adapter_scans_canonical_roms_and_ignores_hidden_files() {
