@@ -34,7 +34,8 @@ left 7 `._` files beside what was written; the library does not list them.
 **Rework (same day, D-039):** SpectrumDeck was wired in by name; it now sits behind a manifest plus a
 `LibraryBackend`, the commands and screens are generic, and a made-up second plugin runs through them in the tests.
 Byte-for-byte check: the old and new code wrote the same two copied cards, and plan the same (nothing to send) for
-`Pock`, which was only read. The reworked build has not been used to send to a real card.
+`Pock`, which was only read. All 35 browser suites pass. Test build `releases/dev-builds/0.9.0-dev.23`; it has not
+been used to send to a real card.
 
 **Next:** owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`; decide on merging the branch into `main`.
 
