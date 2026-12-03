@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings -> Plugins: which core plugins are used and where their screens show.
   import { ToggleSwitch } from '@ui';
-  import type { SectionPlacement } from './generated';
+  import type { ConverterManifest, SectionPlacement } from './generated';
   import { matchingPlugins, PLUGINS } from './pluginMatch';
   import {
     activationOf, conversionsOf, placementOf, pluginSettings, setActivation, setConversions, setPlacement, wantsConverter,
@@ -17,6 +17,9 @@
       matchingPlugins({ device: 'analogue_pocket', coreId: core.id, platformIds: [core.platform], core }).map((p) => p.id),
     ),
   );
+
+  const converterName = (c: ConverterManifest) =>
+    c.from === c.to ? `Repair ${c.from.toUpperCase()} files` : `Convert ${c.from.toUpperCase()} to ${c.to.toUpperCase()}`;
 </script>
 
 {#each PLUGINS as plugin (plugin.id)}
@@ -75,11 +78,11 @@
         {@const on = wantsConverter($pluginSettings, plugin.id, converter)}
         <div class="pl-row">
           <div>
-            <b>{converter.from.toUpperCase()} to {converter.to.toUpperCase()}</b>
+            <b>{converterName(converter)}</b>
             <small>{converter.summary}</small>
           </div>
           <ToggleSwitch
-            label={`Convert ${converter.from.toUpperCase()} to ${converter.to.toUpperCase()}`}
+            label={converterName(converter)}
             checked={on}
             disabled={!chosen.auto}
             on:click={() => setConversions(plugin.id, { ...chosen, converters: { ...chosen.converters, [converter.id]: !on } })}

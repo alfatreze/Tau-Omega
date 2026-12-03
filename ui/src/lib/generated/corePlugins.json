@@ -311,6 +311,14 @@
       ],
       "converters": [
         {
+          "id": "tzx-flatten",
+          "from": "tzx",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "Tapes the core's player would trip over are rewritten so it can play them."
+        },
+        {
           "id": "pzx-tzx",
           "from": "pzx",
           "to": "tzx",
@@ -333,6 +341,30 @@
           "fidelity": "lossless",
           "default_on": true,
           "summary": "SCL disks become TRD. The core cannot start disks from its library yet."
+        },
+        {
+          "id": "szx-z80",
+          "from": "szx",
+          "to": "z80",
+          "fidelity": "lossy",
+          "default_on": true,
+          "summary": "SZX snapshots become Z80. Some machine state is left behind."
+        },
+        {
+          "id": "rzx-z80",
+          "from": "rzx",
+          "to": "z80",
+          "fidelity": "lossy",
+          "default_on": true,
+          "summary": "RZX replays keep the snapshot they start from. The replay itself is left behind."
+        },
+        {
+          "id": "wav-tzx",
+          "from": "wav",
+          "to": "tzx",
+          "fidelity": "needs_review",
+          "default_on": true,
+          "summary": "WAV recordings of tapes become TZX. This is a best guess that may not load."
         }
       ]
     }

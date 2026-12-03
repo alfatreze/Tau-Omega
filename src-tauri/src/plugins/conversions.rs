@@ -5,6 +5,7 @@ use std::{
     collections::BTreeSet,
     fs,
     path::Path,
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,6 +23,12 @@ use crate::TauError;
 
 /// The library source that stands for Omega's own conversions folder.
 pub(super) const SOURCE: &str = "omega:conversions";
+
+/// Files already found to need no conversion, so they are read once while Omega runs.
+fn unneeded() -> MutexGuard<'static, BTreeSet<(String, String)>> {
+    static FOUND: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+    FOUND.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn file_stem(rel: &str) -> &str {
     let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -75,7 +82,11 @@ pub(super) fn run(
         else {
             continue;
         };
-        let made = (|| -> Result<Vec<u8>, String> {
+        let key = (input.sha256.clone(), offered.id.clone());
+        if unneeded().contains(&key) {
+            continue;
+        }
+        let made = (|| -> Result<Option<convert::Converted>, String> {
             if input.bytes > MAX_INPUT as u64 {
                 return Err("file too large to convert".into());
             }
@@ -87,36 +98,40 @@ pub(super) fn run(
             converter.convert(&bytes).map_err(|e| e.to_string())
         })();
         let output = match made {
-            Ok(output) => output,
+            Ok(Some(output)) => output,
+            Ok(None) => {
+                unneeded().insert(key);
+                continue;
+            }
             Err(problem) => {
                 problems.push(format!("{}: {problem}", input.rel_path));
                 continue;
             }
         };
-        let sha256 = identity::compute_identity(&output, None).raw_sha256;
+        let sha256 = identity::compute_identity(&output.bytes, None).raw_sha256;
         let rel_path = format!(
             "{}/{}.{}",
             &sha256[..16],
             file_stem(&input.rel_path),
-            converter.to
+            output.extension
         );
         let path = converted.join(&rel_path);
         fs::create_dir_all(path.parent().unwrap_or(converted))?;
-        fs::write(&path, &output)?;
+        fs::write(&path, &output.bytes)?;
         let release = PluginRelease {
             sha256: sha256.clone(),
             game_id: input.game_id.clone(),
             source_id: SOURCE.into(),
             rel_path,
-            format: converter.to.into(),
+            format: output.extension.into(),
             label: format!("Converted from {}", converter.from.to_ascii_uppercase()),
-            bytes: output.len() as u64,
+            bytes: output.bytes.len() as u64,
         };
         let record = PluginConversion {
             output_sha256: sha256.clone(),
             input_sha256: input.sha256.clone(),
             converter_id: offered.id.clone(),
-            fidelity: offered.fidelity.clone(),
+            fidelity: output.fidelity.name().into(),
             created_at_unix: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64),

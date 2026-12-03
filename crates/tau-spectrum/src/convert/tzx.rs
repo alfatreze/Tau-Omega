@@ -90,6 +90,14 @@ impl Writer {
         self.room()
     }
 
+    /// A whole block, already in the tape's format.
+    pub(super) fn raw(&mut self, id: u8, body: &[u8]) -> Result<()> {
+        self.flush();
+        self.out.push(id);
+        self.out.extend_from_slice(body);
+        self.room()
+    }
+
     /// Bits sent as two equal pulses each, most significant first; `bits` of `data` are used.
     pub fn data(&mut self, zero: u16, one: u16, bits: usize, data: &[u8]) -> Result<()> {
         if bits == 0 {

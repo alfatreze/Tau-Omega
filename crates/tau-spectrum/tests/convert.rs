@@ -1,6 +1,6 @@
 //! Converters, checked by reading what they write back into pulses.
 
-use tau_spectrum::convert::{CONVERTERS, converter};
+use tau_spectrum::convert::{CONVERTERS, Converted, Fidelity, converter};
 
 /// Pulse lengths in ticks that a TZX tape made by this crate plays, with pauses as `Err(ms)`.
 fn signal(tzx: &[u8]) -> Vec<Result<u16, u16>> {
@@ -63,8 +63,12 @@ fn pzx(blocks: &[(&str, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+fn full(id: &str, input: &[u8]) -> Converted {
+    converter(id).unwrap().convert(input).unwrap().unwrap()
+}
+
 fn run(id: &str, input: &[u8]) -> Vec<u8> {
-    converter(id).unwrap().convert(input).unwrap()
+    full(id, input).bytes
 }
 
 #[test]
@@ -186,6 +190,10 @@ fn damaged_input_is_refused_without_panic() {
             .concat(),
         ),
         ("scl-trd", scl(&[(b"x       ", 2)])),
+        ("tzx-flatten", tzx(&[(0x19, generalised())])),
+        ("szx-z80", szx(1, &[5, 2, 0])),
+        ("rzx-z80", rzx(0, b"z80\0", &[7; 40])),
+        ("wav-tzx", wav(&square(400))),
     ];
     assert_eq!(samples.len(), CONVERTERS.len());
     for (id, good) in samples {
@@ -205,4 +213,260 @@ fn damaged_input_is_refused_without_panic() {
             "{id}"
         );
     }
+}
+
+fn tzx(blocks: &[(u8, Vec<u8>)]) -> Vec<u8> {
+    let mut out = b"ZXTape!\x1a\x01\x14".to_vec();
+    for (id, body) in blocks {
+        out.push(*id);
+        out.extend_from_slice(body);
+    }
+    out
+}
+
+fn tone(ticks: u16) -> (u8, Vec<u8>) {
+    (0x12, le16(&[ticks, 1]))
+}
+
+fn long(body: Vec<u8>) -> Vec<u8> {
+    [(body.len() as u32).to_le_bytes().to_vec(), body].concat()
+}
+
+/// A block of two pilot symbols and three data symbols, followed by a short pause.
+fn generalised() -> Vec<u8> {
+    let mut body = le16(&[5]);
+    body.extend_from_slice(&2u32.to_le_bytes());
+    body.extend([2, 2]);
+    body.extend_from_slice(&3u32.to_le_bytes());
+    body.extend([2, 2]);
+    for (flags, pulses) in [(0u8, [1000u16, 0]), (1, [50, 60])] {
+        body.push(flags);
+        body.extend(le16(&pulses));
+    }
+    for (symbol, times) in [(0u8, 2u16), (1, 1)] {
+        body.push(symbol);
+        body.extend(le16(&[times]));
+    }
+    for pulses in [[400u16, 400], [800, 800]] {
+        body.push(0);
+        body.extend(le16(&pulses));
+    }
+    body.push(0b1010_0000);
+    long(body)
+}
+
+#[test]
+fn a_tape_the_player_can_follow_is_left_alone() {
+    let flatten = converter("tzx-flatten").unwrap();
+    let plain = tzx(&[
+        (0x30, vec![1, b'x']),
+        (0x24, le16(&[2])),
+        tone(100),
+        (0x25, vec![]),
+    ]);
+    assert_eq!(flatten.convert(&plain).unwrap(), None);
+    let rewritten = run("tzx-flatten", &tzx(&[(0x19, generalised())]));
+    assert_eq!(flatten.convert(&rewritten).unwrap(), None);
+}
+
+#[test]
+fn jumps_loops_and_calls_are_played_out() {
+    let tape = full(
+        "tzx-flatten",
+        &tzx(&[
+            (0x30, vec![0]),
+            (0x24, le16(&[3])),
+            (0x13, vec![1, 100, 0]),
+            (0x25, vec![]),
+            (0x23, le16(&[2])),
+            tone(999),
+            (0x26, le16(&[2, 2, 2])),
+            (0x23, le16(&[3])),
+            tone(200),
+            (0x27, vec![]),
+            tone(300),
+        ]),
+    );
+    assert_eq!(tape.fidelity, Fidelity::Lossless);
+    assert_eq!(signal(&tape.bytes), [100, 100, 100, 200, 200, 300].map(Ok));
+}
+
+#[test]
+fn generalised_and_recorded_blocks_become_the_same_signal() {
+    let tape = full("tzx-flatten", &tzx(&[(0x19, generalised())]));
+    assert_eq!(tape.fidelity, Fidelity::Lossless);
+    let mut want: Vec<Result<u16, u16>> = [1000, 1050, 60, 800, 800, 400, 400, 800, 800]
+        .map(Ok)
+        .to_vec();
+    want.push(Err(5));
+    assert_eq!(signal(&tape.bytes), want);
+    let mut recording = le16(&[0]);
+    recording.extend([0xb8, 0x88, 0, 1]);
+    recording.extend_from_slice(&3u32.to_le_bytes());
+    recording.extend([10, 20, 10]);
+    let tape = run("tzx-flatten", &tzx(&[(0x18, long(recording))]));
+    assert_eq!(signal(&tape), [1000, 2000, 1000].map(Ok));
+}
+
+#[test]
+fn what_cannot_be_kept_is_marked_for_review() {
+    let level = |high: u8| tzx(&[tone(100), (0x2b, long(vec![high])), tone(100)]);
+    assert_eq!(full("tzx-flatten", &level(1)).fidelity, Fidelity::Lossless);
+    assert_eq!(
+        full("tzx-flatten", &level(0)).fidelity,
+        Fidelity::NeedsReview
+    );
+    let menu = tzx(&[
+        (0x28, le16(&[1]).into_iter().chain([0]).collect()),
+        tone(100),
+    ]);
+    assert_eq!(full("tzx-flatten", &menu).fidelity, Fidelity::NeedsReview);
+    let flatten = converter("tzx-flatten").unwrap();
+    assert!(
+        flatten
+            .convert(&tzx(&[tone(100), (0x23, le16(&[0]))]))
+            .is_err()
+    );
+    assert!(flatten.convert(&tzx(&[(0x27, vec![])])).is_err());
+}
+
+fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    [id.to_vec(), long(body.to_vec())].concat()
+}
+
+/// An SZX snapshot holding the given memory pages, each filled with its number; page 5 is compressed.
+fn szx(machine: u8, pages: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut out = b"ZXST\x01\x05".to_vec();
+    out.extend([machine, 0]);
+    let mut cpu: Vec<u8> = (1..=24).collect();
+    cpu.extend([25, 0x85, 1, 1, 2]);
+    cpu.resize(37, 0);
+    out.extend(chunk(b"Z80R", &cpu));
+    out.extend(chunk(b"SPCR", &[4, 0x13, 0x04, 0, 0, 0, 0, 0]));
+    let mut ay = vec![0, 9];
+    ay.extend(100..116);
+    out.extend(chunk(b"AY\0\0", &ay));
+    for &page in pages {
+        let memory = vec![page; 16384];
+        let body = if page == 5 {
+            let mut packer =
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            packer.write_all(&memory).unwrap();
+            [vec![1, 0, page], packer.finish().unwrap()].concat()
+        } else {
+            [vec![0, 0, page], memory].concat()
+        };
+        out.extend(chunk(b"RAMP", &body));
+    }
+    out
+}
+
+/// The page numbers and first bytes of a version 3 Z80 snapshot with uncompressed pages.
+fn z80_pages(z80: &[u8]) -> Vec<(u8, u8)> {
+    let mut at = 32 + usize::from(z80[30]);
+    let mut out = Vec::new();
+    while at < z80.len() {
+        assert_eq!(&z80[at..at + 2], [0xff, 0xff]);
+        out.push((z80[at + 2], z80[at + 3]));
+        at += 3 + 16384;
+    }
+    out
+}
+
+#[test]
+fn szx_snapshots_keep_processor_ports_and_memory() {
+    let made = full("szx-z80", &szx(1, &[5, 2, 0]));
+    assert_eq!(made.fidelity, Fidelity::Lossy);
+    let z = made.bytes;
+    // A and F, BC, HL, no PC in the first header, SP.
+    assert_eq!(&z[..10], [2, 1, 3, 4, 7, 8, 0, 0, 21, 22]);
+    // I, R without its top bit, then that bit with the border.
+    assert_eq!(&z[10..13], [25, 0x05, 1 | 4 << 1]);
+    assert_eq!(&z[27..30], [1, 1, 2]);
+    assert_eq!(&z[30..39], [54, 0, 23, 24, 0, 0, 0, 4, 9]);
+    assert_eq!(&z[39..55], (100..116).collect::<Vec<u8>>());
+    assert_eq!(z80_pages(&z), [(8, 5), (4, 2), (5, 0)]);
+
+    let z = run("szx-z80", &szx(5, &[0, 1, 2, 3, 4, 5, 6, 7]));
+    assert_eq!((z[30], z[34], z[35], z[86]), (55, 7, 0x13, 0x04));
+    assert_eq!(
+        z80_pages(&z),
+        (0..8).map(|n| (n + 3, n)).collect::<Vec<_>>()
+    );
+
+    let z = run("szx-z80", &szx(0, &[5]));
+    assert_eq!(z80_pages(&z), [(8, 5), (4, 0), (5, 0)]);
+    let converter = converter("szx-z80").unwrap();
+    assert!(converter.convert(&szx(1, &[5, 2])).is_err());
+    assert!(converter.convert(&szx(9, &[5, 2, 0])).is_err());
+}
+
+fn rzx(flags: u32, kind: &[u8; 4], snapshot: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let data = if flags & 2 != 0 {
+        let mut packer =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        packer.write_all(snapshot).unwrap();
+        packer.finish().unwrap()
+    } else {
+        snapshot.to_vec()
+    };
+    let mut body = flags.to_le_bytes().to_vec();
+    body.extend_from_slice(kind);
+    body.extend_from_slice(&(snapshot.len() as u32).to_le_bytes());
+    body.extend(data);
+    let mut out = b"RZX!\x00\x0d\x00\x00\x00\x00".to_vec();
+    out.push(0x10);
+    out.extend_from_slice(&9u32.to_le_bytes());
+    out.extend([0; 4]);
+    out.push(0x30);
+    out.extend_from_slice(&(body.len() as u32 + 5).to_le_bytes());
+    out.extend(body);
+    out
+}
+
+#[test]
+fn rzx_replays_give_up_their_starting_snapshot() {
+    let sna = vec![3; 49_179];
+    let made = full("rzx-z80", &rzx(2, b"sna\0", &sna));
+    assert_eq!((made.extension, made.bytes), ("sna", sna));
+    let inner = szx(1, &[5, 2, 0]);
+    let made = full("rzx-z80", &rzx(0, b"SZX\0", &inner));
+    assert_eq!(
+        (made.extension, made.bytes),
+        ("z80", run("szx-z80", &inner))
+    );
+    let converter = converter("rzx-z80").unwrap();
+    assert!(converter.convert(&rzx(1, b"z80\0", &[7; 40])).is_err());
+}
+
+/// Eight-bit mono sound at 35 kHz, where a sample lasts 100 processor ticks.
+fn wav(samples: &[u8]) -> Vec<u8> {
+    let mut format = le16(&[1, 1]);
+    format.extend_from_slice(&35_000u32.to_le_bytes());
+    format.extend_from_slice(&35_000u32.to_le_bytes());
+    format.extend(le16(&[1, 8]));
+    let body = [
+        b"WAVE".to_vec(),
+        chunk(b"fmt ", &format),
+        chunk(b"data", samples),
+    ]
+    .concat();
+    chunk(b"RIFF", &body)
+}
+
+fn square(halves: usize) -> Vec<u8> {
+    (0..halves * 10)
+        .map(|i| if i / 10 % 2 == 0 { 220 } else { 36 })
+        .collect()
+}
+
+#[test]
+fn a_clean_recording_gives_back_its_pulses() {
+    let made = full("wav-tzx", &wav(&square(400)));
+    assert_eq!(made.fidelity, Fidelity::NeedsReview);
+    assert_eq!(signal(&made.bytes), vec![Ok(1000); 400]);
+    let quiet = converter("wav-tzx").unwrap().convert(&wav(&[128; 4000]));
+    assert!(quiet.is_err());
 }
