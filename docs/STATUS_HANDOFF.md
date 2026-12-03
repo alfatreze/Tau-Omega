@@ -5,9 +5,12 @@
 **Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform
 registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,
 conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV) and the ZXInfo lookup (off by default). Test build
-`releases/dev-builds/0.9.0-dev.18`.
+`releases/dev-builds/0.9.0-dev.19` (not dev.18: it would copy a card's own files again).
 
-**Next:** card pass on `CARDWRITE` (dry run, snapshot, owner's yes), then on a Pocket: titles, covers, each
+**Pock dry run (2026-12-03, read only):** snapshot of its Spectrum folders in `../card-snapshots/pock-spectrum-2026-12-03`
+(47 files, SHA-256). Two faults found and fixed. Nothing has been written to the card.
+
+**Next:** card pass on `Pock` or `CARDWRITE` (shown plan, owner's yes), then on a Pocket: titles, covers, each
 launchable format, converted tapes, `controls.sav` intact. Owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`.
 
 **Hazards:** nothing has been tried on a real card or Pocket. The ZXInfo answer is read from its server source and has
