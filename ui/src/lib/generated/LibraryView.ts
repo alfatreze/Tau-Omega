@@ -6,4 +6,8 @@ export type LibraryView = {
 /**
  * By title.
  */
-games: Array<GameView>, unidentified: number, card: CardLibrary, };
+games: Array<GameView>, unidentified: number, card: CardLibrary, 
+/**
+ * Files that could not be converted, and why.
+ */
+conversion_problems: Array<string>, };

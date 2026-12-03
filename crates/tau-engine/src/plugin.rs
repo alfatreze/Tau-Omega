@@ -177,6 +177,21 @@ pub struct FormatManifest {
     pub launchable: bool,
 }
 
+/// A conversion Omega offers for a plugin's files (D-036). The converter itself is found by id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ConverterManifest {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    /// `lossless`, `lossy` or `needs_review`.
+    pub fidelity: String,
+    pub default_on: bool,
+    pub summary: String,
+}
+
 /// A library of games that the plugin keeps and publishes to its core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -191,6 +206,7 @@ pub struct LibraryManifest {
     pub media_dir: String,
     /// Best first: this order ranks the files of a game.
     pub formats: Vec<FormatManifest>,
+    pub converters: Vec<ConverterManifest>,
 }
 
 /// Everything Omega knows about one plugin.

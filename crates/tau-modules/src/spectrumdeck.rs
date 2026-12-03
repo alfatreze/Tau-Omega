@@ -3,8 +3,8 @@
 use tau_engine::{
     device::DeviceKind,
     plugin::{
-        ExtensionTier, FormatManifest, LibraryManifest, MatchClause as C, MatchRule,
-        PluginManifest, ViewManifest, ViewNeed,
+        ConverterManifest, ExtensionTier, FormatManifest, LibraryManifest, MatchClause as C,
+        MatchRule, PluginManifest, ViewManifest, ViewNeed,
     },
 };
 
@@ -63,6 +63,17 @@ pub(crate) fn manifest() -> PluginManifest {
                     extension: extension.into(),
                     label: label.into(),
                     launchable,
+                })
+                .collect(),
+            converters: tau_spectrum::convert::CONVERTERS
+                .iter()
+                .map(|c| ConverterManifest {
+                    id: c.id.into(),
+                    from: c.from.into(),
+                    to: c.to.into(),
+                    fidelity: c.fidelity.name().into(),
+                    default_on: c.default_on,
+                    summary: c.summary.into(),
                 })
                 .collect(),
         }),

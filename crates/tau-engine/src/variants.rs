@@ -297,8 +297,8 @@ pub struct ReleaseFacts<'a> {
     pub present: bool,
 }
 
-/// The file of a game to send: the user's choice, else the newest conversion, else the best original, with files the
-/// core can start first. Files that have gone missing are only picked when nothing else is left.
+/// The file of a game to send: the user's choice; else, among the files the core can start (if there are any), the
+/// newest conversion, else the best original. Files that have gone missing are only picked when nothing else is left.
 pub fn preferred<'a>(releases: &[ReleaseFacts<'a>], chosen: Option<&str>) -> Option<&'a str> {
     if let Some(r) = releases
         .iter()
@@ -311,9 +311,9 @@ pub fn preferred<'a>(releases: &[ReleaseFacts<'a>], chosen: Option<&str>) -> Opt
         .min_by_key(|r| {
             (
                 !r.present,
+                !r.launchable,
                 r.converted_at.is_none(),
                 std::cmp::Reverse(r.converted_at),
-                !r.launchable,
                 r.rank,
                 r.rel_path,
                 r.sha256,
@@ -333,8 +333,10 @@ pub struct ReleaseView {
     pub present: bool,
     pub on_card: bool,
     pub preferred: bool,
-    /// Omega made it from another file of the game.
-    pub converted: bool,
+    /// The hash of the file Omega made this one from.
+    pub converted_from: Option<String>,
+    /// A conversion that may not behave like its original.
+    pub untested: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,6 +350,8 @@ pub struct GameView {
     /// Best first, the preferred file leading.
     pub releases: Vec<ReleaseView>,
     pub on_card: bool,
+    /// The user picked the file to send.
+    pub chosen: bool,
 }
 
 /// What was found of the plugin's library on the open card.
@@ -380,6 +384,8 @@ pub struct LibraryView {
     pub games: Vec<GameView>,
     pub unidentified: u32,
     pub card: CardLibrary,
+    /// Files that could not be converted, and why.
+    pub conversion_problems: Vec<String>,
 }
 
 /// The screen's picture of a library, after `changes` from [`file_items`] have been applied to it.
@@ -393,10 +399,10 @@ pub fn view(
         .iter()
         .filter_map(|i| i.raw_sha256.as_deref().map(str::to_ascii_lowercase))
         .collect();
-    let made: BTreeMap<&str, i64> = library
+    let made: BTreeMap<&str, &PluginConversion> = library
         .conversions
         .iter()
-        .map(|c| (c.output_sha256.as_str(), c.created_at_unix))
+        .map(|c| (c.output_sha256.as_str(), c))
         .collect();
     let mut files: BTreeMap<&str, Vec<&PluginRelease>> = BTreeMap::new();
     for release in &library.releases {
@@ -416,7 +422,7 @@ pub fn view(
                         rel_path: &r.rel_path,
                         launchable: formats.get(rank).is_some_and(|f| f.launchable),
                         rank,
-                        converted_at: made.get(r.sha256.as_str()).copied(),
+                        converted_at: made.get(r.sha256.as_str()).map(|c| c.created_at_unix),
                         present: present.contains(&r.sha256),
                     }
                 })
@@ -434,7 +440,8 @@ pub fn view(
                             present: f.present,
                             on_card: card.contains_key(&r.sha256),
                             preferred: first == Some(f.sha256),
-                            converted: f.converted_at.is_some(),
+                            converted_from: made.get(f.sha256).map(|c| c.input_sha256.clone()),
+                            untested: made.get(f.sha256).is_some_and(|c| c.fidelity != "lossless"),
                         },
                     )
                 })
@@ -453,6 +460,10 @@ pub fn view(
                 model: game.model.clone(),
                 on_card: releases.iter().any(|r| r.on_card),
                 releases,
+                chosen: game
+                    .preferred_sha256
+                    .as_deref()
+                    .is_some_and(|c| mine.iter().any(|r| r.sha256 == c)),
             })
         })
         .collect();
@@ -462,12 +473,43 @@ pub fn view(
     games
 }
 
+/// Which conversions the user wants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ConversionSettings {
+    /// Convert new files as they are found.
+    pub auto: bool,
+    /// Converters switched on or off; the others keep their default.
+    pub converters: BTreeMap<String, bool>,
+}
+
+impl Default for ConversionSettings {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            converters: BTreeMap::new(),
+        }
+    }
+}
+
+impl ConversionSettings {
+    pub fn wants(&self, converter: &crate::plugin::ConverterManifest) -> bool {
+        self.converters
+            .get(&converter.id)
+            .copied()
+            .unwrap_or(converter.default_on)
+    }
+}
+
 /// What the user chose for sending a library to a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct PublishOptions {
+    pub conversions: ConversionSettings,
     /// Add cover pictures for games the card has none for.
     pub covers: bool,
     /// Put a new library over one Omega cannot read, after backing it up.

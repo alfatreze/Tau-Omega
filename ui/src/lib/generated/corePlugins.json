@@ -308,6 +308,32 @@
           "label": "VHD disk",
           "launchable": false
         }
+      ],
+      "converters": [
+        {
+          "id": "pzx-tzx",
+          "from": "pzx",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "PZX tapes become TZX, which the core can start."
+        },
+        {
+          "id": "csw-tzx",
+          "from": "csw",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "CSW recordings become TZX with the same pulse timings."
+        },
+        {
+          "id": "scl-trd",
+          "from": "scl",
+          "to": "trd",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "SCL disks become TRD. The core cannot start disks from its library yet."
+        }
       ]
     }
   }

@@ -39,9 +39,17 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
 
   await view().getByRole('button', { name: /Manic Miner/ }).click();
   const files = view().getByRole('list', { name: 'Files of Manic Miner' });
-  assert.equal(await files.getByRole('listitem').count(), 2);
+  assert.equal(await files.getByRole('listitem').count(), 3);
   assert.match((await files.getByRole('listitem').first().innerText()).replace(/\s+/g, ' '), /TZX.*Preferred.*Starts from library.*On card/);
   assert.match(await files.getByRole('listitem').nth(1).innerText(), /Missing/); ok('a game opens to its files, the preferred one first, a missing one marked');
+
+  assert.match((await files.getByRole('listitem').nth(2).innerText()).replace(/\s+/g, ' '), /Converted from PZX.*Converted.*Untested/);
+  assert.match(await text(), /1 file could not be converted.*Broken\.csw/); ok('converted files are marked and failures listed');
+  await view().getByRole('button', { name: 'Send Converted from PZX of Manic Miner' }).click(); await p.waitForTimeout(500);
+  assert.match(await files.getByRole('listitem').first().innerText(), /Converted from PZX/);
+  await view().getByRole('button', { name: 'Let Omega choose' }).click(); await p.waitForTimeout(500);
+  assert.match(await files.getByRole('listitem').first().innerText(), /1983/);
+  assert.equal(await view().getByRole('button', { name: 'Let Omega choose' }).count(), 0); ok('the file to send can be chosen and handed back');
 
   await view().getByRole('searchbox', { name: 'Search Spectrum games' }).fill('atic');
   assert.equal(await view().getByRole('list', { name: 'Spectrum games' }).getByRole('button').count(), 1); ok('search narrows the list');
@@ -74,6 +82,18 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   await fresh({}, 'empty');
   await openCore();
   assert.match(await text(), /No Spectrum games yet/); ok('an empty library says how to fill it');
+
+  await fresh();
+  const more = p.locator('#sidebar nav button.nav-group', { hasText: /Tools & settings/ });
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await p.locator('#more-tools button', { hasText: 'Settings' }).click();
+  await p.getByRole('tab', { name: 'Plugins' }).click(); await p.waitForTimeout(300);
+  const pzx = p.getByRole('switch', { name: 'Convert PZX to TZX' });
+  assert.equal(await pzx.getAttribute('aria-checked'), 'true');
+  await pzx.click(); await p.waitForTimeout(200);
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('tau.plugins')).spectrumdeck.conversions), { auto: true, converters: { 'pzx-tzx': false } });
+  await p.getByRole('switch', { name: 'SpectrumDeck: convert when adding files' }).click(); await p.waitForTimeout(200);
+  assert.equal(await pzx.isDisabled(), true); ok('conversions are chosen in Settings');
 
   await fresh({ 'tau.plugins': { spectrumdeck: { placement: { spectrum: 'main_menu' } } } });
   await p.getByTestId('nav-section-spectrum').click();

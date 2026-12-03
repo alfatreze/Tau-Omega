@@ -48,6 +48,8 @@ export type { GameView } from './GameView';
 export type { CardLibrary } from './CardLibrary';
 export type { LibraryView } from './LibraryView';
 export type { PublishOptions } from './PublishOptions';
+export type { ConversionSettings } from './ConversionSettings';
+export type { ConverterManifest } from './ConverterManifest';
 export type { PublishFile } from './PublishFile';
 export type { PublishPlan } from './PublishPlan';
 export type { PublishReport } from './PublishReport';

@@ -4,6 +4,7 @@
 
 pub mod artwork;
 pub mod catalog;
+pub mod convert;
 pub mod cover;
 pub mod ids;
 pub mod publish;

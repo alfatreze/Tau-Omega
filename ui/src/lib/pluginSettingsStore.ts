@@ -1,11 +1,11 @@
 /** The user's choices per core plugin: whether it is used, and where its sections show (D-033, D-034). Only choices
  * that differ from the plugin's own defaults are stored. */
 import { get, writable } from 'svelte/store';
-import type { SectionManifest, SectionPlacement } from './generated';
+import type { ConversionSettings, ConverterManifest, SectionManifest, SectionPlacement } from './generated';
 import { persistHostKey } from './hostState';
 
 export type Activation = 'auto' | 'on' | 'off';
-export type PluginSetting = { activation?: Activation; placement?: Record<string, SectionPlacement> };
+export type PluginSetting = { activation?: Activation; placement?: Record<string, SectionPlacement>; conversions?: ConversionSettings };
 export type PluginSettings = Record<string, PluginSetting>;
 
 const KEY = 'tau.plugins';
@@ -23,7 +23,10 @@ function clean(raw: unknown): PluginSettings {
     if (isActivation(value?.activation) && value.activation !== 'auto') entry.activation = value.activation;
     const placement = Object.entries(value?.placement ?? {}).filter(([, p]) => isPlacement(p));
     if (placement.length) entry.placement = Object.fromEntries(placement);
-    if (entry.activation || entry.placement) out[id] = entry;
+    const auto = value?.conversions?.auto !== false;
+    const converters = Object.entries(value?.conversions?.converters ?? {}).filter(([, on]) => typeof on === 'boolean');
+    if (!auto || converters.length) entry.conversions = { auto, converters: Object.fromEntries(converters) };
+    if (entry.activation || entry.placement || entry.conversions) out[id] = entry;
   }
   return out;
 }
@@ -77,6 +80,17 @@ export function setActivation(pluginId: string, activation: Activation): void {
 export function setPlacement(pluginId: string, sectionId: string, placement: SectionPlacement): void {
   const all = get(pluginSettings);
   save({ ...all, [pluginId]: { ...all[pluginId], placement: { ...all[pluginId]?.placement, [sectionId]: placement } } });
+}
+
+export const conversionsOf = (settings: PluginSettings, pluginId: string): ConversionSettings =>
+  settings[pluginId]?.conversions ?? { auto: true, converters: {} };
+
+export const wantsConverter = (settings: PluginSettings, pluginId: string, converter: ConverterManifest): boolean =>
+  conversionsOf(settings, pluginId).converters[converter.id] ?? converter.default_on;
+
+export function setConversions(pluginId: string, conversions: ConversionSettings): void {
+  const all = get(pluginSettings);
+  save({ ...all, [pluginId]: { ...all[pluginId], conversions } });
 }
 
 export const activationOf = (settings: PluginSettings, pluginId: string): Activation => settings[pluginId]?.activation ?? 'auto';

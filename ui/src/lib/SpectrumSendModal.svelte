@@ -4,6 +4,8 @@
   import { errorMessage } from './backend';
   import { plural, size } from './format';
   import type { PublishOptions, PublishPlan } from './generated';
+  import { get } from 'svelte/store';
+  import { conversionsOf, pluginSettings } from './pluginSettingsStore';
   import { pluginPublishExecute, pluginPublishPlan } from './tau-api';
   import { showToast } from './toastStore';
 
@@ -11,7 +13,7 @@
   export let onClose: () => void;
   export let onSent: () => void;
 
-  let options: PublishOptions = { covers: true, replace_unreadable: false };
+  let options: PublishOptions = { conversions: conversionsOf(get(pluginSettings), 'spectrumdeck'), covers: true, replace_unreadable: false };
   let plan: PublishPlan | null = null;
   let planning = true;
   let sending = false;

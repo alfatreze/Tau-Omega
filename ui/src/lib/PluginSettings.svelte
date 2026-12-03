@@ -1,8 +1,12 @@
 <script lang="ts">
   // Settings -> Plugins: which core plugins are used and where their screens show.
+  import { ToggleSwitch } from '@ui';
   import type { SectionPlacement } from './generated';
   import { matchingPlugins, PLUGINS } from './pluginMatch';
-  import { activationOf, placementOf, pluginSettings, setActivation, setPlacement, type Activation } from './pluginSettingsStore';
+  import {
+    activationOf, conversionsOf, placementOf, pluginSettings, setActivation, setConversions, setPlacement, wantsConverter,
+    type Activation,
+  } from './pluginSettingsStore';
   import { showToast } from './toastStore';
   import type { Core } from './types';
 
@@ -58,6 +62,31 @@
         </select>
       </div>
     {/each}
+    {#if plugin.library?.converters.length}
+      {@const chosen = conversionsOf($pluginSettings, plugin.id)}
+      <div class="pl-row">
+        <div>
+          <b>Convert when adding files</b>
+          <small>Converted copies are kept by Omega and listed with the game. Your files are never changed.</small>
+        </div>
+        <ToggleSwitch label={`${plugin.name}: convert when adding files`} checked={chosen.auto} on:click={() => setConversions(plugin.id, { ...chosen, auto: !chosen.auto })} />
+      </div>
+      {#each plugin.library.converters as converter (converter.id)}
+        {@const on = wantsConverter($pluginSettings, plugin.id, converter)}
+        <div class="pl-row">
+          <div>
+            <b>{converter.from.toUpperCase()} to {converter.to.toUpperCase()}</b>
+            <small>{converter.summary}</small>
+          </div>
+          <ToggleSwitch
+            label={`Convert ${converter.from.toUpperCase()} to ${converter.to.toUpperCase()}`}
+            checked={on}
+            disabled={!chosen.auto}
+            on:click={() => setConversions(plugin.id, { ...chosen, converters: { ...chosen.converters, [converter.id]: !on } })}
+          />
+        </div>
+      {/each}
+    {/if}
   </section>
 {/each}
 

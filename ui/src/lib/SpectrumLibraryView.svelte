@@ -4,8 +4,10 @@
   import { Badge, Button, EmptyState, Input } from '@ui';
   import { errorMessage } from './backend';
   import type { GameView, LibraryView, ReleaseView } from './generated';
+  import { get } from 'svelte/store';
+  import { conversionsOf, pluginSettings } from './pluginSettingsStore';
   import SpectrumSendModal from './SpectrumSendModal.svelte';
-  import { pluginLibraryRefresh } from './tau-api';
+  import { pluginLibraryRefresh, pluginSetPreferred } from './tau-api';
 
   export let card = '';
 
@@ -24,7 +26,7 @@
     loading = true;
     error = '';
     try {
-      const next = await pluginLibraryRefresh('spectrumdeck', c || null);
+      const next = await pluginLibraryRefresh('spectrumdeck', c || null, conversionsOf(get(pluginSettings), 'spectrumdeck'));
       if (mine === request) library = next;
     } catch (e) {
       if (mine === request) error = errorMessage(e);
@@ -34,6 +36,16 @@
   }
 
   $: void load(card);
+
+  async function choose(gameId: string, sha256: string | null) {
+    error = '';
+    try {
+      await pluginSetPreferred('spectrumdeck', gameId, sha256);
+      await load(card);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
 
   function toggle(id: string) {
     if (open.has(id)) open.delete(id);
@@ -82,6 +94,13 @@
     <p class="spec-warn" role="status">{count(library.unidentified, 'file')} could not be read and {library.unidentified === 1 ? 'is' : 'are'} not listed. Scan the folder again in Library.</p>
   {/if}
 
+  {#if library?.conversion_problems.length}
+    <div class="spec-warn" role="status">
+      {count(library.conversion_problems.length, 'file')} could not be converted:
+      <ul>{#each library.conversion_problems.slice(0, 5) as problem}<li>{problem}</li>{/each}</ul>
+    </div>
+  {/if}
+
   {#if loading && !library}
     <p class="spec-note" role="status">Reading your library…</p>
   {:else if library && !library.games.length}
@@ -119,10 +138,18 @@
                     {#if file.preferred}<Badge tone="info" title="The file Omega would send">Preferred</Badge>{/if}
                     <Badge tone={file.launchable ? 'neutral' : 'warn'}>{file.launchable ? 'Starts from library' : 'Copy only'}</Badge>
                     {#if file.on_card}<Badge tone="accent">On card</Badge>{/if}
+                    {#if file.converted_from}<Badge>Converted</Badge>{/if}
+                    {#if file.untested}<Badge tone="warn" title="Made by a conversion that may not behave like the original">Untested</Badge>{/if}
                     {#if !file.present}<Badge tone="danger">Missing</Badge>{/if}
+                    {#if !file.preferred && file.present}
+                      <Button variant="secondary" size="xs" ariaLabel={`Send ${file.release.label} of ${game.title}`} disabled={loading} on:click={() => choose(game.game_id, file.release.sha256)}>Send this one</Button>
+                    {/if}
                   </span>
                 </li>
               {/each}
+              {#if game.chosen}
+                <li><span class="spec-note">You chose the file to send.</span><Button variant="ghost" size="xs" disabled={loading} on:click={() => choose(game.game_id, null)}>Let Omega choose</Button></li>
+              {/if}
             </ul>
           {/if}
         </li>

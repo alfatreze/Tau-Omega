@@ -680,6 +680,70 @@ impl HostStore {
         })
     }
 
+    /// Remembers a file Omega made, as a file of the same game, and how it was made.
+    pub fn plugin_library_add_conversion(
+        &self,
+        plugin_id: &str,
+        release: &PluginRelease,
+        conversion: &PluginConversion,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        tx.execute(
+            "INSERT OR IGNORE INTO plugin_releases
+                 (plugin_id, sha256, game_id, source_id, rel_path, format, label, bytes, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                plugin_id,
+                release.sha256,
+                release.game_id,
+                release.source_id,
+                release.rel_path,
+                release.format,
+                release.label,
+                release.bytes as i64,
+                now
+            ],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO plugin_conversions
+                 (plugin_id, output_sha256, input_sha256, converter_id, fidelity, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                plugin_id,
+                conversion.output_sha256,
+                conversion.input_sha256,
+                conversion.converter_id,
+                conversion.fidelity,
+                conversion.created_at_unix
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The user's choice of file for a game; `None` hands the choice back to Omega.
+    pub fn plugin_set_preferred(
+        &self,
+        plugin_id: &str,
+        game_id: &str,
+        sha256: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute(
+            "UPDATE plugin_games SET preferred_sha256 = ?3
+             WHERE plugin_id = ?1 AND game_id = ?2
+               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM plugin_releases r
+                    WHERE r.plugin_id = ?1 AND r.game_id = ?2 AND r.sha256 = ?3))",
+            params![plugin_id, game_id, sha256],
+        )?;
+        if changed == 0 {
+            return Err(HostError::InvalidState("that game has no such file".into()));
+        }
+        Ok(())
+    }
+
     /// Stores what a scan found. A game that exists is never rewritten, so its id and the user's edits stay.
     pub fn plugin_library_apply(
         &self,

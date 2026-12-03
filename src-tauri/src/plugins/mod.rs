@@ -1,22 +1,30 @@
 //! Commands for plugin libraries (D-038). A plugin's manifest says which files it takes and where its core reads them;
 //! the code that understands the card files is chosen here by plugin id.
 
+mod conversions;
 mod publish;
 mod spectrum;
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use tau_engine::{
     identity,
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
     variants::{
-        self, CardEntry, CardLibrary, LibraryView, PublishOptions, PublishPlan, PublishReport,
+        self, CardEntry, CardLibrary, ConversionSettings, LibraryView, PublishOptions, PublishPlan,
+        PublishReport,
     },
 };
 use tau_host::HostStore;
 
-use crate::{ErrorCode, TauError, begin_card_write, host_cmds::HostState, install_backup_root};
+use crate::{
+    ErrorCode, TauError, begin_card_write, data_dir, host_cmds::HostState, install_backup_root,
+};
 
 fn failed(message: impl ToString) -> TauError {
     TauError {
@@ -107,6 +115,8 @@ fn refresh(
     store: &HostStore,
     plugin_id: &str,
     card: Option<&str>,
+    converted: &Path,
+    settings: &ConversionSettings,
 ) -> Result<LibraryView, TauError> {
     let manifest = library_of(plugin_id)?;
     let mut items: Vec<VaultItemRecord> = store
@@ -122,6 +132,16 @@ fn refresh(
         .plugin_library_apply(plugin_id, &changes)
         .map_err(failed)?;
     library.apply(&changes);
+    let conversion_problems = conversions::run(
+        store,
+        plugin_id,
+        &manifest,
+        &mut library,
+        &items,
+        converted,
+        settings,
+    )?;
+    items.extend(conversions::present(&library, converted));
     let games = variants::view(&library, &items, &manifest.formats, &on_card);
     let card = match card_state {
         CardLibrary::Present {
@@ -156,17 +176,47 @@ fn refresh(
         games,
         unidentified: changes.unidentified,
         card,
+        conversion_problems,
     })
 }
 
 /// Reads the user's library sources (and the card's library, if a card is open) into a plugin's library.
 #[tauri::command(async)]
 pub fn plugin_library_refresh(
+    app: tauri::AppHandle,
     state: tauri::State<'_, HostState>,
     plugin_id: String,
     card: Option<String>,
+    conversions: ConversionSettings,
 ) -> Result<LibraryView, TauError> {
-    refresh(&state.store, &plugin_id, card.as_deref())
+    let converted = converted_dir(&app, &plugin_id)?;
+    refresh(
+        &state.store,
+        &plugin_id,
+        card.as_deref(),
+        &converted,
+        &conversions,
+    )
+}
+
+/// Where Omega keeps the files it makes for a plugin. The user's own folders are left alone.
+fn converted_dir(app: &tauri::AppHandle, plugin_id: &str) -> Result<PathBuf, TauError> {
+    library_of(plugin_id)?;
+    Ok(data_dir(app)?.join("conversions").join(plugin_id))
+}
+
+/// Sets the file of a game to send, or hands the choice back to Omega.
+#[tauri::command(async)]
+pub fn plugin_set_preferred(
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    game_id: String,
+    sha256: Option<String>,
+) -> Result<(), TauError> {
+    state
+        .store
+        .plugin_set_preferred(&plugin_id, &game_id, sha256.as_deref())
+        .map_err(failed)
 }
 
 fn only_spectrum(plugin_id: &str) -> Result<(), TauError> {
@@ -191,7 +241,8 @@ pub fn plugin_publish_plan(
 ) -> Result<PublishPlan, TauError> {
     only_spectrum(&plugin_id)?;
     let covers = publish::artwork_covers(&app)?;
-    publish::plan(&state.store, &card, &options, &covers)
+    let converted = converted_dir(&app, &plugin_id)?;
+    publish::plan(&state.store, &card, &options, &covers, &converted)
 }
 
 /// Carries out a reviewed plan.
@@ -208,11 +259,13 @@ pub fn plugin_publish_execute(
     let covers = publish::artwork_covers(&app)?;
     let _write = begin_card_write(&app, &card)?;
     let backups = install_backup_root(&app)?.join("spectrumdeck");
+    let converted = converted_dir(&app, &plugin_id)?;
     publish::execute(
         &state.store,
         &card,
         &options,
         &covers,
+        &converted,
         &confirmation,
         &backups,
     )
@@ -222,6 +275,11 @@ pub fn plugin_publish_execute(
 mod tests {
     use super::*;
     use tau_engine::staging::ApprovedTempRoot;
+
+    fn look(store: &HostStore, plugin: &str, card: Option<&str>) -> Result<LibraryView, TauError> {
+        let none = std::env::temp_dir().join("tau-no-conversions");
+        refresh(store, plugin, card, &none, &ConversionSettings::default())
+    }
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -259,7 +317,7 @@ mod tests {
             unread.raw_sha256 = None;
             store.vault_upsert_item(&unread).unwrap();
         }
-        let seen = refresh(&store, "spectrumdeck", None).unwrap();
+        let seen = look(&store, "spectrumdeck", None).unwrap();
         assert_eq!((seen.games.len(), seen.unidentified), (1, 1));
         assert_eq!(seen.games[0].releases[0].release.bytes, 4);
     }
@@ -292,7 +350,7 @@ mod tests {
             .unwrap();
 
         let card = root.path().to_string_lossy().into_owned();
-        let seen = refresh(&store, "spectrumdeck", Some(&card)).unwrap();
+        let seen = look(&store, "spectrumdeck", Some(&card)).unwrap();
         assert_eq!(seen.games.len(), 2);
         let mine = seen.games.iter().find(|g| g.on_card).unwrap();
         assert_eq!(mine.title, first.title);
@@ -308,7 +366,7 @@ mod tests {
         assert_eq!(std::fs::read(core_dir.join("index.bin")).unwrap(), index);
 
         // The same library with the card away keeps every id.
-        let again = refresh(&store, "spectrumdeck", None).unwrap();
+        let again = look(&store, "spectrumdeck", None).unwrap();
         let ids = |v: &LibraryView| {
             v.games
                 .iter()
@@ -319,13 +377,13 @@ mod tests {
         assert_eq!(again.card, CardLibrary::NoCard);
 
         std::fs::write(core_dir.join("index.bin"), b"not a library").unwrap();
-        let broken = refresh(&store, "spectrumdeck", Some(&card)).unwrap();
+        let broken = look(&store, "spectrumdeck", Some(&card)).unwrap();
         assert!(matches!(broken.card, CardLibrary::Unreadable { .. }));
         std::fs::remove_file(core_dir.join("index.bin")).unwrap();
         assert_eq!(
-            refresh(&store, "spectrumdeck", Some(&card)).unwrap().card,
+            look(&store, "spectrumdeck", Some(&card)).unwrap().card,
             CardLibrary::Empty
         );
-        assert!(refresh(&store, "tau", None).is_err());
+        assert!(look(&store, "tau", None).is_err());
     }
 }

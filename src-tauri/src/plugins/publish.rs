@@ -187,6 +187,7 @@ fn prepare(
     card_root: &str,
     options: &PublishOptions,
     covers: &Covers,
+    converted: &Path,
 ) -> Result<Prepared, TauError> {
     let manifest: LibraryManifest = library_of(PLUGIN)?;
     let root = Path::new(card_root.trim());
@@ -196,13 +197,23 @@ fn prepare(
             "Open a card first.",
         ));
     }
-    let view = refresh(store, PLUGIN, Some(card_root))?;
-    let sources: BTreeMap<String, String> = store
+    let view = refresh(
+        store,
+        PLUGIN,
+        Some(card_root),
+        converted,
+        &options.conversions,
+    )?;
+    let mut sources: BTreeMap<String, String> = store
         .library_source_list()
         .map_err(failed)?
         .into_iter()
         .map(|s| (s.id, s.location))
         .collect();
+    sources.insert(
+        super::conversions::SOURCE.into(),
+        converted.to_string_lossy().into_owned(),
+    );
     let mut blockers = Vec::new();
     let mut notes = Vec::new();
     if !on_card(root, CORE)?.is_dir() {
@@ -399,8 +410,9 @@ pub(super) fn plan(
     card: &str,
     options: &PublishOptions,
     covers: &Covers,
+    converted: &Path,
 ) -> Result<PublishPlan, TauError> {
-    Ok(prepare(store, card, options, covers)?.plan)
+    Ok(prepare(store, card, options, covers, converted)?.plan)
 }
 
 fn unix_now() -> i64 {
@@ -415,10 +427,11 @@ pub(super) fn execute(
     card: &str,
     options: &PublishOptions,
     covers: &Covers,
+    converted: &Path,
     confirmation: &str,
     backups: &Path,
 ) -> Result<PublishReport, TauError> {
-    let ready = prepare(store, card, options, covers)?;
+    let ready = prepare(store, card, options, covers, converted)?;
     if ready.plan.plan_id != confirmation {
         return Err(refused(
             ErrorCode::ConfirmationMismatch,
@@ -551,7 +564,10 @@ pub(super) fn artwork_covers(app: &tauri::AppHandle) -> Result<Box<Covers>, TauE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tau_engine::{library_source::LibrarySourceConfig, staging::ApprovedTempRoot};
+    use tau_engine::{
+        library_source::LibrarySourceConfig, staging::ApprovedTempRoot,
+        variants::ConversionSettings,
+    };
 
     struct Rig {
         root: ApprovedTempRoot,
@@ -618,8 +634,19 @@ mod tests {
             ))
         }
 
+        fn converted(&self) -> PathBuf {
+            self.root.path().join("converted")
+        }
+
         fn plan(&self, replace: bool) -> PublishPlan {
-            plan(&self.store, &self.card, &options(replace), &covers()).unwrap()
+            plan(
+                &self.store,
+                &self.card,
+                &options(replace),
+                &covers(),
+                &self.converted(),
+            )
+            .unwrap()
         }
 
         fn send(&self, replace: bool, id: &str) -> Result<PublishReport, TauError> {
@@ -629,6 +656,7 @@ mod tests {
                 &self.card,
                 &options(replace),
                 &covers(),
+                &self.converted(),
                 id,
                 &backups,
             )
@@ -637,6 +665,7 @@ mod tests {
 
     fn options(replace_unreadable: bool) -> PublishOptions {
         PublishOptions {
+            conversions: ConversionSettings::default(),
             covers: true,
             replace_unreadable,
         }
@@ -758,6 +787,56 @@ mod tests {
         fs::create_dir_all(&blocked).unwrap();
         assert!(rig.send(false, &planned.plan_id).is_err());
         assert_eq!(fs::read(rig.lib("index.bin")).unwrap(), index);
+    }
+
+    #[test]
+    fn sends_a_converted_tape_and_keeps_the_original() {
+        let rig = Rig::new("publish-converted");
+        let mut pzx = b"PZXT\x02\0\0\0\x01\0".to_vec();
+        pzx.extend_from_slice(b"PULS\x04\0\0\0\x20\x80\x78\x08");
+        rig.add("Jet Pac.pzx", &pzx);
+        rig.add("Broken.csw", b"not a recording");
+        let planned = rig.plan(false);
+        assert!(planned.blockers.is_empty(), "{:?}", planned.blockers);
+        assert_eq!(planned.games_added, 1);
+        assert!(
+            planned
+                .files
+                .iter()
+                .any(|f| f.rel_path.ends_with(".tzx") && !f.copy_only)
+        );
+        rig.send(false, &planned.plan_id).unwrap();
+        let library = catalog::decode(&fs::read(rig.lib("index.bin")).unwrap()).unwrap();
+        let path = &library.games[0].releases[0].path;
+        let media = rig.path(&format!("Assets/spectrumdeck/common/{path}"));
+        assert!(fs::read(media).unwrap().starts_with(b"ZXTape!"));
+        assert_eq!(
+            fs::read(rig.root.path().join("vault/Jet Pac.pzx")).unwrap(),
+            pzx
+        );
+
+        let look = || {
+            let settings = ConversionSettings::default();
+            refresh(&rig.store, PLUGIN, None, &rig.converted(), &settings).unwrap()
+        };
+        let view = look();
+        assert_eq!(view.conversion_problems.len(), 1);
+        let jet = view.games.iter().find(|g| g.title == "Jet Pac").unwrap();
+        assert_eq!(jet.releases.len(), 2);
+        assert!(jet.releases[0].preferred && jet.releases[0].present && !jet.releases[0].untested);
+        let original = jet.releases[0].converted_from.clone().unwrap();
+
+        // Going back to the original is the user's choice and it holds.
+        rig.store
+            .plugin_set_preferred(PLUGIN, &jet.game_id, Some(&original))
+            .unwrap();
+        let bad = rig
+            .store
+            .plugin_set_preferred(PLUGIN, &jet.game_id, Some("nope"));
+        assert!(bad.is_err());
+        let view = look();
+        let jet = view.games.iter().find(|g| g.title == "Jet Pac").unwrap();
+        assert!(jet.chosen && jet.releases[0].release.sha256 == original);
     }
 
     #[test]

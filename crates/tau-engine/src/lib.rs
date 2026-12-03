@@ -81,6 +81,8 @@ mod ts_export_tests {
         crate::variants::GameView::export_all().unwrap();
         crate::variants::CardLibrary::export_all().unwrap();
         crate::variants::LibraryView::export_all().unwrap();
+        crate::variants::ConversionSettings::export_all().unwrap();
+        crate::plugin::ConverterManifest::export_all().unwrap();
         crate::variants::PublishOptions::export_all().unwrap();
         crate::variants::PublishFile::export_all().unwrap();
         crate::variants::PublishPlan::export_all().unwrap();

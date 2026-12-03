@@ -158,6 +158,10 @@ fn preferred_file_follows_choice_then_conversion_then_launchable_rank() {
     assert_eq!(preferred(&[gone, disk], Some("unknown")), Some("disk"));
     assert_eq!(preferred(&[gone], None), Some("gone"));
     assert_eq!(preferred(&[], None), None);
+    // A conversion the core cannot start does not displace a file it can.
+    let made_disk = fact("made", false, 3, Some(50), true);
+    assert_eq!(preferred(&[made_disk, tape], None), Some("tape"));
+    assert_eq!(preferred(&[made_disk, disk], None), Some("made"));
 }
 
 #[test]

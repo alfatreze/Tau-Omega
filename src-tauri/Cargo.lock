@@ -4003,6 +4003,7 @@ name = "tau-modules"
 version = "0.6.4"
 dependencies = [
  "tau-engine",
+ "tau-spectrum",
 ]
 
 [[package]]
@@ -4052,6 +4053,7 @@ name = "tau-spectrum"
 version = "0.6.4"
 dependencies = [
  "crc32fast",
+ "flate2",
 ]
 
 [[package]]

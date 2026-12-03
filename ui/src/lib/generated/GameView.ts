@@ -5,4 +5,8 @@ export type GameView = { game_id: string, title: string, model: string,
 /**
  * Best first, the preferred file leading.
  */
-releases: Array<ReleaseView>, on_card: boolean, };
+releases: Array<ReleaseView>, on_card: boolean, 
+/**
+ * The user picked the file to send.
+ */
+chosen: boolean, };

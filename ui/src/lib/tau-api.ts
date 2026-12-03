@@ -306,8 +306,10 @@ export const activityRecord = (record: import('./generated').ActivityRecord) =>
   invoke<void>('activity_record', { record });
 export const corePluginsList = () =>
   invoke<import('./generated').PluginManifest[]>('core_plugins_list');
-export const pluginLibraryRefresh = (pluginId: string, card: string | null) =>
-  invoke<import('./generated').LibraryView>('plugin_library_refresh', { pluginId, card });
+export const pluginLibraryRefresh = (pluginId: string, card: string | null, conversions: import('./generated').ConversionSettings) =>
+  invoke<import('./generated').LibraryView>('plugin_library_refresh', { pluginId, card, conversions });
+export const pluginSetPreferred = (pluginId: string, gameId: string, sha256: string | null) =>
+  invoke<void>('plugin_set_preferred', { pluginId, gameId, sha256 });
 export const pluginPublishPlan = (pluginId: string, card: string, options: import('./generated').PublishOptions) =>
   invoke<import('./generated').PublishPlan>('plugin_publish_plan', { pluginId, card, options });
 export const pluginPublishExecute = (pluginId: string, card: string, options: import('./generated').PublishOptions, confirmation: string) =>

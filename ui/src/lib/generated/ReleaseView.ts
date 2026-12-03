@@ -6,6 +6,10 @@ import type { PluginRelease } from "./PluginRelease";
  */
 export type ReleaseView = { release: PluginRelease, launchable: boolean, present: boolean, on_card: boolean, preferred: boolean, 
 /**
- * Omega made it from another file of the game.
+ * The hash of the file Omega made this one from.
  */
-converted: boolean, };
+converted_from: string | null, 
+/**
+ * A conversion that may not behave like its original.
+ */
+untested: boolean, };
