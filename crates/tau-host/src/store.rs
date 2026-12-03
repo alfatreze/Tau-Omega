@@ -18,6 +18,7 @@ use tau_engine::{
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
+    gamedb::Recorded,
     identity::{ContentIdentity, DatMatch, HashMethod},
     library_source::{
         LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
@@ -687,6 +688,29 @@ impl HostStore {
             )?;
             tx.commit()?;
         }
+
+        if current.unwrap_or(0) < 11 {
+            // What game databases have said about the user's files (D-041).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS database_matches (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    platform_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    rom_name TEXT NOT NULL,
+                    db_set TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    modified INTEGER NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (11, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -1301,7 +1325,63 @@ impl HostStore {
             "DELETE FROM file_system_choices WHERE source_id = ?1",
             params![id],
         )?;
+        tx.execute(
+            "DELETE FROM database_matches WHERE source_id = ?1",
+            params![id],
+        )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// What game databases have said about files of one source, by path.
+    pub fn database_matches(
+        &self,
+        source_id: &str,
+    ) -> Result<BTreeMap<String, Recorded>, HostError> {
+        let conn = self.lock_conn()?;
+        let rows = conn
+            .prepare(
+                "SELECT path, platform_id, title, rom_name, db_set, bytes, modified
+                 FROM database_matches WHERE source_id = ?1",
+            )?
+            .query_map(params![source_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    Recorded {
+                        system: r.get(1)?,
+                        title: r.get(2)?,
+                        rom_name: r.get(3)?,
+                        set: r.get(4)?,
+                        bytes: r.get::<_, i64>(5)? as u64,
+                        modified: r.get(6)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn database_match_set(
+        &self,
+        source_id: &str,
+        path: &str,
+        found: &Recorded,
+    ) -> Result<(), HostError> {
+        self.lock_conn()?.execute(
+            "INSERT OR REPLACE INTO database_matches
+             (source_id, path, platform_id, title, rom_name, db_set, bytes, modified)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                source_id,
+                path,
+                found.system,
+                found.title,
+                found.rom_name,
+                found.set,
+                found.bytes as i64,
+                found.modified
+            ],
+        )?;
         Ok(())
     }
 
@@ -1559,6 +1639,10 @@ impl HostStore {
                 "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
                 params![source_id, old_rel, new_rel],
             )?;
+            tx.execute(
+                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -1598,6 +1682,10 @@ impl HostStore {
         if old_rel != new_rel {
             tx.execute(
                 "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+            tx.execute(
+                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
                 params![source_id, old_rel, new_rel],
             )?;
         }

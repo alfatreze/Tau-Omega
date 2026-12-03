@@ -1,6 +1,16 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-03, later still): fingerprints stay local unless turned on
+## LATEST (2026-12-03, night): game databases (D-041)
+
+- Library, Files and Imports: **Check databases…**. Off until turned on (there or in the library settings, "Use game
+  databases"); shows which No-Intro and TOSEC lists would be downloaded and roughly how large; matches on this computer.
+- Order: user choice > database match > contents/folder/extension. Database v11 (`database_matches`).
+- Verified: the reader reads every record of two real lists (Game Boy No-Intro 2,144; Amstrad CPC TOSEC 5,058) and the
+  real download of two lists works. **Not tried:** a match against the owner's real files, or inside the packaged app.
+- Not built: Redump, MD5/SHA-1, progress or cancel during a check, a way to forget matches.
+- List sizes in `tau-engine/src/gamedb.rs` are as of 2026-12-03 and only inform the user.
+
+## 2026-12-03, later still: fingerprints stay local unless turned on
 
 - **Fault fixed:** with "Verify titles online via Hasheous" off, file fingerprints could still go to hasheous.org from
   both Identify actions **and from artwork search** (library covers, game details, cover prefetch) when no cover was

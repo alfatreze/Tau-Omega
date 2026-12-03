@@ -823,6 +823,30 @@ export const vaultSyncRecipeList = (
 export const vaultSyncRecipeDelete = (id: string) =>
   invoke<boolean>('vault_sync_recipe_delete', { id });
 
+export interface DatabasePlan {
+  enabled: boolean;
+  files: number;
+  without_database: number;
+  databases: { platform_id: string; set: string; name: string; approx_kb: number; downloaded: boolean }[];
+}
+
+export interface DatabaseReport {
+  matches: { rel_path: string; title: string; platform_id: string; set: string }[];
+  checked: number;
+  matched: number;
+  refiled: number;
+  unsure: number;
+  downloaded: number;
+  failed: string[];
+}
+
+/** Which game databases a folder's files could be checked against. Downloads nothing. */
+export const gameDatabasePlan = (sourceId: string) => invoke<DatabasePlan>('game_database_plan', { sourceId });
+
+/** Downloads the missing lists and checks the files on this computer. Only works once the user turned it on. */
+export const gameDatabaseCheck = (sourceId: string, refresh: boolean) =>
+  invoke<DatabaseReport>('game_database_check', { sourceId, refresh });
+
 export const vaultEnricherConfigGet = () =>
   invoke<import('./generated').EnricherConfig>('vault_enricher_config_get');
 

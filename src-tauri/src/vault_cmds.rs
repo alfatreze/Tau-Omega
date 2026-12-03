@@ -448,12 +448,15 @@ pub fn vault_scan_source(
         };
 
         bytes_done += item.bytes;
+        // A database's name for the file holds while the file is filed where the database lists it.
+        let listed = rules
+            .known(&item.rel_path, &root.join(&item.rel_path))
+            .filter(|m| item.platform_id.as_deref() == Some(m.system.as_str()));
         records.push(VaultItemRecord {
             source_id: item.source_id,
-            rel_path: item.rel_path,
-            platform_id: item.platform_id,
+            platform_id: item.platform_id.clone(),
             title: item.title,
-            canonical_title: None,
+            canonical_title: listed.map(|m| m.title.clone()),
             region: None,
             bytes: item.bytes,
             hash_method: id.as_ref().map(|x| x.hash_method),
@@ -461,8 +464,9 @@ pub fn vault_scan_source(
             raw_sha256: id.as_ref().map(|x| x.raw_sha256.clone()),
             normalized_crc32: id.as_ref().map(|x| x.normalized_crc32.clone()),
             normalized_sha256: id.as_ref().map(|x| x.normalized_sha256.clone()),
-            dat_verified: false,
+            dat_verified: listed.is_some(),
             updated_at_unix: now,
+            rel_path: item.rel_path,
             internal_id: item.internal_id,
             internal_title: item.internal_title,
             parent_rel_path: None,
@@ -2395,8 +2399,11 @@ pub fn vault_import_files(
                 .catalog
                 .resolve_with(
                     &from,
-                    header.as_ref().and_then(|h| h.platform_id.as_deref()),
-                    inside.as_deref(),
+                    &tau_engine::filetypes::Evidence {
+                        header: header.as_ref().and_then(|h| h.platform_id.as_deref()),
+                        inside: inside.as_deref(),
+                        ..Default::default()
+                    },
                     &Default::default(),
                 )
                 .system

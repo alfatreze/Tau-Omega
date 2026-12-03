@@ -5,6 +5,7 @@
 
 use crc32fast::hash as crc32;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 
 /// Header normalization rule applied before computing the canonical content hash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -78,29 +79,30 @@ fn hex_crc32(bytes: &[u8]) -> String {
     format!("{:08x}", crc32(bytes))
 }
 
-fn strip_platform_header<'a>(
-    bytes: &'a [u8],
-    platform_id: Option<&str>,
-) -> (HashMethod, u32, &'a [u8]) {
+/// The copier or emulator header in front of a ROM, if it has one: how to hash past it and how long it is. `head` is
+/// the start of the file (128 bytes are enough), `len` the whole length.
+pub fn header_of(head: &[u8], len: u64, platform_id: Option<&str>) -> (HashMethod, u32) {
     let plat = platform_id.unwrap_or("").to_ascii_lowercase();
-    if (plat == "nes" || plat.is_empty()) && bytes.len() > 16 && &bytes[0..4] == b"NES\x1a" {
-        return (HashMethod::HeaderlessInes, 16, &bytes[16..]);
+    let any = plat.is_empty();
+    if (plat == "nes" || any) && len > 16 && head.starts_with(b"NES\x1a") {
+        return (HashMethod::HeaderlessInes, 16);
     }
-    if plat == "snes" && bytes.len() > 512 && bytes.len() % 1024 == 512 {
-        return (HashMethod::HeaderlessSmc, 512, &bytes[512..]);
+    if plat == "snes" && len > 512 && len % 1024 == 512 {
+        return (HashMethod::HeaderlessSmc, 512);
     }
-    if (plat == "lynx" || plat.is_empty()) && bytes.len() > 64 && &bytes[0..4] == b"LYNX" {
-        return (HashMethod::HeaderlessLynx, 64, &bytes[64..]);
+    if (plat == "lynx" || any) && len > 64 && head.starts_with(b"LYNX") {
+        return (HashMethod::HeaderlessLynx, 64);
     }
-    if (plat == "7800" || plat.is_empty()) && bytes.len() > 128 && &bytes[1..10] == b"ATARI7800" {
-        return (HashMethod::HeaderlessA78, 128, &bytes[128..]);
+    if (plat == "7800" || any) && len > 128 && head.get(1..10) == Some(b"ATARI7800".as_slice()) {
+        return (HashMethod::HeaderlessA78, 128);
     }
-    (HashMethod::Raw, 0, bytes)
+    (HashMethod::Raw, 0)
 }
 
 /// Computes both raw and platform-normalized hashes for a ROM/content buffer.
 pub fn compute_identity(bytes: &[u8], platform_id: Option<&str>) -> ContentIdentity {
-    let (hash_method, header_bytes_stripped, norm) = strip_platform_header(bytes, platform_id);
+    let (hash_method, header_bytes_stripped) = header_of(bytes, bytes.len() as u64, platform_id);
+    let norm = &bytes[header_bytes_stripped as usize..];
     ContentIdentity {
         platform_id: platform_id.map(|s| s.to_string()),
         hash_method,
@@ -111,6 +113,50 @@ pub fn compute_identity(bytes: &[u8], platform_id: Option<&str>) -> ContentIdent
         normalized_sha256: hex_sha256(norm),
         header_bytes_stripped,
     }
+}
+
+/// The fingerprints a game database may know a file by: as it is and, if it has a header, without it. Read in pieces,
+/// so a large disc image costs no memory.
+pub fn fingerprints(mut file: impl Read) -> std::io::Result<Vec<crate::gamedb::Fingerprint>> {
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut head = Vec::new();
+    let mut whole = crc32fast::Hasher::new();
+    // One hasher for each header length a file could turn out to have.
+    let mut past: [(u64, crc32fast::Hasher); 4] =
+        [16, 64, 128, 512].map(|skip| (skip, crc32fast::Hasher::new()));
+    let mut len = 0u64;
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        let chunk = &buffer[..n];
+        if head.len() < 128 {
+            head.extend_from_slice(&chunk[..chunk.len().min(128 - head.len())]);
+        }
+        whole.update(chunk);
+        for (skip, hasher) in &mut past {
+            let from = skip.saturating_sub(len).min(n as u64) as usize;
+            hasher.update(&chunk[from..]);
+        }
+        len += n as u64;
+    }
+    let mut found = vec![crate::gamedb::Fingerprint {
+        bytes: len,
+        crc32: whole.finalize(),
+    }];
+    // A file whose system is not known yet is also tried as a Super Nintendo copier dump.
+    let skip = match header_of(&head, len, None).1 {
+        0 => header_of(&head, len, Some("snes")).1,
+        skip => skip,
+    };
+    if let Some((_, hasher)) = past.into_iter().find(|(s, _)| *s == u64::from(skip)) {
+        found.push(crate::gamedb::Fingerprint {
+            bytes: len - u64::from(skip),
+            crc32: hasher.finalize(),
+        });
+    }
+    Ok(found)
 }
 
 /// Extracts common `<game name="..."> ... <rom name="..." crc="..." sha256="..."/></game>` entries
@@ -273,5 +319,26 @@ mod tests {
         let smc_id = compute_identity(&smc, Some("snes"));
         assert_eq!(smc_id.hash_method, HashMethod::HeaderlessSmc);
         assert_eq!(smc_id.header_bytes_stripped, 512);
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn reading_in_pieces_agrees_with_hashing_whole_with_and_without_a_header() {
+        let mut nes = b"NES\x1a".to_vec();
+        nes.extend((0..200_000u32).map(|i| (i % 251) as u8));
+        let mut copier: Vec<u8> = (0..(512 + 2048u32)).map(|i| (i % 13) as u8).collect();
+        copier[0] = 0;
+        for bytes in [nes, copier, b"short".to_vec()] {
+            let got = fingerprints(bytes.as_slice()).unwrap();
+            assert_eq!(got[0].crc32, crc32(&bytes));
+            assert_eq!(got[0].bytes, bytes.len() as u64);
+            let skip = bytes.len() as u64 - got.last().unwrap().bytes;
+            assert_eq!(got.last().unwrap().crc32, crc32(&bytes[skip as usize..]));
+            assert_eq!(got.len() == 2, bytes.len() > 512);
+        }
     }
 }

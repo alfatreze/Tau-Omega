@@ -9,6 +9,7 @@ pub mod art_sources;
 pub mod bit_ai;
 pub mod feedback;
 pub mod firmware;
+pub mod gamedb;
 pub mod github_source;
 pub mod image_packs;
 pub mod libretro_thumbs;

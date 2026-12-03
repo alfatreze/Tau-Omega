@@ -66,6 +66,19 @@ const ok = (msg) => {
   await p.getByText(/filed by Omega again/).first().waitFor({ state: 'visible' });
   ok('a choice can be handed back to Omega');
 
+  await files.getByRole('button', { name: 'Check databases…' }).click();
+  const check = p.locator('[data-testid="library-database-check"]');
+  await check.waitFor({ state: 'visible' });
+  assert.equal(await p.getByRole('button', { name: /and check|^Check files/ }).count(), 0, 'nothing to download until turned on');
+  await p.getByRole('button', { name: 'Turn on game databases' }).click();
+  assert.match(await check.locator('[data-testid="ldc-databases"]').innerText(), /Game Boy Advance[\s\S]*1021 KB[\s\S]*ZX Spectrum[\s\S]*Saved/);
+  await p.getByRole('button', { name: /Download about 1021 KB and check/ }).click();
+  await check.locator('[data-testid="ldc-matches"]').waitFor({ state: 'visible' });
+  assert.match(await check.innerText(), /1 matched[\s\S]*\(World\)/);
+  await p.getByRole('button', { name: 'Done' }).click();
+  await check.waitFor({ state: 'hidden' });
+  ok('game databases are off until turned on, show what they would download, then report matches');
+
   await p.getByRole('tablist', { name: 'Library views' }).getByRole('tab', { name: 'Platforms' }).click();
   await openGame(p, 'nds', 'Mario Kart DS');
   await p.locator('.hero-actions').getByRole('button', { name: 'Send to card / core…' }).click();

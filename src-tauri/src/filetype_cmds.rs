@@ -77,6 +77,7 @@ pub fn rules(state: &HostState, source_id: &str) -> Result<ScanRules, TauError> 
     Ok(ScanRules {
         catalog: catalog(state)?,
         choices: Choices(state.store.file_system_choices(source_id).map_err(io)?),
+        matches: state.store.database_matches(source_id).map_err(io)?,
     })
 }
 
@@ -108,8 +109,13 @@ fn refile(
         .catalog
         .resolve_with(
             &item.rel_path,
-            found.as_ref().and_then(|h| h.platform_id.as_deref()),
-            inside.as_deref(),
+            &filetypes::Evidence {
+                database: rules
+                    .known(&item.rel_path, &path)
+                    .map(|m| m.system.as_str()),
+                header: found.as_ref().and_then(|h| h.platform_id.as_deref()),
+                inside: inside.as_deref(),
+            },
             &rules.choices,
         )
         .system;

@@ -497,6 +497,7 @@ let mockEnricherConfig: import('./generated').EnricherConfig = {
   extract_headers: true,
   compute_hashes: false,
   lookup_hasheous: false,
+  use_game_databases: false,
   auto_link_high_confidence_mods: true,
   prefetch_artwork: false,
 };
@@ -2649,6 +2650,29 @@ const handlers: Record<string, (args: any) => unknown> = {
     return mockSyncRecipes.length < before;
   },
   vault_enricher_config_get: () => ({ ...mockEnricherConfig }),
+  game_database_plan: (a) => {
+    const todo = mockVaultItems.filter((i) => i.source_id === String(a.sourceId) && !i.dat_verified && i.platform_id);
+    return {
+      enabled: mockEnricherConfig.use_game_databases,
+      files: todo.length,
+      without_database: 0,
+      databases: [
+        { platform_id: 'gba', set: 'No-Intro', name: 'Nintendo - Game Boy Advance', approx_kb: 1021, downloaded: false },
+        { platform_id: 'zxspectrum', set: 'TOSEC', name: 'Sinclair - ZX Spectrum', approx_kb: 19841, downloaded: true },
+      ],
+    };
+  },
+  game_database_check: (a) => {
+    if (!mockEnricherConfig.use_game_databases) throw new Error('Turn on game databases first.');
+    const matches: { rel_path: string; title: string; platform_id: string; set: string }[] = [];
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (matches.length || it.source_id !== String(a.sourceId) || it.dat_verified || !it.platform_id) return it;
+      const title = `${it.title} (World)`;
+      matches.push({ rel_path: it.rel_path, title, platform_id: it.platform_id, set: 'No-Intro' });
+      return { ...it, canonical_title: title, dat_verified: true };
+    });
+    return { matches, checked: 3, matched: matches.length, refiled: 0, unsure: 0, downloaded: 1, failed: [] };
+  },
   vault_enricher_config_set: (a) => {
     if (a.config && typeof a.config === 'object') {
       mockEnricherConfig = { ...mockEnricherConfig, ...(a.config as Partial<import('./generated').EnricherConfig>) };

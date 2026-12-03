@@ -167,6 +167,8 @@ impl Choices {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Basis {
     Choice,
+    /// An exact copy is listed in a game database (D-041).
+    Database,
     Contents,
     Folder,
     /// What a ZIP holds.
@@ -188,6 +190,17 @@ impl Verdict {
             basis: Some(basis),
         }
     }
+}
+
+/// What is known about a file beyond its path.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Evidence<'a> {
+    /// The system a database lists this exact file under.
+    pub database: Option<&'a str>,
+    /// The system its first bytes name.
+    pub header: Option<&'a str>,
+    /// The names inside an archive.
+    pub inside: Option<&'a [String]>,
 }
 
 type Claims = BTreeMap<String, BTreeSet<String>>;
@@ -359,22 +372,23 @@ impl Catalog {
     }
 
     pub fn resolve(&self, rel_path: &str, header: Option<&str>, choices: &Choices) -> Verdict {
-        self.resolve_with(rel_path, header, None, choices)
+        let evidence = Evidence {
+            header,
+            ..Evidence::default()
+        };
+        self.resolve_with(rel_path, &evidence, choices)
     }
 
-    /// The system of a file from the user's choices, what its header says, its path and, for an archive, the names
-    /// inside it (`inside`).
-    pub fn resolve_with(
-        &self,
-        rel_path: &str,
-        header: Option<&str>,
-        inside: Option<&[String]>,
-        choices: &Choices,
-    ) -> Verdict {
+    /// The system of a file from the user's choices, then whatever else is known about it.
+    pub fn resolve_with(&self, rel_path: &str, evidence: &Evidence, choices: &Choices) -> Verdict {
         if let Some(system) = choices.of(rel_path) {
             return Verdict::is(system, Basis::Choice);
         }
-        let header = header.map(platforms::canonical_id);
+        if let Some(system) = evidence.database {
+            return Verdict::is(platforms::canonical_id(system), Basis::Database);
+        }
+        let inside = evidence.inside;
+        let header = evidence.header.map(platforms::canonical_id);
         let path = self.from_path(rel_path);
         let verdict = match (path, &header) {
             (_, Some(found)) if self.needs_contents(rel_path) => {
@@ -595,7 +609,12 @@ mod tests {
         let c = Catalog::builtin();
         let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let of = |rel: &str, inside: &[&str]| {
-            c.resolve_with(rel, None, Some(&names(inside)), &Choices::default())
+            let inside = names(inside);
+            let evidence = Evidence {
+                inside: Some(&inside),
+                ..Evidence::default()
+            };
+            c.resolve_with(rel, &evidence, &Choices::default())
         };
         let nes = of(
             "loose/pack.zip",

@@ -2,12 +2,13 @@
 
 How Omega answers "what is this file?" and "what can this core do?" (D-040). Every feature asks the same model.
 
-## Three kinds of knowledge
+## Kinds of knowledge
 
 | Knowledge | Where it is declared | Examples |
 |---|---|---|
 | **Systems** | `tau-engine/src/platforms.rs` | Systems, their folder names and usual extensions |
 | **Plugins** | manifests in `tau-modules` | Extra file types and folder names for a system, screens, quirks of a core its own files do not state |
+| **Game databases** | `tau-engine/src/gamedb.rs` lists them; downloaded copies on this computer | An exact copy's system and name (D-041) |
 | **Cores** | the core's own files on a card | The types its file slots load, whether it takes a library, a playlist or audio |
 
 The user's choices sit above all three.
@@ -19,17 +20,18 @@ enrichers. Nothing else may decide it: reading more about a file stores names an
 again for the system, which can add or correct one but never remove it. In order:
 
 1. **The user's choice** for the file, else for the nearest folder above it, else for the whole source.
-2. **The file's contents**, for extensions the name cannot settle (shared or generic ones).
+2. **A game database match** of this exact file (see below).
+3. **The file's contents**, for extensions the name cannot settle (shared or generic ones).
    Contents include the first bytes of Spectrum tape and snapshot files (TZX, PZX, SZX, CSW), whatever the name.
-3. **A folder named after a system** that takes the extension. Containers (`zip`, `7z`) belong to whatever system
+4. **A folder named after a system** that takes the extension. Containers (`zip`, `7z`) belong to whatever system
    folder holds them. Plugins add folder names (a folder called `SpectrumDeck` is a Spectrum folder).
    A ZIP the folders do not settle is filed by the names inside it, read from its table of contents without
    unpacking: only when every game file inside points to the same system (a `.bin` inside, or two systems, settles
    nothing). 7z is not read.
-4. **The extension alone**, only when it settles it: one system claims it, or the system table names a usual owner.
+5. **The extension alone**, only when it settles it: one system claims it, or the system table names a usual owner.
    Containers and generic types (`zip`, `bin`, `iso`, `img`, `vhd`, `rom`, `chd`, `cue`, `wav`) never settle anything
    alone.
-5. Otherwise **unknown**. Omega never guesses a destination for an unknown file.
+6. Otherwise **unknown**. Omega never guesses a destination for an unknown file.
 
 ### Suggestions
 
@@ -59,6 +61,15 @@ rules plus the choices, so a corrected rule takes effect and a choice is never l
 
 Sending a file's fingerprint online needs the user's setting (D-037). In code, the lookup takes a `HashLookupConsent`
 that only a turned-on configuration can produce, so Identify, scans and artwork search cannot send one without it.
+
+## Game databases
+
+Off until turned on. The user sees which lists the unmatched files could be in and about how large they are, then
+starts the check; only list names go out. A file is matched by size and CRC-32, as it is and past a header; a ZIP by
+what its table says about the files inside. Lists tried for a file are those of its current system and of every system
+that claims its type. If the matches name several systems, the current one is kept if it is among them; otherwise
+nothing is decided. Matches are stored apart (`database_matches`) and hold while the file's size and date are unchanged.
+Only exact copies match.
 
 ## What can this core take?
 

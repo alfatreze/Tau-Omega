@@ -4,6 +4,7 @@ pub mod lookup;
 pub mod metadata;
 
 use std::{
+    collections::BTreeMap,
     fs,
     io::Read,
     path::Path,
@@ -11,7 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tau_engine::{
-    filetypes::{self, Catalog, Choices},
+    filetypes::{self, Catalog, Choices, Evidence},
+    gamedb::Recorded,
     library_source::{
         LibraryItemSummary, LibrarySourceAdapter, LibrarySourceCapabilities, LibrarySourceConfig,
         LibrarySourceKind,
@@ -295,6 +297,8 @@ impl LibrarySourceAdapter for LocalVaultAdapter {
 pub struct ScanRules {
     pub catalog: Catalog,
     pub choices: Choices,
+    /// What game databases have said about files of this source, by path (D-041).
+    pub matches: BTreeMap<String, Recorded>,
 }
 
 impl Default for ScanRules {
@@ -303,11 +307,27 @@ impl Default for ScanRules {
         Self {
             catalog: tau_modules::catalog(),
             choices: Choices::default(),
+            matches: BTreeMap::new(),
         }
     }
 }
 
+/// When a file was last changed, in seconds; 0 when the disk does not say.
+pub fn modified_unix(meta: &fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 impl ScanRules {
+    /// The database's word on a file, as long as the file is still the one it looked at.
+    pub fn known(&self, rel: &str, path: &Path) -> Option<&Recorded> {
+        let found = self.matches.get(rel)?;
+        let meta = fs::metadata(path).ok()?;
+        (meta.len() == found.bytes && modified_unix(&meta) == found.modified).then_some(found)
+    }
+
     /// Whether a file could belong in a list of games, judged before opening it.
     fn may_list(&self, rel: &str) -> bool {
         // `.md` is looked into: only its folder or header can make it a game.
@@ -384,12 +404,15 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         });
 
         let inside = filetypes::archive_names(path);
-        let verdict = self.rules.catalog.resolve_with(
-            &rel,
-            header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
-            inside.as_deref(),
-            &self.rules.choices,
-        );
+        let evidence = Evidence {
+            database: self.rules.known(&rel, path).map(|m| m.system.as_str()),
+            header: header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
+            inside: inside.as_deref(),
+        };
+        let verdict = self
+            .rules
+            .catalog
+            .resolve_with(&rel, &evidence, &self.rules.choices);
         if !self.rules.catalog.is_listed(&rel, &verdict) {
             self.emit_throttled();
             return Ok(());

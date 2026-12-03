@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import LibraryDatabaseCheck from './LibraryDatabaseCheck.svelte';
   import LibrarySystemRow from './LibrarySystemRow.svelte';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
@@ -90,6 +91,7 @@
   let reorgPlan: VaultReorgPlan | null = null;
   let reorgBusy = false;
   let modDetectOpen = false;
+  let databaseCheckOpen = false;
 
   $: localSources = sources.filter((s) => s.kind === 'local_vault');
   let selectedSourceId = '';
@@ -605,6 +607,10 @@
         <Icon name="plus" size={13} />
         Import files…
       </Button>
+      <Button variant="secondary" size="sm" disabled={busy || !activeSourceId} on:click={() => (databaseCheckOpen = true)}>
+        <Icon name="check" size={13} />
+        Check databases…
+      </Button>
       <Button variant="secondary" size="sm" disabled={busy || !activeSourceId} on:click={() => (modDetectOpen = true)}>
         <Icon name="stack" size={13} />
         Detect mods…
@@ -845,7 +851,7 @@
                         <strong>{fileNameOnly(it.rel_path)}</strong>
                         <Badge tone={isKept ? 'accent' : 'neutral'} size="sm">{isKept ? 'Keep' : 'Extra copy'}</Badge>
                         {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
-                        {#if it.dat_verified}<Badge tone="accent" size="sm">DAT</Badge>{/if}
+                        {#if it.dat_verified}<span title={it.canonical_title ?? undefined}><Badge tone="accent" size="sm">Verified</Badge></span>{/if}
                       </div>
                       <small class="mono lfv-path">
                         {it.rel_path} · {fmtBytes(it.bytes)}
@@ -1124,6 +1130,10 @@
       </Button>
     </svelte:fragment>
   </Modal>
+{/if}
+
+{#if databaseCheckOpen}
+  <LibraryDatabaseCheck sourceId={activeSourceId} {onChanged} onClose={() => (databaseCheckOpen = false)} />
 {/if}
 
 {#if modDetectOpen}

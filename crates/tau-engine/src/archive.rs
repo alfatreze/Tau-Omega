@@ -15,9 +15,23 @@ fn u32_at(b: &[u8], i: usize) -> u64 {
     u64::from(u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]))
 }
 
+/// One file the table of contents lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZipEntry {
+    pub name: String,
+    /// Unpacked size and checksum as the table states them.
+    pub bytes: u64,
+    pub crc32: u32,
+}
+
 /// The names of the files inside a ZIP (folders left out), or `None` when it is not a readable ZIP. ZIP64 and
 /// encrypted tables are treated as unreadable: the file then stays as it was without a look inside.
-pub fn zip_names<R: Read + Seek>(mut file: R) -> Option<Vec<String>> {
+pub fn zip_names<R: Read + Seek>(file: R) -> Option<Vec<String>> {
+    Some(zip_entries(file)?.into_iter().map(|e| e.name).collect())
+}
+
+/// [`zip_names`] with what the table says about each file.
+pub fn zip_entries<R: Read + Seek>(mut file: R) -> Option<Vec<ZipEntry>> {
     let len = file.seek(SeekFrom::End(0)).ok()?;
     let from = len.saturating_sub(TAIL);
     file.seek(SeekFrom::Start(from)).ok()?;
@@ -43,7 +57,11 @@ pub fn zip_names<R: Read + Seek>(mut file: R) -> Option<Vec<String>> {
         let name = table.get(at + 46..at + 46 + name_len)?;
         let name = String::from_utf8_lossy(name).replace('\\', "/");
         if !name.ends_with('/') {
-            names.push(name);
+            names.push(ZipEntry {
+                name,
+                bytes: u32_at(&table, at + 24),
+                crc32: u32_at(&table, at + 16) as u32,
+            });
         }
         at += 46 + skip;
     }
@@ -98,6 +116,16 @@ mod tests {
             zip_names(Cursor::new(bytes)).unwrap(),
             ["Roms/Jet Pac.tap", "Roms/Atic Atac.tzx", "readme.txt"]
         );
+    }
+
+    #[test]
+    fn sizes_and_checksums_come_from_the_table() {
+        let mut bytes = zip(&["a.tap"]);
+        let at = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bytes[at + 16..at + 20].copy_from_slice(&0xAABB_CCDDu32.to_le_bytes());
+        bytes[at + 24..at + 28].copy_from_slice(&1234u32.to_le_bytes());
+        let got = zip_entries(Cursor::new(bytes)).unwrap();
+        assert_eq!((got[0].bytes, got[0].crc32), (1234, 0xAABB_CCDD));
     }
 
     #[test]

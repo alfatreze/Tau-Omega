@@ -12,6 +12,7 @@ pub mod durability;
 pub mod enricher;
 pub mod filetypes;
 pub mod filter_1g1r;
+pub mod gamedb;
 pub mod identity;
 pub mod layout;
 pub mod library_source;

@@ -36,6 +36,7 @@
     extract_headers: true,
     compute_hashes: false,
     lookup_hasheous: false,
+    use_game_databases: false,
     auto_link_high_confidence_mods: true,
     prefetch_artwork: false,
   };
@@ -392,6 +393,13 @@
           <small>Sends file fingerprints to hasheous.org to find proper names and covers. Off: nothing about your files is sent.</small>
         </div>
         <ToggleSwitch label="Verify titles online via Hasheous" checked={enrichConfig.lookup_hasheous} on:click={() => toggleEnrichOption('lookup_hasheous')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Use game databases</strong>
+          <small>Lets Library, Files and Imports download No-Intro and TOSEC lists from libretro-database and check your files on this computer. Nothing about your files is sent.</small>
+        </div>
+        <ToggleSwitch label="Use game databases" checked={enrichConfig.use_game_databases} on:click={() => toggleEnrichOption('use_game_databases')} />
       </div>
       <div class="lps-toggle-row">
         <div>
