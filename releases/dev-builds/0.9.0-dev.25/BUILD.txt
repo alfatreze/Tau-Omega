@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.25   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 17:18 WET
+Branch       : explore/core-plugins
+Commit       : 4a15e34   Read Spectrum format signatures and ZIP contents when filing, and suggest a system for a folder from the files beside them
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : 994d1e789df601abedd0984466930d40ec96f3ea734e45bf86270496e3874194  (of Contents/MacOS/tau-omega)
+
+What is in it: (fill in a line or two when sharing this build)
