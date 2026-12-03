@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.26   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 18:20 WET
+Branch       : explore/core-plugins
+Commit       : 8429c6d   Send file fingerprints online only when the user has turned it on, and keep Identify and enrichers from overriding system choices
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : f50849f2c1082c6b2deb903dbfa7555573f9de90c5f8bd9d072412d37d19db02  (of Contents/MacOS/tau-omega)
+
+What is in it: file fingerprints are sent to hasheous.org only when "Verify titles online via Hasheous" is on; Identify and scans keep your system choice.
