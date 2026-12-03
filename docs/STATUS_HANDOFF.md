@@ -1,6 +1,23 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-01): Collapsible rail nav, Library 3-pane variant/art parity & Core ↔ Library Sync
+## LATEST (2026-12-03): core plugins and SpectrumDeck, branch `explore/core-plugins` (worktree `../tau-omega-plugins`)
+
+**Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform
+registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,
+conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV) and the ZXInfo lookup (off by default). Test build
+`releases/dev-builds/0.9.0-dev.18`.
+
+**Next:** card pass on `CARDWRITE` (dry run, snapshot, owner's yes), then on a Pocket: titles, covers, each
+launchable format, converted tapes, `controls.sav` intact. Owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`.
+
+**Hazards:** nothing has been tried on a real card or Pocket. The ZXInfo answer is read from its server source and has
+not been checked against the live service. Converted files are preferred over originals, including WAV guesses
+(marked untested; the user can choose another file). ZXInfo covers and player counts are not fetched.
+
+**Not built:** merging or splitting games by hand; a manual "convert" action when automatic conversion is off; covers
+taken from a game's loading screen. Failed conversions are tried again on each refresh.
+
+## Earlier (2026-12-01): Collapsible rail nav, Library 3-pane variant/art parity & Core ↔ Library Sync
 **State.** `origin/main` sits at `b377f7f`. Local `main` includes `8b0fb74` (Cores Save & Screenshot management actions), `4a49cf3` (Offline Intent queueing & auto-reconciliation, `D-032`), plus:
 - **Collapsible rail-type navigation (`App.svelte` / `NavTree.svelte` / `styles.css`):** Added `[data-testid="nav-rail-toggle"]` collapsing `#sidebar` smoothly (`244px ↔ 68px`, persisted via `tau.nav.railCollapsed`) into a compact icon rail while keeping quick card switching cleanly positioned beside the rail.
 - **3-pane Library with searchable Systems nav, variant grouping, provider art & `GameView` parity (`LibraryView.svelte` / `gameVariants.ts`):** Added a sticky searchable Systems left-nav panel (`[data-testid="lib-systems-nav"]`), automatic base-title grouping (`primaryScore` ranking verified dumps cleanly ahead of hacks/fixes), windowed title list + lazy provider boxart/genres for 8,000+ ROM libraries, `GameArtworkPickerSheet` integration, and tabbed `GameView`-aligned details (`Overview`, `Variants`, `Media`, `Notes` synced via `gameNotesStore`, `Save data`, `Patcher`, `Layer-2 identity`).
