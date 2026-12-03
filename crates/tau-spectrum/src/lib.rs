@@ -4,7 +4,9 @@
 
 pub mod artwork;
 pub mod catalog;
+pub mod cover;
 pub mod ids;
+pub mod publish;
 
 use std::fmt;
 

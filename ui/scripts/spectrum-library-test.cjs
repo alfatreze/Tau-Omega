@@ -1,4 +1,4 @@
-// The SpectrumDeck games screen (D-038): on the core page and as a main-menu entry, its states, and that it only reads.
+// The SpectrumDeck games screen (D-038): on the core page and as a main-menu entry, its states, and sending after a review.
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/spectrum-library-test.cjs
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -45,11 +45,31 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
 
   await view().getByRole('searchbox', { name: 'Search Spectrum games' }).fill('atic');
   assert.equal(await view().getByRole('list', { name: 'Spectrum games' }).getByRole('button').count(), 1); ok('search narrows the list');
-  assert.equal(await view().getByRole('button', { name: /send|sync|write|delete|remove/i }).count(), 0); ok('nothing on the screen writes to the card');
+  const sentArgs = () => p.evaluate(() => window.__spectrumSent ?? null);
+  const dialog = () => p.getByRole('dialog', { name: 'Send games to this card' });
+  const sendButton = () => dialog().getByRole('button', { name: 'Send to card' });
+  await view().getByRole('button', { name: 'Review send\u2026' }).click(); await p.waitForTimeout(400);
+  assert.match((await dialog().innerText()).replace(/\s+/g, ' '), /1 new game, 1 updated.*2 files to copy.*2 new covers.*Games already on the card stay/);
+  assert.match(await dialog().innerText(), /copy only/);
+  assert.equal(await sentArgs(), null); ok('sending starts with a review that writes nothing');
+  await dialog().getByRole('switch', { name: 'Add cover pictures' }).click(); await p.waitForTimeout(400);
+  assert.match(await dialog().innerText(), /0 new covers/);
+  await p.evaluate(() => { window.__spectrumStale = true; });
+  await sendButton().click(); await p.waitForTimeout(500);
+  assert.match(await dialog().getByRole('alert').innerText(), /Review it again/);
+  assert.equal(await sentArgs(), null); ok('a plan that went stale is refused and reviewed again');
+  await sendButton().click(); await p.waitForTimeout(500);
+  assert.equal((await sentArgs()).confirmation, 'plan-false-false');
+  assert.equal(await p.getByRole('dialog').count(), 0); ok('confirming sends the reviewed plan');
 
   await fresh({}, 'unreadable');
   await openCore();
   assert.match(await view().getByRole('alert').innerText(), /cannot read the library on this card/); ok('an unreadable card library is reported and left alone');
+  await view().getByRole('button', { name: 'Review send\u2026' }).click(); await p.waitForTimeout(400);
+  const blockedDialog = p.getByRole('dialog', { name: 'Send games to this card' });
+  assert.equal(await blockedDialog.getByRole('button', { name: 'Send to card' }).isDisabled(), true);
+  await blockedDialog.getByRole('switch', { name: 'Replace the unreadable library' }).click(); await p.waitForTimeout(400);
+  assert.equal(await blockedDialog.getByRole('button', { name: 'Send to card' }).isDisabled(), false); ok('replacing it takes a separate choice');
 
   await fresh({}, 'empty');
   await openCore();

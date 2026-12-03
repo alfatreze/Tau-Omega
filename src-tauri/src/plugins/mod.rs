@@ -1,6 +1,7 @@
 //! Commands for plugin libraries (D-038). A plugin's manifest says which files it takes and where its core reads them;
 //! the code that understands the card files is chosen here by plugin id.
 
+mod publish;
 mod spectrum;
 
 use std::{collections::BTreeMap, fs, path::Path};
@@ -9,11 +10,13 @@ use tau_engine::{
     identity,
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
-    variants::{self, CardEntry, CardLibrary, LibraryView},
+    variants::{
+        self, CardEntry, CardLibrary, LibraryView, PublishOptions, PublishPlan, PublishReport,
+    },
 };
 use tau_host::HostStore;
 
-use crate::{ErrorCode, TauError, host_cmds::HostState};
+use crate::{ErrorCode, TauError, begin_card_write, host_cmds::HostState, install_backup_root};
 
 fn failed(message: impl ToString) -> TauError {
     TauError {
@@ -164,6 +167,55 @@ pub fn plugin_library_refresh(
     card: Option<String>,
 ) -> Result<LibraryView, TauError> {
     refresh(&state.store, &plugin_id, card.as_deref())
+}
+
+fn only_spectrum(plugin_id: &str) -> Result<(), TauError> {
+    if plugin_id == "spectrumdeck" {
+        Ok(())
+    } else {
+        Err(TauError {
+            code: ErrorCode::NotFound,
+            message: format!("{plugin_id} cannot send a library to a card"),
+        })
+    }
+}
+
+/// What sending the library to the card would do. Writes nothing to the card.
+#[tauri::command(async)]
+pub fn plugin_publish_plan(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: String,
+    options: PublishOptions,
+) -> Result<PublishPlan, TauError> {
+    only_spectrum(&plugin_id)?;
+    let covers = publish::artwork_covers(&app)?;
+    publish::plan(&state.store, &card, &options, &covers)
+}
+
+/// Carries out a reviewed plan.
+#[tauri::command(async)]
+pub fn plugin_publish_execute(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: String,
+    options: PublishOptions,
+    confirmation: String,
+) -> Result<PublishReport, TauError> {
+    only_spectrum(&plugin_id)?;
+    let covers = publish::artwork_covers(&app)?;
+    let _write = begin_card_write(&app, &card)?;
+    let backups = install_backup_root(&app)?.join("spectrumdeck");
+    publish::execute(
+        &state.store,
+        &card,
+        &options,
+        &covers,
+        &confirmation,
+        &backups,
+    )
 }
 
 #[cfg(test)]

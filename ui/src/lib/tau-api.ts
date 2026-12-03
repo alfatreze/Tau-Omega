@@ -308,6 +308,10 @@ export const corePluginsList = () =>
   invoke<import('./generated').PluginManifest[]>('core_plugins_list');
 export const pluginLibraryRefresh = (pluginId: string, card: string | null) =>
   invoke<import('./generated').LibraryView>('plugin_library_refresh', { pluginId, card });
+export const pluginPublishPlan = (pluginId: string, card: string, options: import('./generated').PublishOptions) =>
+  invoke<import('./generated').PublishPlan>('plugin_publish_plan', { pluginId, card, options });
+export const pluginPublishExecute = (pluginId: string, card: string, options: import('./generated').PublishOptions, confirmation: string) =>
+  invoke<import('./generated').PublishReport>('plugin_publish_execute', { pluginId, card, options, confirmation });
 export const librarySourcesList = () =>
   invoke<import('./generated').LibrarySourceConfig[]>('library_sources_list');
 export const librarySourcesUpsert = (source: import('./generated').LibrarySourceConfig) =>

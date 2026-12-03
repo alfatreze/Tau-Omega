@@ -1,12 +1,15 @@
 <script lang="ts">
   // The SpectrumDeck library (D-038): the user's Spectrum files grouped into games, the file of each that would be sent,
-  // and what the open card already holds. Nothing on this screen writes to a card.
+  // and what the open card already holds. Writing to the card happens only through the reviewed send dialog.
   import { Badge, Button, EmptyState, Input } from '@ui';
   import { errorMessage } from './backend';
   import type { GameView, LibraryView, ReleaseView } from './generated';
+  import SpectrumSendModal from './SpectrumSendModal.svelte';
   import { pluginLibraryRefresh } from './tau-api';
 
   export let card = '';
+
+  let sending = false;
 
   let library: LibraryView | null = null;
   let loading = true;
@@ -63,7 +66,12 @@
       <p>{library ? count(library.games.length, 'game') : 'Your Spectrum games'}</p>
       {#if cardLine}<p class="spec-note">{cardLine}</p>{/if}
     </div>
-    <Button variant="secondary" size="sm" disabled={loading} on:click={() => load(card)}>{loading ? 'Reading…' : 'Refresh'}</Button>
+    <div class="spec-actions">
+      <Button variant="secondary" size="sm" disabled={loading} on:click={() => load(card)}>{loading ? 'Reading…' : 'Refresh'}</Button>
+      {#if card && library?.games.length}
+        <Button variant="primary" size="sm" disabled={loading} on:click={() => (sending = true)}>Review send…</Button>
+      {/if}
+    </div>
   </div>
 
   {#if error}<p class="spec-warn" role="alert">{error}</p>{/if}
@@ -126,6 +134,10 @@
   {/if}
 </section>
 
+{#if sending}
+  <SpectrumSendModal {card} onClose={() => (sending = false)} onSent={() => { sending = false; void load(card); }} />
+{/if}
+
 <style>
   .spec {
     display: flex;
@@ -138,6 +150,10 @@
     justify-content: space-between;
     align-items: flex-start;
     gap: 12px;
+  }
+  .spec-actions {
+    display: flex;
+    gap: 8px;
   }
   .spec-head p,
   .spec-warn,

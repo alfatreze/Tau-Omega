@@ -461,3 +461,63 @@ pub fn view(
     });
     games
 }
+
+/// What the user chose for sending a library to a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PublishOptions {
+    /// Add cover pictures for games the card has none for.
+    pub covers: bool,
+    /// Put a new library over one Omega cannot read, after backing it up.
+    pub replace_unreadable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PublishFile {
+    /// Relative to the card.
+    pub rel_path: String,
+    pub title: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub bytes: u64,
+    /// Copied, but the core cannot start it from its library.
+    pub copy_only: bool,
+}
+
+/// What sending would do. Nothing has been written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PublishPlan {
+    /// Send this back to carry the plan out; it changes if anything it was built from changes.
+    pub plan_id: String,
+    pub games_added: u32,
+    pub games_updated: u32,
+    pub covers_added: u32,
+    pub files: Vec<PublishFile>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub bytes_to_write: u64,
+    /// The card's library files will be rewritten.
+    pub writes_library: bool,
+    /// Why the card's library cannot be read, when it cannot.
+    pub unreadable: Option<String>,
+    /// Reasons the plan cannot be carried out.
+    pub blockers: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PublishReport {
+    pub files_copied: u32,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub bytes_written: u64,
+    pub backup_dir: Option<String>,
+}

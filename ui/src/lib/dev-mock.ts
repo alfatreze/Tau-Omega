@@ -79,6 +79,23 @@ const mockSpectrumLibrary = (card: string): import('./generated').LibraryView =>
   const state: import('./generated').CardLibrary = !card ? { state: 'no_card' } : mode === 'unreadable' ? { state: 'unreadable', problem: 'catalog checksum mismatch' } : mode === 'empty' ? { state: 'empty' } : { state: 'present', games: 3, files: 4, only_on_card: 2 };
   return { games: mode === 'empty' ? [] : games, unidentified: mode === 'empty' ? 0 : 1, card: state };
 };
+const mockSpectrumPlan = (options: import('./generated').PublishOptions): import('./generated').PublishPlan => {
+  const mode = (window as unknown as { __spectrum?: string }).__spectrum;
+  const unreadable = mode === 'unreadable';
+  const blocked = unreadable && !options.replace_unreadable;
+  return {
+    plan_id: `plan-${options.covers}-${options.replace_unreadable}`,
+    games_added: 1, games_updated: 1, covers_added: options.covers ? 2 : 0,
+    files: [
+      { rel_path: 'Assets/spectrumdeck/common/Games/Manic Miner [0badcafe].tzx', title: 'Manic Miner', bytes: 49152, copy_only: false },
+      { rel_path: 'Assets/spectrumdeck/common/Games/Atic Atac [1badcafe].trd', title: 'Atic Atac', bytes: 655360, copy_only: true },
+    ],
+    bytes_to_write: 720000, writes_library: true,
+    unreadable: unreadable ? 'catalog checksum mismatch' : null,
+    blockers: blocked ? ['Omega cannot read the library on this card. Choose to replace it (it is backed up first) or leave it.'] : [],
+    notes: ['1 file is copied but will not appear in the core\u2019s library, which cannot start that kind of file yet.'],
+  };
+};
 const coresTreeMock = () => {
   if ((globalThis as { __device?: string }).__device === 'game_bub') {
     return [
@@ -1618,6 +1635,13 @@ const handlers: Record<string, (args: any) => unknown> = {
   activity_advance_stage: () => null,
   core_plugins_list: () => corePlugins,
   plugin_library_refresh: (a) => mockSpectrumLibrary(a.card ? String(a.card) : ''),
+  plugin_publish_plan: (a) => mockSpectrumPlan(a.options as import('./generated').PublishOptions),
+  plugin_publish_execute: (a) => {
+    const w = window as unknown as { __spectrumStale?: boolean; __spectrumSent?: unknown };
+    if (w.__spectrumStale) { w.__spectrumStale = false; throw { code: 35, message: 'The card or your files changed after this was reviewed. Review it again.' }; }
+    w.__spectrumSent = a;
+    return { files_copied: 2, bytes_written: 99000, backup_dir: '/backups/spectrumdeck/abc' };
+  },
   library_sources_list: () => mockLibrarySources,
   library_sources_upsert: (a) => {
     const src = a.source as import('./generated').LibrarySourceConfig;
