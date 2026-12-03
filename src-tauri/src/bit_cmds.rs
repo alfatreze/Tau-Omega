@@ -401,7 +401,7 @@ pub fn bit_queue_to_card(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.rom", item.title));
-        let norm_plat = normalize_platform_id(item.platform_id.as_deref().unwrap_or("other"));
+        let norm_plat = platforms::canonical_id(item.platform_id.as_deref().unwrap_or("other"));
         let raw_dest = match target_id.as_str() {
             "gamebub" => format!("roms/{norm_plat}/{filename}"),
             "dspico" => format!("Games/{filename}"),
@@ -811,7 +811,7 @@ fn match_vault_games(
     let plat_filter: BTreeSet<String> = intent
         .platform_ids
         .iter()
-        .map(|p| normalize_platform_id(p))
+        .map(|p| platforms::canonical_id(p))
         .collect();
 
     let mut matched: Vec<BitMatchedGame> = Vec::new();
@@ -826,7 +826,7 @@ fn match_vault_games(
             continue;
         }
 
-        let norm_plat = normalize_platform_id(it.platform_id.as_deref().unwrap_or("other"));
+        let norm_plat = platforms::canonical_id(it.platform_id.as_deref().unwrap_or("other"));
         if !plat_filter.is_empty() && !plat_filter.contains(&norm_plat) {
             continue;
         }
@@ -961,7 +961,7 @@ fn inspect_cores_for_matches(
         let view = tau_core::gamebub::inspect_card(Path::new(&target.card_key));
         let mut set = BTreeSet::new();
         for c in view.cores {
-            let cid = normalize_platform_id(
+            let cid = platforms::canonical_id(
                 c.core
                     .id
                     .strip_prefix("gamebub-")
@@ -977,12 +977,12 @@ fn inspect_cores_for_matches(
                 for node in nodes {
                     let enabled_count = node.cores.iter().filter(|c| !c.disabled).count();
                     if enabled_count > 0 {
-                        set.insert(normalize_platform_id(&node.platform.id));
+                        set.insert(platforms::canonical_id(&node.platform.id));
                         for core in &node.cores {
                             if !core.disabled {
-                                set.insert(normalize_platform_id(&core.platform));
+                                set.insert(platforms::canonical_id(&core.platform));
                                 for p in &core.platforms {
-                                    set.insert(normalize_platform_id(p));
+                                    set.insert(platforms::canonical_id(p));
                                 }
                             }
                         }
@@ -1111,37 +1111,12 @@ fn inspect_cores_for_matches(
 
 fn catalog_core_matches_platform(core: &CatalogCore, norm_plat: &str) -> bool {
     if !core.platform_id.trim().is_empty()
-        && normalize_platform_id(&core.platform_id) == norm_plat
+        && platforms::canonical_id(&core.platform_id) == norm_plat
     {
         return true;
     }
     let id_tail = core.id.rsplit('.').next().unwrap_or(&core.id);
-    normalize_platform_id(id_tail) == norm_plat
-}
-
-fn normalize_platform_id(raw: &str) -> String {
-    let lc = raw.trim().to_ascii_lowercase();
-    match lc.as_str() {
-        "gameboy" => "gb".to_string(),
-        "gameboycolor" => "gbc".to_string(),
-        "gameboyadvance" => "gba".to_string(),
-        "supernintendo" | "sfc" => "snes".to_string(),
-        "famicom" => "nes".to_string(),
-        "megadrive" | "md" => "genesis".to_string(),
-        "tg16" | "pcengine" => "pce".to_string(),
-        "gamegear" => "gg".to_string(),
-        "mastersystem" => "sms".to_string(),
-        "ngpc" => "ngp".to_string(),
-        "wsc" => "ws".to_string(),
-        "nintendo ds" => "nds".to_string(),
-        _ => {
-            if let Some(spec) = platforms::find(&lc) {
-                spec.id.to_string()
-            } else {
-                lc
-            }
-        }
-    }
+    platforms::canonical_id(id_tail) == norm_plat
 }
 
 fn normalize_target_id(raw: &str) -> String {

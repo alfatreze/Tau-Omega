@@ -130,12 +130,6 @@ pub struct GameBubDriver;
 static POCKET_DRIVER: AnaloguePocketDriver = AnaloguePocketDriver;
 static GAMEBUB_DRIVER: GameBubDriver = GameBubDriver;
 
-fn canonicalize_platform_id(id: &str) -> String {
-    platforms::find(id)
-        .map(|p| p.id.to_string())
-        .unwrap_or_else(|| id.to_ascii_lowercase())
-}
-
 fn pocket_rom_slot(detail: &corehub::CoreDetail) -> Option<RomDestination> {
     let slot = detail
         .slots
@@ -196,7 +190,7 @@ impl SystemDriver for AnaloguePocketDriver {
             for c in node.cores {
                 let platform_ids = if c.platforms.is_empty() {
                     if !c.platform.is_empty() && c.platform != corehub::NO_PLATFORM {
-                        vec![canonicalize_platform_id(&c.platform)]
+                        vec![platforms::canonical_id(&c.platform)]
                     } else {
                         Vec::new()
                     }
@@ -204,7 +198,7 @@ impl SystemDriver for AnaloguePocketDriver {
                     c.platforms
                         .iter()
                         .filter(|p| !p.is_empty() && p.as_str() != corehub::NO_PLATFORM)
-                        .map(|p| canonicalize_platform_id(p))
+                        .map(|p| platforms::canonical_id(p))
                         .collect()
                 };
                 out.push(CoreSummary {
@@ -231,7 +225,7 @@ impl SystemDriver for AnaloguePocketDriver {
             .platforms
             .iter()
             .filter(|p| !p.id.is_empty() && p.id != corehub::NO_PLATFORM)
-            .map(|p| canonicalize_platform_id(&p.id))
+            .map(|p| platforms::canonical_id(&p.id))
             .collect();
         let raw_pid = detail
             .platforms
@@ -308,7 +302,7 @@ impl SystemDriver for AnaloguePocketDriver {
         {
             return Some(dest);
         }
-        let pid = canonicalize_platform_id(platform_id);
+        let pid = platforms::canonical_id(platform_id);
         let spec = platforms::find(&pid)?;
         Some(RomDestination {
             base_rel: format!("Assets/{}/common", spec.id),
@@ -521,7 +515,7 @@ impl SystemDriver for GameBubDriver {
         {
             return p.rom_destination;
         }
-        let pid = canonicalize_platform_id(platform_id);
+        let pid = platforms::canonical_id(platform_id);
         let exts = platforms::find(&pid)
             .map(|s| s.extensions.iter().map(|e| (*e).to_string()).collect())
             .unwrap_or_default();

@@ -2042,28 +2042,12 @@ pub fn vault_revert_ppf_mod(
     Ok(recipe)
 }
 
-fn norm_plat_filter(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "sfc" | "super_famicom" | "superfamicom" => "snes".into(),
-        "md" | "megadrive" => "genesis".into(),
-        "psx" | "playstation" => "ps1".into(),
-        "famicom" => "nes".into(),
-        "gamegear" => "gg".into(),
-        "master_system" => "sms".into(),
-        "tg16" | "pcecd" | "pce_cd" => "pce".into(),
-        "mega_cd" => "megacd".into(),
-        "n3ds" | "nintendo3ds" => "3ds".into(),
-        "nsw" | "nintendoswitch" => "switch".into(),
-        other => other.into(),
-    }
-}
-
 fn checksum_oracle_for_source(source_location: &str, item: &VaultItemRecord) -> Option<bool> {
     if item.bytes == 0 || item.bytes > 16 * 1024 * 1024 {
         return None;
     }
     let plat = item.platform_id.as_deref()?;
-    let canon = norm_plat_filter(plat);
+    let canon = platforms::library_family(plat);
     if !matches!(canon.as_str(), "snes" | "gb" | "gbc" | "genesis" | "32x") {
         return None;
     }
@@ -2089,7 +2073,7 @@ fn run_mod_detection_for_source(
     let want_plat = platform_id
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(norm_plat_filter);
+        .map(platforms::library_family);
 
     let mut scoped: Vec<VaultItemRecord> = all
         .into_iter()
@@ -2098,7 +2082,7 @@ fn run_mod_detection_for_source(
             Some(wp) => it
                 .platform_id
                 .as_deref()
-                .is_some_and(|p| norm_plat_filter(p) == wp),
+                .is_some_and(|p| platforms::library_family(p) == wp),
             None => true,
         })
         .collect();

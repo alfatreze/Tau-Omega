@@ -932,37 +932,97 @@ pub const PLATFORMS: &[PlatformSpec] = &[
     },
 ];
 
+/// Other spellings of the registry's ids, from cores, packs, folder names and earlier versions of Omega (D-035).
+/// The interface reads them from `ui/src/lib/generated/platformAliases.json`.
+pub const ALIASES: &[(&str, &str)] = &[
+    ("gameboy", "gb"),
+    ("gameboycolor", "gbc"),
+    ("gameboyadvance", "gba"),
+    ("nintendo ds", "nds"),
+    ("vb", "virtualboy"),
+    ("pokemonmini", "poke_mini"),
+    ("pokemon_mini", "poke_mini"),
+    ("pokemini", "poke_mini"),
+    ("gamegear", "gg"),
+    ("game_gear", "gg"),
+    ("ws", "wonderswan"),
+    ("wsc", "wonderswan"),
+    ("famicom", "nes"),
+    ("supernintendo", "snes"),
+    ("sfc", "snes"),
+    ("super_famicom", "snes"),
+    ("superfamicom", "snes"),
+    ("nintendo_64", "n64"),
+    ("gc", "gamecube"),
+    ("ngc", "gamecube"),
+    ("n3ds", "3ds"),
+    ("nintendo3ds", "3ds"),
+    ("nsw", "switch"),
+    ("nintendoswitch", "switch"),
+    ("master_system", "sms"),
+    ("mastersystem", "sms"),
+    ("megadrive", "genesis"),
+    ("mega_drive", "genesis"),
+    ("md", "genesis"),
+    ("sega32x", "32x"),
+    ("segacd", "megacd"),
+    ("mega_cd", "megacd"),
+    ("playstation", "psx"),
+    ("ps1", "psx"),
+    ("ps", "psx"),
+    ("tg16", "pce"),
+    ("pcengine", "pce"),
+    ("pc_engine", "pce"),
+    ("supergrafx", "sgx"),
+    ("tgcd", "pcecd"),
+    ("pce_cd", "pcecd"),
+    ("turbografx_cd", "pcecd"),
+    ("atari2600", "2600"),
+    ("a2600", "2600"),
+    ("atari5200", "5200"),
+    ("a5200", "5200"),
+    ("atari7800", "7800"),
+    ("a7800", "7800"),
+    ("neogeo", "ng"),
+    ("ngmvs", "ng"),
+    ("ngaes", "ng"),
+    ("aes", "ng"),
+    ("mvs", "ng"),
+    ("cpc", "amstrad"),
+    ("zx", "zxspectrum"),
+    ("ao486", "dos"),
+    ("486pc", "dos"),
+    ("mame", "arcade"),
+    ("fba", "arcade"),
+    ("fbneo", "arcade"),
+    ("cps1", "arcade"),
+    ("cps2", "arcade"),
+];
+
 /// Looks up a canonical platform by ID or common alias (case-insensitive).
 pub fn find(id: &str) -> Option<&'static PlatformSpec> {
     let lower = id.trim().to_ascii_lowercase();
-    let canonical = match lower.as_str() {
-        "gameboy" => "gb",
-        "gameboycolor" => "gbc",
-        "gameboyadvance" => "gba",
-        "supernintendo" => "snes",
-        "n3ds" | "nintendo3ds" => "3ds",
-        "gc" | "ngc" => "gamecube",
-        "nsw" | "nintendoswitch" => "switch",
-        "playstation" | "ps1" => "psx",
-        "atari2600" => "2600",
-        "atari5200" => "5200",
-        "atari7800" => "7800",
-        "megadrive" => "genesis",
-        "sega32x" => "32x",
-        "segacd" => "megacd",
-        "gamegear" => "gg",
-        "tg16" => "pce",
-        "supergrafx" => "sgx",
-        "pokemonmini" => "poke_mini",
-        "cpc" => "amstrad",
-        "ao486" => "dos",
-        "ws" | "wsc" => "wonderswan",
-        "zx" => "zxspectrum",
-        "neogeo" => "ng",
-        "mame" | "cps1" | "cps2" => "arcade",
-        other => other,
-    };
+    let canonical = ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == lower)
+        .map_or(lower.as_str(), |(_, id)| id);
     PLATFORMS.iter().find(|p| p.id == canonical)
+}
+
+/// The one spelling of a platform id: the registry's when it knows the platform, else the text in lower case.
+pub fn canonical_id(raw: &str) -> String {
+    find(raw).map_or_else(
+        || raw.trim().to_ascii_lowercase(),
+        |spec| spec.id.to_string(),
+    )
+}
+
+/// The platform a library groups a game under: the CD add-on of the PC Engine is filed with the console.
+pub fn library_family(raw: &str) -> String {
+    match canonical_id(raw).as_str() {
+        "pcecd" => "pce".into(),
+        other => other.into(),
+    }
 }
 
 /// Infers a canonical platform from a core's ID, display name, or accepted ROM file extensions.

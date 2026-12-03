@@ -487,7 +487,7 @@ fn parse_lynx_7800(bytes: &[u8]) -> Option<RomHeaderInfo> {
     }
     if bytes.len() >= 128 && &bytes[1..10] == b"ATARI7800" {
         return Some(RomHeaderInfo {
-            platform_id: Some("a7800".into()),
+            platform_id: Some("7800".into()),
             internal_id: None,
             internal_title: clean_ascii(&bytes[17..49]),
             maker_code: Some("Atari".into()),

@@ -1,4 +1,4 @@
-//! Records the platform ids, extensions and aliases as they are before the registry is unified (D-035).
+//! The platform registry's ids, extensions and aliases (D-035).
 //! A later change to any of these must change this file on purpose.
 
 use tau_engine::platforms;
@@ -36,9 +36,15 @@ fn aliases_resolve_to_the_same_ids() {
     ] {
         assert_eq!(platforms::find(alias).map(|p| p.id), Some(id), "{alias}");
     }
-    // Spellings the interface catalogue uses that the registry does not know yet.
-    for unknown in ["vb", "a2600", "mega_cd", "ps"] {
-        assert!(platforms::find(unknown).is_none(), "{unknown}");
+    // Spellings the interface catalogue used before it followed the registry.
+    for (alias, id) in [
+        ("vb", "virtualboy"),
+        ("a2600", "2600"),
+        ("mega_cd", "megacd"),
+        ("ps", "psx"),
+        ("a7800", "7800"),
+    ] {
+        assert_eq!(platforms::canonical_id(alias), id, "{alias}");
     }
 }
 
@@ -56,4 +62,43 @@ fn core_inference_is_unchanged() {
     );
     assert_eq!(infer("x.SegaCD", "Sega CD", &["chd"]), Some("megacd"));
     assert_eq!(infer("x.Y", "Y", &["bin"]), None);
+}
+
+#[test]
+fn every_alias_points_at_a_platform_and_is_not_one_itself() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (alias, id) in platforms::ALIASES {
+        assert!(
+            platforms::all().iter().any(|p| p.id == *id),
+            "{alias} -> {id}"
+        );
+        assert!(
+            !platforms::all().iter().any(|p| p.id == *alias),
+            "{alias} is also an id"
+        );
+        assert!(seen.insert(*alias), "{alias} twice");
+    }
+}
+
+/// The interface reads the aliases from this file. Regenerate with `UPDATE_GENERATED=1 cargo test -p tau-engine`.
+#[test]
+fn generated_alias_file_is_current() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ui/src/lib/generated/platformAliases.json"
+    );
+    let rows: Vec<String> = platforms::ALIASES
+        .iter()
+        .map(|(alias, id)| format!("  \"{alias}\": \"{id}\""))
+        .collect();
+    let want = format!("{{\n{}\n}}\n", rows.join(",\n"));
+    if std::env::var_os("UPDATE_GENERATED").is_some() {
+        std::fs::write(path, &want).unwrap();
+    }
+    let got = std::fs::read_to_string(path).unwrap_or_default();
+    assert_eq!(
+        got.replace("\r\n", "\n"),
+        want,
+        "run UPDATE_GENERATED=1 cargo test -p tau-engine"
+    );
 }
