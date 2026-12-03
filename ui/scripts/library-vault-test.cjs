@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { openGame } = require('./lib-nav.cjs');
 
 const findBrowser = () => {
   for (const p of [
@@ -42,22 +43,20 @@ const ok = (msg) => {
   await p.locator('#libv-title').waitFor({ state: 'visible' });
   ok('Library vault view opens from main sidebar');
 
-  // Filter by SNES platform & verify headerless SMC identity evidence
-  await p.locator('[data-testid="lib-systems-nav"] [data-system-id="snes"]').click();
-  const detailTitle = await p.locator('#libv-detail-title').innerText();
-  assert.ok(detailTitle.includes('Chrono Trigger'), 'Filtered SNES item shown');
+  // Open the SNES game & verify headerless SMC identity evidence
+  await openGame(p, 'snes', 'Chrono Trigger');
   const factsText = await p.locator('.libv-card', { hasText: 'Layer-2 content identity' }).locator('.libv-facts').innerText();
   assert.ok(factsText.includes('headerless_smc'), 'Layer-2 headerless hash method displayed');
   assert.ok(factsText.includes('2d201c90'), 'Headerless CRC32 displayed');
-  ok('Platform filter and Layer-2 headerless hash identity render cleanly');
+  ok('Platform page and Layer-2 headerless hash identity render cleanly');
 
   // Preview and apply non-destructive patch inside LibraryView (Patcher tab)
-  await p.locator('[data-testid="lib-systems-nav"] button', { hasText: 'All systems' }).click();
+  await openGame(p, 'gba', 'Golden Sun');
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: 'Patcher' }).click();
   await p.locator('input[aria-label="Patch file path"]').fill('/patches/Reloaded.bps');
   await p.locator('button', { hasText: /^Preview$/ }).click();
   await p.locator('.patch-preview').waitFor({ state: 'visible' });
-  await p.locator('button', { hasText: 'Create patched ROM' }).click();
+  await p.locator('button', { hasText: 'Create & link mod' }).click();
   await p.locator('.drv-list li').first().waitFor({ state: 'visible' });
   ok('Non-destructive patch preview and derivation creation work in LibraryView');
 

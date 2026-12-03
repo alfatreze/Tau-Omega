@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { toPlatforms, openPlatform, openGame } = require('./lib-nav.cjs');
 
 const findBrowser = () => {
   for (const p of [
@@ -42,10 +43,7 @@ const ok = (msg) => {
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
 
-  const goldenRow = p.locator('[data-testid="libv-title-row"]', { hasText: 'Golden Sun' });
-  await goldenRow.waitFor({ state: 'visible' });
-  await goldenRow.click();
-  await p.locator('#libv-detail-title', { hasText: 'Golden Sun' }).waitFor({ state: 'visible' });
+  await openGame(p, 'gba', 'Golden Sun');
 
   const detailTabs = p.getByRole('tablist', { name: 'Library game sections' });
   await detailTabs.waitFor({ state: 'visible' });
@@ -69,33 +67,42 @@ const ok = (msg) => {
   await libNotesCard.getByText(noteText).waitFor({ state: 'visible' });
   ok('Library detail tabs (Overview, Variants, Media, Notes) work and save a local note on Golden Sun');
 
-  // 2. Multi-select 2 titles -> Send to card / core… -> toggle variant mode -> Queue for reconnect & Send now
-  await p.locator('input[data-testid="libv-select-title"][aria-label="Select Golden Sun"]').check();
-  await p.locator('input[data-testid="libv-select-title"][aria-label="Select Mario Kart DS"]').check();
-
-  const batchBar = p.locator('[data-testid="libv-batch-bar"]');
-  await batchBar.waitFor({ state: 'visible' });
-  assert.ok((await batchBar.innerText()).includes('2 selected'));
-  await batchBar.getByRole('button', { name: 'Send to card / core…' }).click();
+  // 2. Select games on a platform page -> Send to card / core… -> toggle variant mode -> Queue for reconnect
+  await openPlatform(p, 'nds');
+  const detail = p.locator('[data-testid="lib-platform-detail"]');
+  await detail.getByRole('button', { name: 'Select games' }).click();
+  await detail.getByRole('button', { name: 'Select Mario Kart DS' }).or(detail.getByRole('checkbox', { name: 'Select Mario Kart DS' })).first().click();
+  const selBar = detail.getByRole('region', { name: 'Selection actions' });
+  assert.ok((await selBar.innerText()).includes('1 selected'));
+  await selBar.getByRole('button', { name: 'Send 1 to card / core…' }).click();
 
   const sendModal = p.locator('[data-testid="library-send-modal"]');
   await sendModal.waitFor({ state: 'visible' });
-  assert.ok((await sendModal.locator('.lsm-summary').innerText()).includes('2 files'), 'Primary mode defaults to 2 files');
+  assert.match(await sendModal.locator('.lsm-summary').innerText(), /\b1 file\b/, 'Primary mode defaults to 1 file');
 
   await sendModal.locator('input[name="lsm-vmode"][value="all"]').check();
-  assert.ok((await sendModal.locator('.lsm-summary').innerText()).includes('3 files'), 'All variants mode includes 3 files');
+  assert.ok((await sendModal.locator('.lsm-summary').innerText()).includes('2 files'), 'All variants mode includes 2 files');
   await sendModal.locator('input[name="lsm-vmode"][value="primary"]').check();
-  assert.ok((await sendModal.locator('.lsm-summary').innerText()).includes('2 files'));
+  assert.match(await sendModal.locator('.lsm-summary').innerText(), /\b1 file\b/);
 
   await p.getByRole('button', { name: 'Queue for reconnect' }).click();
   await sendModal.waitFor({ state: 'hidden' });
+
+  // A second title from another platform, queued from its game page
+  await openGame(p, 'gba', 'Golden Sun');
+  await p.locator('.hero-actions').getByRole('button', { name: 'Send to card / core…' }).click();
+  await sendModal.waitFor({ state: 'visible' });
+  await p.getByRole('button', { name: 'Queue for reconnect' }).click();
+  await sendModal.waitFor({ state: 'hidden' });
+
+  await toPlatforms(p);
   const queueList = p.locator('[data-testid="offline-intent-queue-list"]');
   await queueList.waitFor({ state: 'visible' });
   assert.ok((await queueList.locator('[data-testid="queued-intent-row"]').count()) >= 2, 'Queued intents appear in list');
-  ok('Multi-select batch Send modal toggles Primary vs All variants and queues offline intents');
+  ok('Platform selection toggles Primary vs All variants and queued sends from two platforms are listed');
 
   // Send Chrono Trigger immediately to connected card (leaving Golden Sun untouched for step 3 pull check)
-  await p.locator('[data-testid="libv-title-row"]', { hasText: 'Chrono Trigger' }).click();
+  await openGame(p, 'snes', 'Chrono Trigger');
   await p.locator('.hero-actions').getByRole('button', { name: 'Send to card / core…' }).click();
   await sendModal.waitFor({ state: 'visible' });
   assert.ok((await sendModal.innerText()).includes('Connected'), 'Target card shows Connected badge');
@@ -103,7 +110,7 @@ const ok = (msg) => {
   assert.equal(await sendNowBtn.isDisabled(), false, 'Send to card now enabled when connected');
   await sendNowBtn.click();
   await sendModal.waitFor({ state: 'hidden' });
-  await p.locator('.libv-notice[role="status"]', { hasText: /Sent to/ }).waitFor({ state: 'visible' });
+  await p.locator('.libv-notice[role="status"]', { hasText: /Sent to/ }).first().waitFor({ state: 'visible' });
   ok('Send to card now executes immediate transfer on a connected card');
 
   // 3. Navigate to Cores -> Game Boy Advance -> Spiritualized.GBA

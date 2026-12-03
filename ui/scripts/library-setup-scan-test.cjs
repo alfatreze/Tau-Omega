@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { toPlatforms, openPlatform, openGame } = require('./lib-nav.cjs');
 
 const findBrowser = () => {
   for (const p of [
@@ -80,29 +81,28 @@ const ok = (msg) => {
   ok('Pause scan transitions full-view scan to Paused state with Resume scan control');
 
   await scanFull.getByRole('button', { name: 'Resume scan' }).click();
-  const libSummary = p.locator('.libv-summary');
-  await libSummary.filter({ hasText: '3 titles' }).waitFor({ state: 'visible', timeout: 8000 });
-  const populatedText = await p.locator('.libv-list').innerText();
-  assert.ok(populatedText.includes('Golden Sun'), 'Resumed scan finishes and populates Library items');
+  const browserView = p.locator('[data-testid="lib-platform-browser"]');
+  await browserView.filter({ hasText: '3 titles' }).waitFor({ state: 'visible', timeout: 8000 });
+  await openGame(p, 'gba', 'Golden Sun');
   ok('Resume scan completes cleanly into populated Library (3 titles / Golden Sun)');
 
-  // b2) Searchable Systems left nav
-  const sysNav = p.locator('[data-testid="lib-systems-nav"]');
-  await sysNav.waitFor({ state: 'visible' });
-  await sysNav.getByLabel('Search systems').fill('snes');
-  await sysNav.locator('[data-system-id="snes"]').waitFor({ state: 'visible' });
-  assert.equal(await sysNav.locator('[data-system-id="gba"]').count(), 0, 'Search filters out non-matching systems');
-  await sysNav.locator('[data-system-id="snes"]').click();
-  await p.locator('#libv-detail-title', { hasText: 'Chrono Trigger' }).waitFor({ state: 'visible' });
-  await sysNav.getByLabel('Search systems').fill('');
-  await sysNav.locator('button', { hasText: 'All systems' }).click();
-  ok('Searchable Systems left nav filters systems, selects SNES Chrono Trigger, and restores All systems');
+  // b2) Searchable platform browser
+  await toPlatforms(p);
+  const search = p.locator('[data-testid="lp-search"]').getByRole('searchbox').or(p.locator('input[data-testid="lp-search"], [data-testid="lp-search"] input')).first();
+  await search.fill('super');
+  await p.locator('[data-platform-id="snes"]').first().waitFor({ state: 'visible' });
+  assert.equal(await p.locator('[data-platform-id="gba"]').count(), 0, 'Search filters out non-matching platforms');
+  await openGame(p, 'snes', 'Chrono Trigger');
+  await toPlatforms(p);
+  if ((await search.inputValue()) !== '') await search.fill('');
+  await p.locator('[data-platform-id="gba"]').first().waitFor({ state: 'visible' });
+  ok('Platform search filters platforms, opens SNES Chrono Trigger, and restores all platforms');
 
   // b3) Automatic title/variant detection & provider art/metadata
-  const mkRow = p.locator('[data-testid="libv-title-row"]', { hasText: 'Mario Kart DS' });
-  await mkRow.waitFor({ state: 'visible' });
-  assert.ok((await mkRow.innerText()).includes('2 variants'), 'Mario Kart DS row shows 2 variants badge');
-  await mkRow.click();
+  await openPlatform(p, 'nds');
+  const detail = p.locator('[data-testid="lib-platform-detail"]');
+  assert.ok((await detail.innerText()).includes('2 variants'), 'Mario Kart DS shows 2 variants');
+  await openGame(p, 'nds', 'Mario Kart DS');
 
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Variants/ }).click();
   const variantsCard = p.locator('[data-testid="libv-variants"]');
@@ -116,14 +116,7 @@ const ok = (msg) => {
 
   await p.waitForFunction(() => {
     const heroImg = document.querySelector('.hero-cover img');
-    const thumbImgs = [...document.querySelectorAll('.libv-thumb img')];
-    return (
-      heroImg instanceof HTMLImageElement &&
-      heroImg.complete &&
-      heroImg.naturalWidth > 0 &&
-      thumbImgs.length > 0 &&
-      thumbImgs.every((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)
-    );
+    return heroImg instanceof HTMLImageElement && heroImg.complete && heroImg.naturalWidth > 0;
   });
   const heroPillsText = await p.locator('.hero-pills').innerText();
   assert.ok(heroPillsText.includes('Racing') && heroPillsText.includes('Nintendo EAD'), `Expected provider metadata in hero-pills, got: ${heroPillsText}`);
@@ -138,7 +131,7 @@ const ok = (msg) => {
   await scanFull.waitFor({ state: 'visible' });
   await scanFull.getByRole('button', { name: 'Cancel scan' }).click();
   await scanFull.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await p.locator('.libv-list').count(), 0, 'Cancelled scan does not populate Library items');
+  assert.equal(await p.locator('[data-testid="lib-platform-browser"]').count(), 0, 'Cancelled scan does not populate Library items');
   ok('Cancel scan aborts full-view scan cleanly without populating Library items');
 
   // d) Manage sources -> remove source in Settings -> Library -> back to setup -> Connect RomM
@@ -156,11 +149,8 @@ const ok = (msg) => {
   await rommCard.getByLabel('RomM server URL').fill('http://romm.local:8080');
   await rommCard.getByRole('button', { name: 'Sync RomM library' }).click();
 
-  await p.locator('.libv-list').waitFor({ state: 'visible', timeout: 5000 });
-  assert.ok(
-    (await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version'),
-    'RomM setup transitions into populated Library showing Pokemon HeartGold Version',
-  );
+  await p.locator('[data-testid="lib-platform-browser"]').waitFor({ state: 'visible', timeout: 5000 });
+  await openGame(p, 'nds', 'Pokemon HeartGold Version');
   ok('One-time RomM setup syncs and transitions cleanly into populated Library');
 
   // e) Collapsible rail navigation + localStorage persistence across reload

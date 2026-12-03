@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { toPlatforms, openGame } = require('./lib-nav.cjs');
 
 const findBrowser = () => {
   for (const p of [
@@ -39,6 +40,7 @@ const ok = (msg) => {
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
+  await openGame(p, 'gba', 'Golden Sun');
 
   const queueCard = p.locator('[data-testid="offline-intent-queue-card"]');
   await queueCard.waitFor({ state: 'visible' });
@@ -49,6 +51,8 @@ const ok = (msg) => {
 
   // b) Queue an item via UI -> confirm queued-intent-row renders -> Dismiss -> disappears
   await queueCard.getByRole('button', { name: 'Queue to card' }).click();
+  await p.locator('.libv-notice', { hasText: /Queued/i }).first().waitFor({ state: 'visible' });
+  await toPlatforms(p);
   const queueList = p.locator('[data-testid="offline-intent-queue-list"]');
   await queueList.waitFor({ state: 'visible' });
   assert.equal(await queueList.locator('[data-testid="queued-intent-row"]').count(), 1);
@@ -59,8 +63,9 @@ const ok = (msg) => {
   ok('Dismiss removes queued intent from the list');
 
   // c) Queue one normal UI item plus [conflict], [satisfied], and [missing] markers
+  await openGame(p, 'gba', 'Golden Sun');
   await queueCard.getByRole('button', { name: 'Queue to card' }).click();
-  await queueList.waitFor({ state: 'visible' });
+  await p.locator('.libv-notice', { hasText: /Queued/i }).first().waitFor({ state: 'visible' });
 
   await p.evaluate(async () => {
     const invoke = window.__TAURI_INTERNALS__.invoke;

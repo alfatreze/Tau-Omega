@@ -284,10 +284,16 @@
   }
   $: activeBinding = bindings.find((b) => b.card_key === selectedBindingKey) ?? bindings[0] ?? null;
 
-  $: eligibleGroups =
-    use1g1r && oneG1rKeptSet
-      ? groups.filter((g) => g.variants.some((v) => oneG1rKeptSet!.has(v.relPath)))
-      : groups;
+  /** With 1G1R on, each game keeps only its chosen versions; games with none are left out. Nothing is changed on disk. */
+  function narrowGroups(list: GameGroup[], kept: Set<string>): GameGroup[] {
+    return list.flatMap((g) => {
+      const variants = g.variants.filter((v) => kept.has(v.relPath));
+      if (!variants.length) return [];
+      const primary = variants.find((v) => v.relPath === g.primary.relPath) ?? variants[0];
+      return [{ ...g, variants, primary, totalBytes: variants.reduce((n, v) => n + v.bytes, 0) }];
+    });
+  }
+  $: eligibleGroups = use1g1r && oneG1rKeptSet ? narrowGroups(groups, oneG1rKeptSet) : groups;
 
   $: genreCounts = (() => {
     const counts = new Map<string, number>();
@@ -414,7 +420,9 @@
     }
   }
 
-  $: activeGroup = activeGroupKey ? (groups.find((g) => g.key === activeGroupKey) ?? null) : null;
+  $: activeGroup = activeGroupKey
+    ? (eligibleGroups.find((g) => g.key === activeGroupKey) ?? groups.find((g) => g.key === activeGroupKey) ?? null)
+    : null;
 
   $: if (activeGroup && !activeGroup.variants.some((v) => v.relPath === selectedVariantKey)) {
     selectedVariantKey = activeGroup.primary.relPath;
