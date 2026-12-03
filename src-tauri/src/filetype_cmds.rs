@@ -6,7 +6,7 @@ use std::{fs, io::Read, path::Path};
 use tau_core::corehub::{CoreDetail, PlatformNode};
 use tau_engine::{
     device::DeviceKind,
-    filetypes::{Catalog, Choices, Observed},
+    filetypes::{self, Catalog, Choices, Observed, Suggestion},
     library_source::{LibrarySourceConfig, LibrarySourceKind, VaultItemRecord},
     platforms,
     plugin::MatchSubject,
@@ -105,11 +105,15 @@ fn refile(
         .then(|| head_of(&Path::new(&source.location).join(&item.rel_path)))
         .flatten();
     let found = head.and_then(|b| header(rules, &item.rel_path, &b));
+    let inside = (source.kind == LibrarySourceKind::LocalVault)
+        .then(|| filetypes::archive_names(&Path::new(&source.location).join(&item.rel_path)))
+        .flatten();
     let system = rules
         .catalog
-        .resolve(
+        .resolve_with(
             &item.rel_path,
             found.as_ref().and_then(|h| h.platform_id.as_deref()),
+            inside.as_deref(),
             &rules.choices,
         )
         .system;
@@ -189,6 +193,32 @@ pub fn set_system(
     Ok(changed)
 }
 
+/// Folders whose unfiled files the filed ones beside them would explain. Nothing is filed by asking.
+#[tauri::command(async)]
+pub fn vault_suggest_systems(
+    state: tauri::State<'_, HostState>,
+    source_id: String,
+) -> Result<Vec<Suggestion>, TauError> {
+    suggest(&state, &source_id)
+}
+
+pub fn suggest(state: &HostState, source_id: &str) -> Result<Vec<Suggestion>, TauError> {
+    let rules = rules(state, source_id)?;
+    let files: Vec<(String, Option<String>)> = state
+        .store
+        .vault_list_items(None, None)
+        .map_err(io)?
+        .into_iter()
+        .filter(|i| i.source_id == source_id)
+        .map(|i| (i.rel_path, i.platform_id))
+        .collect();
+    Ok(filetypes::suggest_folders(
+        &rules.catalog,
+        &files,
+        &rules.choices,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +262,47 @@ mod tests {
             None
         );
         assert!(set_system(&state, "s", "../out", Some("msx")).is_err());
+    }
+
+    #[test]
+    fn unfiled_files_get_a_folder_suggestion_that_files_nothing() {
+        let state = HostState::new(HostStore::open_in_memory().unwrap());
+        let item = |rel: &str, system: Option<&str>| -> VaultItemRecord {
+            serde_json::from_value(serde_json::json!({
+                "source_id": "s", "rel_path": rel, "platform_id": system, "title": rel,
+                "canonical_title": null, "region": null, "bytes": 1, "hash_method": null,
+                "raw_crc32": null, "raw_sha256": null, "normalized_crc32": null,
+                "normalized_sha256": null, "dat_verified": false, "updated_at_unix": 0
+            }))
+            .unwrap()
+        };
+        for (rel, system) in [
+            ("tapes/a.tap", Some("zxspectrum")),
+            ("tapes/b.tap", Some("zxspectrum")),
+            ("tapes/c.zip", None),
+        ] {
+            state.store.vault_upsert_item(&item(rel, system)).unwrap();
+        }
+        let got = suggest(&state, "s").unwrap();
+        assert_eq!(
+            (
+                got[0].path.as_str(),
+                got[0].platform_id.as_str(),
+                got[0].files
+            ),
+            ("tapes/", "zxspectrum", 1)
+        );
+        assert_eq!(state.store.file_system_choices("s").unwrap().len(), 0);
+        assert_eq!(
+            state
+                .store
+                .vault_list_items(None, None)
+                .unwrap()
+                .iter()
+                .filter(|i| i.platform_id.is_none())
+                .count(),
+            1
+        );
     }
 
     #[test]

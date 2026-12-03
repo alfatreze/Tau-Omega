@@ -2389,13 +2389,15 @@ pub fn vault_import_files(
                     .or(rules.catalog.header_hint(&from).as_deref()),
             )
         });
+        let inside = tau_engine::filetypes::archive_names(src_path);
 
         let resolved_plat = hint_plat.clone().or_else(|| {
             rules
                 .catalog
-                .resolve(
+                .resolve_with(
                     &from,
                     header.as_ref().and_then(|h| h.platform_id.as_deref()),
+                    inside.as_deref(),
                     &Default::default(),
                 )
                 .system

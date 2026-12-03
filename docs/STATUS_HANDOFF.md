@@ -24,6 +24,13 @@ Model: `docs/FILE_TYPES_AND_CAPABILITIES.md`; code: `crates/tau-engine/src/filet
 - Tests: real scans of every declared plugin format, choices and migration (`tau-host`), CSW from folder to converted
   library (`src-tauri`), core learning, browser suite `file-types`. Test build `0.9.0-dev.24`.
 
+**Follow-up, same day (dev.25):** detection improved without changing the order. Spectrum tape/snapshot signatures
+(TZX, PZX, SZX, CSW) are read from the first bytes; a ZIP is filed by the names inside it when they all point to one
+system (table of contents only, no unpacking; 7z not read); the Files screen suggests a system for a folder's unfiled
+files when the filed ones beside them agree (never applied unasked). Not done: database matching (No-Intro, Redump,
+TOSEC; needs downloads, owner to decide), signatures declared in plugin manifests, DSK/disc-size checks (a DSK header
+cannot tell Amstrad from Spectrum +3, so it is not used).
+
 ## LATEST-1 (2026-12-03): core plugins and SpectrumDeck, branch `explore/core-plugins` (worktree `../tau-omega-plugins`)
 
 **Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform

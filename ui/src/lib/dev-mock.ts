@@ -2033,6 +2033,20 @@ const handlers: Record<string, (args: any) => unknown> = {
     });
     return out;
   },
+  vault_suggest_systems: (a) => {
+    const mine = mockVaultItems.filter((it) => it.source_id === String(a.sourceId));
+    const folders = new Map<string, import('./generated').VaultItemRecord[]>();
+    for (const it of mine) {
+      const i = it.rel_path.lastIndexOf('/');
+      if (i > 0) folders.set(it.rel_path.slice(0, i + 1), [...(folders.get(it.rel_path.slice(0, i + 1)) ?? []), it]);
+    }
+    return [...folders].flatMap(([path, list]) => {
+      const filed = list.filter((it) => it.platform_id);
+      const unfiled = list.filter((it) => !it.platform_id);
+      const best = filed.length >= 2 && filed.every((it) => it.platform_id === filed[0].platform_id) ? filed[0].platform_id : null;
+      return best && unfiled.length ? [{ path, platform_id: best, files: unfiled.length, of: filed.length, agree: filed.length }] : [];
+    });
+  },
   vault_set_system: (a) => {
     const sid = String(a.sourceId);
     const path = String(a.path);

@@ -383,9 +383,11 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             rom_header::inspect_rom_header(&buf[..n], header_hint.as_deref())
         });
 
-        let verdict = self.rules.catalog.resolve(
+        let inside = filetypes::archive_names(path);
+        let verdict = self.rules.catalog.resolve_with(
             &rel,
             header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
+            inside.as_deref(),
             &self.rules.choices,
         );
         if !self.rules.catalog.is_listed(&rel, &verdict) {

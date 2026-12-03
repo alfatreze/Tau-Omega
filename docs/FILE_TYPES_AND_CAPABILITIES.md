@@ -19,12 +19,22 @@ decide it. In order:
 
 1. **The user's choice** for the file, else for the nearest folder above it, else for the whole source.
 2. **The file's contents**, for extensions the name cannot settle (shared or generic ones).
+   Contents include the first bytes of Spectrum tape and snapshot files (TZX, PZX, SZX, CSW), whatever the name.
 3. **A folder named after a system** that takes the extension. Containers (`zip`, `7z`) belong to whatever system
    folder holds them. Plugins add folder names (a folder called `SpectrumDeck` is a Spectrum folder).
+   A ZIP the folders do not settle is filed by the names inside it, read from its table of contents without
+   unpacking: only when every game file inside points to the same system (a `.bin` inside, or two systems, settles
+   nothing). 7z is not read.
 4. **The extension alone**, only when it settles it: one system claims it, or the system table names a usual owner.
    Containers and generic types (`zip`, `bin`, `iso`, `img`, `vhd`, `rom`, `chd`, `cue`, `wav`) never settle anything
    alone.
 5. Otherwise **unknown**. Omega never guesses a destination for an unknown file.
+
+### Suggestions
+
+Unknown files never get a guess. Where a folder holds at least two filed files and four in five of them are one
+system, the Files screen suggests that system for the folder's unfiled files, with the reason ("3 of 3 filed files
+here are Nintendo DS"). Accepting stores an ordinary choice; asking files nothing.
 
 ### Claims and their weight
 

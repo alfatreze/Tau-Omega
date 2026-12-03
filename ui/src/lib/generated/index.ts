@@ -131,4 +131,5 @@ export type { TargetTransport } from './TargetTransport';
 export type { TrashPurgeReport } from './TrashPurgeReport';
 export type { TrashQuarantineRecord } from './TrashQuarantineRecord';
 export type { TrashRestoreResult } from './TrashRestoreResult';
+export type { Suggestion } from './Suggestion';
 export type { VaultItemRecord } from './VaultItemRecord';

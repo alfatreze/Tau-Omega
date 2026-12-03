@@ -24,9 +24,22 @@ const ok = (msg) => {
     if (m.type() === 'error' || m.text().includes('[dev-mock] unmocked')) errors.push(m.text());
   });
   await p.goto(url, { waitUntil: 'networkidle' });
+  // Two more DS games, one of which is left unfiled: the others in its folder suggest where it belongs.
+  await p.evaluate(async () => {
+    const api = await import('/src/lib/tau-api.ts');
+    await api.vaultImportFiles('local-default', ['/x/A.nds', '/x/B.nds'], null);
+    await api.vaultSetSystem('local-default', 'nds/B.nds', null);
+  });
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.getByRole('tablist', { name: 'Library views' }).getByRole('tab', { name: /Files & Imports/ }).click();
   const files = p.locator('[data-testid="lib-files-triage"]');
+  const suggestions = files.locator('[data-testid="lfv-suggestions"]');
+  await suggestions.waitFor({ state: 'visible' });
+  assert.match(await suggestions.innerText(), /nds\/.*3 of 3 filed files here are/s);
+  await suggestions.getByRole('button', { name: /^Use / }).click();
+  await p.getByText(/Files in nds\/: /).first().waitFor({ state: 'visible' });
+  await suggestions.waitFor({ state: 'hidden' });
+  ok('an unfiled file gets a folder suggestion, accepted in one click');
   await files.getByRole('button', { name: /^All/ }).first().click();
 
   const openSystemRow = async () => {

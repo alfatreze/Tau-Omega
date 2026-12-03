@@ -89,6 +89,14 @@ pub fn usual_owner(extension: &str) -> Option<&'static str> {
         .map(|(_, id)| *id)
 }
 
+/// The names inside a ZIP on disk, for filing it; `None` for anything else or a ZIP that cannot be read.
+pub fn archive_names(path: &std::path::Path) -> Option<Vec<String>> {
+    if extension_of(&path.to_string_lossy()) != "zip" {
+        return None;
+    }
+    crate::archive::zip_names(std::fs::File::open(path).ok()?)
+}
+
 /// The lower-case extension of the last part of a path.
 pub fn extension_of(rel_path: &str) -> String {
     let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
@@ -161,6 +169,8 @@ pub enum Basis {
     Choice,
     Contents,
     Folder,
+    /// What a ZIP holds.
+    Archive,
     Extension,
 }
 
@@ -331,8 +341,36 @@ impl Catalog {
         }
     }
 
-    /// The system of a file from the user's choices, what its header says and its path.
+    /// The one system the files inside an archive point to. Names inside are judged by their own extension and folders;
+    /// anything that says nothing, or something else, is left out of the count only when it is not a game.
+    pub fn from_archive(&self, inside: &[String]) -> Option<String> {
+        let mut found = BTreeSet::new();
+        for name in inside {
+            let ext = extension_of(name);
+            if NOT_GAMES.contains(&ext.as_str()) || AUDIO.contains(&ext.as_str()) || ext.is_empty()
+            {
+                continue;
+            }
+            // A file inside that itself settles nothing (a `.bin`) means the archive does not settle it either.
+            found.insert(self.from_path(name)?.0);
+        }
+        let mut systems = found.into_iter();
+        systems.next().filter(|_| systems.next().is_none())
+    }
+
     pub fn resolve(&self, rel_path: &str, header: Option<&str>, choices: &Choices) -> Verdict {
+        self.resolve_with(rel_path, header, None, choices)
+    }
+
+    /// The system of a file from the user's choices, what its header says, its path and, for an archive, the names
+    /// inside it (`inside`).
+    pub fn resolve_with(
+        &self,
+        rel_path: &str,
+        header: Option<&str>,
+        inside: Option<&[String]>,
+        choices: &Choices,
+    ) -> Verdict {
         if let Some(system) = choices.of(rel_path) {
             return Verdict::is(system, Basis::Choice);
         }
@@ -344,7 +382,10 @@ impl Catalog {
             }
             (Some((system, basis)), _) => Verdict::is(system, basis),
             (None, Some(found)) => Verdict::is(found.clone(), Basis::Contents),
-            (None, None) => Verdict::default(),
+            (None, None) => inside
+                .filter(|_| CONTAINERS.contains(&extension_of(rel_path).as_str()))
+                .and_then(|names| self.from_archive(names))
+                .map_or_else(Verdict::default, |s| Verdict::is(s, Basis::Archive)),
         };
         // `.md` is also a text file: only a Mega Drive folder or header makes it a game.
         if extension_of(rel_path) == "md"
@@ -363,6 +404,80 @@ impl Catalog {
         let quiet = AUDIO.contains(&ext.as_str()) || ext == "md";
         !NOT_GAMES.contains(&ext.as_str()) && (verdict.system.is_some() || !quiet)
     }
+}
+
+/// A folder whose unfiled files most of the filed files beside it would explain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct Suggestion {
+    /// The folder, ending in `/`.
+    pub path: String,
+    pub platform_id: String,
+    /// Unfiled files directly in the folder that the suggestion would file.
+    pub files: u32,
+    /// Filed files directly in the folder, and how many of them are this system.
+    pub of: u32,
+    pub agree: u32,
+}
+
+/// Folders with unfiled files where at least two filed files sit beside them and four in five of those are one
+/// system. A suggestion for the user to accept: nothing is filed by it (D-040).
+pub fn suggest_folders(
+    catalog: &Catalog,
+    files: &[(String, Option<String>)],
+    choices: &Choices,
+) -> Vec<Suggestion> {
+    /// Unfiled files, filed files per system, and how many are filed.
+    type Folder<'a> = (Vec<&'a str>, BTreeMap<&'a str, u32>, u32);
+    let mut folders: BTreeMap<&str, Folder<'_>> = BTreeMap::new();
+    for (rel, system) in files {
+        let Some((folder, _)) = rel.rsplit_once('/') else {
+            continue;
+        };
+        let entry = folders.entry(&rel[..=folder.len()]).or_default();
+        match system {
+            Some(s) => {
+                *entry.1.entry(s).or_default() += 1;
+                entry.2 += 1;
+            }
+            None => entry.0.push(rel),
+        }
+    }
+    let mut out = Vec::new();
+    for (path, (unfiled, counts, filed)) in folders {
+        let Some((best, agree)) = counts.into_iter().max_by_key(|(_, n)| *n) else {
+            continue;
+        };
+        if unfiled.is_empty() || filed < 2 || agree * 5 < filed * 4 || choices.0.contains_key(path)
+        {
+            continue;
+        }
+        // The system has to be able to hold the files: it takes their type, or nothing declares the type.
+        let files = unfiled
+            .iter()
+            .filter(|rel| {
+                let ext = extension_of(rel);
+                let claim = catalog.claimants(&ext);
+                claim.is_empty()
+                    || claim.contains(best)
+                    || GENERIC.contains(&ext.as_str())
+                    || CONTAINERS.contains(&ext.as_str())
+            })
+            .count() as u32;
+        if files > 0 {
+            out.push(Suggestion {
+                path: path.to_string(),
+                platform_id: best.to_string(),
+                files,
+                of: filed,
+                agree,
+            });
+        }
+    }
+    out.sort_by(|a, b| b.files.cmp(&a.files).then_with(|| a.path.cmp(&b.path)));
+    out
 }
 
 /// Whether earlier versions could have filed a file under this system by their own rules. Used once, to tell the
@@ -473,6 +588,62 @@ mod tests {
         assert_eq!(of("psx/x.bin", "genesis").as_deref(), Some("genesis"));
         assert_eq!(of("loose/x.nes", "genesis").as_deref(), Some("nes"));
         assert_eq!(of("notes/readme.md", "snes"), None);
+    }
+
+    #[test]
+    fn an_archive_is_filed_by_what_is_inside_and_a_folder_still_wins() {
+        let c = Catalog::builtin();
+        let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let of = |rel: &str, inside: &[&str]| {
+            c.resolve_with(rel, None, Some(&names(inside)), &Choices::default())
+        };
+        let nes = of(
+            "loose/pack.zip",
+            &["a.nes", "b.nes", "readme.txt", "cover.png"],
+        );
+        assert_eq!(
+            (nes.system.as_deref(), nes.basis),
+            (Some("nes"), Some(Basis::Archive))
+        );
+        assert_eq!(of("loose/pack.zip", &["a.nes", "b.gba"]).system, None);
+        assert_eq!(of("loose/pack.zip", &["a.nes", "b.bin"]).system, None);
+        assert_eq!(of("loose/pack.zip", &["readme.txt"]).system, None);
+        assert_eq!(
+            of("mame/pack.zip", &["a.nes"]).system.as_deref(),
+            Some("arcade")
+        );
+        assert_eq!(of("loose/pack.iso", &["a.nes"]).system, None);
+    }
+
+    #[test]
+    fn a_folder_of_one_system_is_suggested_for_its_unfiled_files() {
+        let c = spectrum();
+        let file = |rel: &str, s: Option<&str>| (rel.to_string(), s.map(str::to_string));
+        let files = [
+            file("tapes/a.tap", Some("zxspectrum")),
+            file("tapes/b.tap", Some("zxspectrum")),
+            file("tapes/c.tap", Some("zxspectrum")),
+            file("tapes/d.tap", Some("zxspectrum")),
+            file("tapes/e.zip", None),
+            file("tapes/f.xyz", None),
+            file("tapes/g.gba", None),
+            file("mixed/a.nes", Some("nes")),
+            file("mixed/b.sfc", Some("snes")),
+            file("mixed/c.zip", None),
+            file("lonely/a.nes", Some("nes")),
+            file("lonely/b.zip", None),
+            file("a.zip", None),
+        ];
+        let got = suggest_folders(&c, &files, &Choices::default());
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(
+            (got[0].path.as_str(), got[0].platform_id.as_str()),
+            ("tapes/", "zxspectrum")
+        );
+        // The zip and the unknown type fit; a Game Boy Advance file does not.
+        assert_eq!((got[0].files, got[0].of, got[0].agree), (2, 4, 4));
+        let chosen = Choices([("tapes/".to_string(), "msx".to_string())].into());
+        assert!(suggest_folders(&c, &files, &chosen).is_empty());
     }
 
     #[test]

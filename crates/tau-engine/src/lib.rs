@@ -2,6 +2,7 @@
 //!
 //! Contains zero UI code, zero network clients, and zero direct card-writing locks.
 
+pub mod archive;
 pub mod backend;
 pub mod bit_ai;
 pub mod bound_artifacts;

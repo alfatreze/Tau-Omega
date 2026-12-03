@@ -5,6 +5,7 @@
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
+    Suggestion,
     LibrarySourceConfig,
     TrashQuarantineRecord,
     VaultItemRecord,
@@ -16,6 +17,7 @@
     vaultLinkMod,
     vaultMoveToPlatform,
     vaultSetSystem,
+    vaultSuggestSystems,
     vaultPlanReorganize,
     vaultRenameFile,
     vaultTrashEmpty,
@@ -325,6 +327,26 @@
       onNotice(`Renamed to ${fileNameOnly(updated.rel_path)}.`);
     } catch (err) {
       onNotice(`Rename failed: ${errorMessage(err)}`);
+    } finally {
+      busy = false;
+    }
+  }
+
+  let suggestions: Suggestion[] = [];
+  $: if (scope === 'unrecognized' && activeSourceId) void loadSuggestions(activeSourceId, items);
+  async function loadSuggestions(sourceId: string, _items: VaultItemRecord[]) {
+    const found = await vaultSuggestSystems(sourceId).catch(() => [] as Suggestion[]);
+    if (sourceId === activeSourceId) suggestions = found;
+  }
+
+  async function acceptSuggestion(s: Suggestion) {
+    busy = true;
+    try {
+      await vaultSetSystem(activeSourceId, s.path, s.platform_id);
+      await onChanged();
+      onNotice(`Files in ${s.path}: ${resolvePlatformMeta(s.platform_id).name}.`);
+    } catch (err) {
+      onNotice(`Could not change the system: ${errorMessage(err)}`);
     } finally {
       busy = false;
     }
@@ -676,6 +698,22 @@
       {/if}
     </div>
   </div>
+
+  {#if scope === 'unrecognized' && suggestions.length > 0}
+    <ul class="lfv-suggest" data-testid="lfv-suggestions" aria-label="Suggested systems">
+      {#each suggestions as s (s.path)}
+        <li>
+          <span>
+            <strong>{s.path}</strong>: {s.agree} of {s.of} filed files here are {resolvePlatformMeta(s.platform_id).name}. Put the
+            {s.files} unfiled {s.files === 1 ? 'file' : 'files'} there too?
+          </span>
+          <Button variant="primary" size="xs" disabled={busy} on:click={() => acceptSuggestion(s)}>
+            Use {resolvePlatformMeta(s.platform_id).name}
+          </Button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if scope === 'trash'}
     <div class="lfv-trash-head">
@@ -1216,6 +1254,12 @@
   .lfv-inline-edit input, .lfv-subrow input[type='text'] {
     padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-strong);
     background: var(--bg-input); color: var(--text); font: inherit; font-size: 12.5px;
+  }
+  .lfv-suggest { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+  .lfv-suggest li {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-elevated);
+    font-size: 12.5px; color: var(--text-secondary);
   }
   .lfv-chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
 

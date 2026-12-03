@@ -468,6 +468,10 @@ export const vaultMoveToPlatform = (
     moveOnDisk,
   });
 
+/** Folders whose unfiled files the filed ones beside them would explain. Files nothing. */
+export const vaultSuggestSystems = (sourceId: string) =>
+  invoke<import('./generated').Suggestion[]>('vault_suggest_systems', { sourceId });
+
 /** The user's say about a file (`dir/name`), a folder (`dir/`) or a whole source (empty); `null` takes it back. */
 export const vaultSetSystem = (sourceId: string, path: string, platformId: string | null) =>
   invoke<import('./generated').VaultItemRecord[]>('vault_set_system', { sourceId, path, platformId });
