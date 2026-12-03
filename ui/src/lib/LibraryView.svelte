@@ -289,28 +289,44 @@
     }
   }
 
-  async function scanSource(src: LibrarySourceConfig | null) {
-    if (!src) return;
+  const scanSource = (src: LibrarySourceConfig | null) => scanFolders(src ? [src] : []);
+
+  const rescanAll = () => scanFolders(sources.filter((s) => s.kind === 'local_vault' && s.enabled));
+
+  async function scanFolders(folders: LibrarySourceConfig[]) {
+    if (!folders.length || $activeVaultScan.running) return;
     notice = '';
-    const scanned = await startVaultScan(src, computeHashes, async () => {
-      await loadAll();
-    });
-    if (scanned) {
+    let count = 0;
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const src of folders) {
+      const scanned = await startVaultScan(src, computeHashes, async () => {
+        await loadAll();
+      });
+      if (scanned) {
+        count += scanned.length;
+        done.push(src.id);
+      } else if ($activeVaultScan.cancelled) {
+        notice = 'Scan cancelled.';
+        return;
+      } else if ($activeVaultScan.error) {
+        failed.push(folders.length > 1 ? `${src.name}: ${$activeVaultScan.error}` : $activeVaultScan.error);
+      }
+    }
+    const parts: string[] = [];
+    if (done.length) {
       startPostSyncCoverSweep(items);
       const dups = findVaultDuplicates(items);
       postScanDuplicateBanner = dups.groupCount > 0 ? dups : null;
-      notice =
-        dups.groupCount > 0
-          ? `Scanned ${scanned.length} item${scanned.length === 1 ? '' : 's'} into your library · Found ${dups.groupCount} duplicate group${dups.groupCount === 1 ? '' : 's'}.`
-          : `Scanned ${scanned.length} item${scanned.length === 1 ? '' : 's'} into your library.`;
+      const from = folders.length > 1 ? ` from ${done.length} folder${done.length === 1 ? '' : 's'}` : '';
+      const found = dups.groupCount > 0 ? ` · Found ${dups.groupCount} duplicate group${dups.groupCount === 1 ? '' : 's'}` : '';
+      parts.push(`Scanned ${count} item${count === 1 ? '' : 's'}${from} into your library${found}.`);
       if (enricherConfig?.run_after_scan) {
-        void runEnrichPass(src.id);
+        void runEnrichPass(done.length === 1 ? done[0] : null);
       }
-    } else if ($activeVaultScan.cancelled) {
-      notice = 'Scan cancelled.';
-    } else if ($activeVaultScan.error) {
-      notice = `Scan failed: ${$activeVaultScan.error}`;
     }
+    if (failed.length) parts.push(`Scan failed: ${failed.join(' · ')}`);
+    notice = parts.join(' ');
   }
 
   async function runEnrichPass(sourceId: string | null = null) {
@@ -772,7 +788,7 @@
       {primaryLocalSource}
       scanning={$activeVaultScan.running}
       onBack={() => { selectedPlatformId = ''; selectedInitialGroupKey = ''; }}
-      onRescan={() => scanSource(primaryLocalSource)}
+      onRescan={rescanAll}
       onOpenSettings={openLibrarySettings}
       onChanged={loadAll}
       onNotice={(msg) => (notice = msg)}
@@ -787,7 +803,7 @@
       </div>
       <div class="libv-actions">
         {#if primaryLocalSource}
-          <Button variant="secondary" on:click={() => scanSource(primaryLocalSource)} disabled={$activeVaultScan.running}>
+          <Button variant="secondary" on:click={rescanAll} disabled={$activeVaultScan.running}>
             <Icon name="hard-drive" size={14} />
             {$activeVaultScan.running ? 'Scanning…' : 'Rescan'}
           </Button>

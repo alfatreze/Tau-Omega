@@ -77,10 +77,52 @@ impl Wanted {
             };
             // A bare screen kept beside the game is taken before the one inside it.
             read(&path.with_extension("scr"))
+                .or_else(|| read(&screen_beside(&path, &self.title)?))
                 .and_then(|bytes| screen::tile(&bytes, "scr"))
                 .or_else(|| screen::tile(&read(&path)?, format))
         })
     }
+}
+
+/// A name without what is in brackets, spaces or punctuation: `ManicMiner(Bug-Byte)` and `Manic Miner` agree.
+fn loose(name: &str) -> String {
+    let mut depth = 0usize;
+    name.chars()
+        .filter(|c| match c {
+            '(' | '[' => {
+                depth += 1;
+                false
+            }
+            ')' | ']' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0 && c.is_alphanumeric(),
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A bare screen in the game's folder that is named after the game, if not quite after its file.
+fn screen_beside(file: &Path, title: &str) -> Option<PathBuf> {
+    let wanted = loose(title);
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut found: Vec<PathBuf> = fs::read_dir(file.parent()?)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("scr"))
+                && path
+                    .file_stem()
+                    .is_some_and(|s| loose(&s.to_string_lossy()) == wanted)
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
 }
 
 /// A cover for each game, in order.

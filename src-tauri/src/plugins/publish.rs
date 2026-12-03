@@ -953,6 +953,29 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_file_named_after_the_game_is_its_cover() {
+        let rig = Rig::new("publish-screen-beside");
+        // A snapshot with nothing drawn, and a screen saved under a longer name.
+        let blank = vec![0; 49_179];
+        fs::write(rig.root.path().join("vault/Zub Zub.sna"), &blank).unwrap();
+        rig.add("Zub Zub.sna", &blank);
+        let mut scr = vec![0; 6912];
+        scr[..2048].fill(0xff);
+        scr[6144..].fill(0x4a);
+        fs::write(rig.root.path().join("vault/ZubZub(SomeHouse).scr"), &scr).unwrap();
+        let nothing: Box<Covers> = Box::new(|_: &[String]| Default::default());
+        let planned = plan(
+            &rig.store,
+            &rig.card,
+            &options(false),
+            &nothing,
+            &rig.converted(),
+        )
+        .unwrap();
+        assert_eq!(planned.covers_added, 1);
+    }
+
+    #[test]
     fn a_game_with_no_box_picture_takes_its_loading_screen() {
         let rig = Rig::new("publish-screen");
         let mut sna = vec![0; 49_179];

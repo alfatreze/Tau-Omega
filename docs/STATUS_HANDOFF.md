@@ -6,7 +6,11 @@
 registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,
 conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV), the ZXInfo lookup (off by default) and covers: box picture
 first, else the game's loading screen (from `.scr`, TAP, TZX, SNA or Z80), shown on the games screen too. Test build
-`releases/dev-builds/0.9.0-dev.20` (not dev.18: it would copy a card's own files again).
+`releases/dev-builds/0.9.0-dev.21` (not dev.18: it would copy a card's own files again).
+
+**Library faults found by the owner, fixed in dev.21:** removing a folder left its scanned games stored (database v9
+clears the leftovers on first open); the Library's Rescan only scanned the first folder; the scan listed what is
+inside Mac programs. A `.scr` named after the game (brackets and spaces aside) now counts as its screen.
 
 **Covers on the Pock snapshot:** loading screens come out of 8 of its 17 game files, checked by eye (Auf Wiedersehen
 Monty, Chase H.Q., Cybernoid, F-16, Jack the Nipper, Space Crusade). Manic Miner's tape has none; whether the online

@@ -228,7 +228,9 @@ impl LocalVaultAdapter {
                 continue;
             }
             if meta.is_dir() {
-                top_dirs.push(path);
+                if !is_app_bundle(&name) {
+                    top_dirs.push(path);
+                }
             } else if meta.is_file() {
                 root_files.push((path, name, meta.len()));
             }
@@ -421,6 +423,11 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
     }
 }
 
+/// A Mac program is a folder; nothing inside it is a game.
+fn is_app_bundle(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".app")
+}
+
 fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
     dir: &Path,
     walk: &mut WalkState<'_, F>,
@@ -449,7 +456,9 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
             continue;
         }
         if meta.is_dir() {
-            scan_dir_recursive(&path, walk)?;
+            if !is_app_bundle(&name) {
+                scan_dir_recursive(&path, walk)?;
+            }
             continue;
         }
         if !meta.is_file() {
@@ -464,6 +473,34 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
 mod tests {
     use super::*;
     use tau_engine::staging::ApprovedTempRoot;
+
+    #[test]
+    fn local_vault_scan_leaves_out_what_is_inside_mac_programs() {
+        let root = ApprovedTempRoot::new_in_system_temp("vault-app").unwrap();
+        for rel in [
+            "Tool.app/Contents/a.nib",
+            "zx/Other.APP/b.plist",
+            "zx/Game.tzx",
+        ] {
+            let path = root.path().join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"x").unwrap();
+        }
+        let config: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v",
+            "location": root.path().to_string_lossy(), "enabled": true,
+            "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        let found: Vec<String> = LocalVaultAdapter
+            .list_items(&config)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.rel_path)
+            .collect();
+        assert_eq!(found, ["zx/Game.tzx"]);
+    }
 
     #[test]
     fn local_vault_scan_files_mega_drive_md_and_leaves_shared_extensions_unknown() {

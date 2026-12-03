@@ -625,6 +625,25 @@ impl HostStore {
                 params![unix_now()],
             )?;
         }
+
+        if current.unwrap_or(0) < 9 {
+            // Removing a folder used to leave its scanned games in the library.
+            let indexed: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_items', 'library_sources')",
+                [],
+                |r| r.get(0),
+            )?;
+            if indexed == 2 {
+                conn.execute(
+                    "DELETE FROM vault_items WHERE source_id NOT IN (SELECT id FROM library_sources)",
+                    [],
+                )?;
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (9, ?1)",
+                params![unix_now()],
+            )?;
+        }
         Ok(())
     }
 
@@ -1230,8 +1249,12 @@ impl HostStore {
     }
 
     pub fn library_source_delete(&self, id: &str) -> Result<(), HostError> {
-        let conn = self.lock_conn()?;
-        conn.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
+        // The scanned games are only an index of the folder, so they go with it.
+        tx.execute("DELETE FROM vault_items WHERE source_id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 
