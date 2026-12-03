@@ -31,6 +31,7 @@ pub(crate) fn manifest() -> PluginManifest {
             10,
             &["music"],
         )],
+        providers: Vec::new(),
         library: None,
     }
 }

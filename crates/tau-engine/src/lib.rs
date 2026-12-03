@@ -75,6 +75,7 @@ mod ts_export_tests {
         crate::plugin::SectionManifest::export_all().unwrap();
         crate::plugin::FormatManifest::export_all().unwrap();
         crate::plugin::LibraryManifest::export_all().unwrap();
+        crate::plugin::ProviderManifest::export_all().unwrap();
         crate::variants::PluginGame::export_all().unwrap();
         crate::variants::PluginRelease::export_all().unwrap();
         crate::variants::ReleaseView::export_all().unwrap();
@@ -84,6 +85,7 @@ mod ts_export_tests {
         crate::variants::ConversionSettings::export_all().unwrap();
         crate::plugin::ConverterManifest::export_all().unwrap();
         crate::variants::PublishOptions::export_all().unwrap();
+        crate::variants::LookupReport::export_all().unwrap();
         crate::variants::PublishFile::export_all().unwrap();
         crate::variants::PublishPlan::export_all().unwrap();
         crate::variants::PublishReport::export_all().unwrap();

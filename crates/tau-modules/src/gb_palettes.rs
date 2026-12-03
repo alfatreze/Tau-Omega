@@ -27,6 +27,7 @@ pub(crate) fn manifest() -> PluginManifest {
             20,
             &["palettes"],
         )],
+        providers: Vec::new(),
         library: None,
     }
 }

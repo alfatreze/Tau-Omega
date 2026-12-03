@@ -609,6 +609,15 @@ impl HostStore {
                     created_at INTEGER NOT NULL,
                     PRIMARY KEY (plugin_id, output_sha256)
                 );
+
+                CREATE TABLE IF NOT EXISTS plugin_facts (
+                    plugin_id TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    facts TEXT,
+                    looked_up_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, provider_id, sha256)
+                );
                 "#,
             )?;
             conn.execute(
@@ -792,6 +801,38 @@ impl HostStore {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// What a provider answered, by file hash. A file it did not know maps to `None`.
+    pub fn plugin_facts_load(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+    ) -> Result<std::collections::BTreeMap<String, Option<String>>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut query = conn.prepare(
+            "SELECT sha256, facts FROM plugin_facts WHERE plugin_id = ?1 AND provider_id = ?2",
+        )?;
+        let rows = query.query_map(params![plugin_id, provider_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn plugin_facts_save(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+        sha256: &str,
+        facts: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT OR REPLACE INTO plugin_facts (plugin_id, provider_id, sha256, facts, looked_up_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![plugin_id, provider_id, sha256, facts, unix_now()],
+        )?;
         Ok(())
     }
 
@@ -2958,7 +2999,7 @@ mod tests {
                 .lock_conn()
                 .unwrap()
                 .execute_batch(
-                    "DROP TABLE plugin_games; DROP TABLE plugin_releases; DROP TABLE plugin_conversions;
+                    "DROP TABLE plugin_games; DROP TABLE plugin_releases; DROP TABLE plugin_conversions; DROP TABLE plugin_facts;
                      DELETE FROM schema_migrations WHERE version > 7;",
                 )
                 .unwrap();

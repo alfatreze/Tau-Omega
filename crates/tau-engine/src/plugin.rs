@@ -209,6 +209,24 @@ pub struct LibraryManifest {
     pub converters: Vec<ConverterManifest>,
 }
 
+/// An online service a plugin names. Omega makes every request; the plugin's code only builds and reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ProviderManifest {
+    pub id: String,
+    pub name: String,
+    /// The only hosts this provider may be asked at.
+    pub hosts: Vec<String>,
+    /// Shortest time between two requests.
+    pub min_interval_ms: u32,
+    /// What leaves the computer, shown before it can be turned on.
+    pub notice: String,
+    /// Shown wherever its data is.
+    pub attribution: String,
+}
+
 /// Everything Omega knows about one plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -223,6 +241,9 @@ pub struct PluginManifest {
     pub views: Vec<ViewManifest>,
     pub sections: Vec<SectionManifest>,
     pub library: Option<LibraryManifest>,
+    /// Online services the plugin can ask about its files. All are off until the user turns them on.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub providers: Vec<ProviderManifest>,
 }
 
 impl PluginManifest {

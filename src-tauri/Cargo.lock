@@ -4045,6 +4045,7 @@ name = "tau-providers"
 version = "0.6.4"
 dependencies = [
  "serde",
+ "serde_json",
  "tau-engine",
 ]
 

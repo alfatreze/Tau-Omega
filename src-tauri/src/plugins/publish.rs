@@ -203,6 +203,7 @@ fn prepare(
         Some(card_root),
         converted,
         &options.conversions,
+        &options.providers,
     )?;
     let mut sources: BTreeMap<String, String> = store
         .library_source_list()
@@ -283,7 +284,7 @@ fn prepare(
         incoming.push(Incoming {
             id,
             title: game.title.clone(),
-            details: String::new(),
+            details: game.details.clone(),
             model: model_of(&game.model),
             sha256,
             bytes: bytes.len() as u32,
@@ -665,6 +666,7 @@ mod tests {
 
     fn options(replace_unreadable: bool) -> PublishOptions {
         PublishOptions {
+            providers: Vec::new(),
             conversions: ConversionSettings::default(),
             covers: true,
             replace_unreadable,
@@ -817,7 +819,7 @@ mod tests {
 
         let look = || {
             let settings = ConversionSettings::default();
-            refresh(&rig.store, PLUGIN, None, &rig.converted(), &settings).unwrap()
+            refresh(&rig.store, PLUGIN, None, &rig.converted(), &settings, &[]).unwrap()
         };
         let view = look();
         assert_eq!(view.conversion_problems.len(), 1);

@@ -229,6 +229,15 @@ fn extract_region(title: &str) -> Option<String> {
     }
 }
 
+/// Lower-case SHA-512, for services that know files by it.
+pub fn sha512_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha512};
+    Sha512::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

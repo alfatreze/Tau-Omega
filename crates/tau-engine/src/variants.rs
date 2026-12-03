@@ -108,6 +108,82 @@ pub fn split_title(file_stem: &str) -> (String, Vec<String>) {
     }
 }
 
+/// What an online provider knows about one file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GameFacts {
+    pub title: String,
+    pub year: Option<u16>,
+    pub publisher: Option<String>,
+    pub genre: Option<String>,
+    pub model: Option<String>,
+}
+
+/// A game's name must fit the card's index.
+const TITLE_BYTES: usize = 255;
+
+fn tidy(text: &str) -> String {
+    let mut out = String::new();
+    for c in text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+    {
+        if out.len() + c.len_utf8() > TITLE_BYTES {
+            break;
+        }
+        if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Shows games under what a provider found for any of their files, by file hash. This changes the picture only; the
+/// stored library keeps its own names, so turning the provider off brings them back. Returns the games touched.
+pub fn apply_facts(
+    library: &mut PluginLibrary,
+    facts: &BTreeMap<String, GameFacts>,
+) -> BTreeSet<String> {
+    let mut found: BTreeMap<&str, &GameFacts> = BTreeMap::new();
+    for release in &library.releases {
+        if let Some(f) = facts.get(&release.sha256) {
+            found.entry(&release.game_id).or_insert(f);
+        }
+    }
+    let mut touched = BTreeSet::new();
+    for game in &mut library.games {
+        let Some(f) = found.get(game.game_id.as_str()) else {
+            continue;
+        };
+        let title = tidy(&f.title);
+        if !title.is_empty() {
+            game.title = title;
+        }
+        let details: Vec<String> = f
+            .year
+            .map(|y| y.to_string())
+            .into_iter()
+            .chain(
+                [&f.publisher, &f.genre]
+                    .into_iter()
+                    .flatten()
+                    .map(|t| tidy(t)),
+            )
+            .filter(|t| !t.is_empty())
+            .collect();
+        if !details.is_empty() {
+            game.details = details.join(", ");
+        }
+        if let Some(model) = &f.model {
+            game.model.clone_from(model);
+        }
+        touched.insert(game.game_id.clone());
+    }
+    touched
+}
+
 /// Titles that differ only in case, spacing or punctuation are the same game.
 pub fn group_key(title: &str) -> String {
     title
@@ -347,6 +423,8 @@ pub struct GameView {
     pub game_id: String,
     pub title: String,
     pub model: String,
+    /// Year, publisher and kind, when known.
+    pub details: String,
     /// Best first, the preferred file leading.
     pub releases: Vec<ReleaseView>,
     pub on_card: bool,
@@ -458,6 +536,7 @@ pub fn view(
                 game_id: game.game_id.clone(),
                 title: game.title.clone(),
                 model: game.model.clone(),
+                details: game.details.clone(),
                 on_card: releases.iter().any(|r| r.on_card),
                 releases,
                 chosen: game
@@ -510,6 +589,8 @@ impl ConversionSettings {
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct PublishOptions {
     pub conversions: ConversionSettings,
+    /// Online providers the user has turned on; their stored findings name the games.
+    pub providers: Vec<String>,
     /// Add cover pictures for games the card has none for.
     pub covers: bool,
     /// Put a new library over one Omega cannot read, after backing it up.
@@ -528,6 +609,20 @@ pub struct PublishFile {
     pub bytes: u64,
     /// Copied, but the core cannot start it from its library.
     pub copy_only: bool,
+}
+
+/// One round of asking a provider about files it has not been asked about.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct LookupReport {
+    pub asked: u32,
+    pub found: u32,
+    /// Games still to ask about.
+    pub remaining: u32,
+    /// Why this round stopped early.
+    pub problem: Option<String>,
 }
 
 /// What sending would do. Nothing has been written.

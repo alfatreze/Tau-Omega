@@ -2,10 +2,15 @@
 import type { ExtensionTier } from "./ExtensionTier";
 import type { LibraryManifest } from "./LibraryManifest";
 import type { MatchRule } from "./MatchRule";
+import type { ProviderManifest } from "./ProviderManifest";
 import type { SectionManifest } from "./SectionManifest";
 import type { ViewManifest } from "./ViewManifest";
 
 /**
  * Everything Omega knows about one plugin.
  */
-export type PluginManifest = { id: string, name: string, description: string, tier: ExtensionTier, matches: Array<MatchRule>, views: Array<ViewManifest>, sections: Array<SectionManifest>, library: LibraryManifest | null, };
+export type PluginManifest = { id: string, name: string, description: string, tier: ExtensionTier, matches: Array<MatchRule>, views: Array<ViewManifest>, sections: Array<SectionManifest>, library: LibraryManifest | null, 
+/**
+ * Online services the plugin can ask about its files. All are off until the user turns them on.
+ */
+providers: Array<ProviderManifest>, };

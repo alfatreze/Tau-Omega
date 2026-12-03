@@ -3,6 +3,10 @@ import type { ReleaseView } from "./ReleaseView";
 
 export type GameView = { game_id: string, title: string, model: string, 
 /**
+ * Year, publisher and kind, when known.
+ */
+details: string, 
+/**
  * Best first, the preferred file leading.
  */
 releases: Array<ReleaseView>, on_card: boolean, 

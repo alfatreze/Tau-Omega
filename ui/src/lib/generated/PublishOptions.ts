@@ -6,6 +6,10 @@ import type { ConversionSettings } from "./ConversionSettings";
  */
 export type PublishOptions = { conversions: ConversionSettings, 
 /**
+ * Online providers the user has turned on; their stored findings name the games.
+ */
+providers: Array<string>, 
+/**
  * Add cover pictures for games the card has none for.
  */
 covers: boolean, 

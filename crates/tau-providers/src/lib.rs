@@ -1,5 +1,6 @@
 //! Capability-scoped source adapters and pluggable library backends (`D-027`, `D-030`).
 
+pub mod lookup;
 pub mod metadata;
 
 use std::{

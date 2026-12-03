@@ -86,7 +86,8 @@
         "core_page": true
       }
     ],
-    "library": null
+    "library": null,
+    "providers": []
   },
   {
     "id": "harpmudd",
@@ -140,7 +141,8 @@
         "core_page": true
       }
     ],
-    "library": null
+    "library": null,
+    "providers": []
   },
   {
     "id": "gb-palettes",
@@ -182,7 +184,8 @@
         "core_page": true
       }
     ],
-    "library": null
+    "library": null,
+    "providers": []
   },
   {
     "id": "spectrumdeck",
@@ -367,6 +370,18 @@
           "summary": "WAV recordings of tapes become TZX. This is a best guess that may not load."
         }
       ]
-    }
+    },
+    "providers": [
+      {
+        "id": "zxinfo",
+        "name": "ZXInfo",
+        "hosts": [
+          "api.zxinfo.dk"
+        ],
+        "min_interval_ms": 1000,
+        "notice": "A fingerprint of each Spectrum file is sent to api.zxinfo.dk to find its title, year and publisher. File names and the files themselves are not sent.",
+        "attribution": "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL)."
+      }
+    ]
   }
 ]

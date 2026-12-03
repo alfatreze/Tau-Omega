@@ -2,6 +2,7 @@
 //! the code that understands the card files is chosen here by plugin id.
 
 mod conversions;
+mod lookup;
 mod publish;
 mod spectrum;
 
@@ -16,8 +17,8 @@ use tau_engine::{
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
     variants::{
-        self, CardEntry, CardLibrary, ConversionSettings, LibraryView, PublishOptions, PublishPlan,
-        PublishReport,
+        self, CardEntry, CardLibrary, ConversionSettings, LibraryView, LookupReport,
+        PublishOptions, PublishPlan, PublishReport,
     },
 };
 use tau_host::HostStore;
@@ -117,6 +118,7 @@ fn refresh(
     card: Option<&str>,
     converted: &Path,
     settings: &ConversionSettings,
+    providers: &[String],
 ) -> Result<LibraryView, TauError> {
     let manifest = library_of(plugin_id)?;
     let mut items: Vec<VaultItemRecord> = store
@@ -142,6 +144,7 @@ fn refresh(
         settings,
     )?;
     items.extend(conversions::present(&library, converted));
+    lookup::overlay(store, plugin_id, providers, &mut library)?;
     let games = variants::view(&library, &items, &manifest.formats, &on_card);
     let card = match card_state {
         CardLibrary::Present {
@@ -188,6 +191,7 @@ pub fn plugin_library_refresh(
     plugin_id: String,
     card: Option<String>,
     conversions: ConversionSettings,
+    providers: Vec<String>,
 ) -> Result<LibraryView, TauError> {
     let converted = converted_dir(&app, &plugin_id)?;
     refresh(
@@ -196,6 +200,25 @@ pub fn plugin_library_refresh(
         card.as_deref(),
         &converted,
         &conversions,
+        &providers,
+    )
+}
+
+/// Asks an online provider about a few more files. The user turned it on and pressed for this.
+#[tauri::command(async)]
+pub fn plugin_metadata_lookup(
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    provider_id: String,
+) -> Result<LookupReport, TauError> {
+    let manifest = library_of(&plugin_id)?;
+    let provider = lookup::provider(&plugin_id, &provider_id)?;
+    lookup::round(
+        &state.store,
+        &plugin_id,
+        &manifest.platform,
+        &provider_id,
+        lookup::online(&provider),
     )
 }
 
@@ -278,7 +301,14 @@ mod tests {
 
     fn look(store: &HostStore, plugin: &str, card: Option<&str>) -> Result<LibraryView, TauError> {
         let none = std::env::temp_dir().join("tau-no-conversions");
-        refresh(store, plugin, card, &none, &ConversionSettings::default())
+        refresh(
+            store,
+            plugin,
+            card,
+            &none,
+            &ConversionSettings::default(),
+            &[],
+        )
     }
 
     const FIXTURES: &str = concat!(
@@ -385,5 +415,63 @@ mod tests {
             CardLibrary::Empty
         );
         assert!(look(&store, "tau", None).is_err());
+    }
+
+    #[test]
+    fn asks_a_provider_once_and_shows_its_names_only_while_it_is_on() {
+        let root = ApprovedTempRoot::new_in_system_temp("plugin-lookup").unwrap();
+        std::fs::write(root.path().join("atic.tap"), b"tape").unwrap();
+        let store = HostStore::open_in_memory().unwrap();
+        store
+            .library_source_upsert(
+                &serde_json::from_value(serde_json::json!({
+                    "id": "s", "kind": "local_vault", "name": "v",
+                    "location": root.path().to_string_lossy(), "enabled": true,
+                    "capabilities": {"offline_available": true, "supports_collections": false,
+                        "supports_saves_sync": false, "requires_auth": false}
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        let mut unread = item("atic.tap", "");
+        unread.raw_sha256 = None;
+        store.vault_upsert_item(&unread).unwrap();
+        look(&store, "spectrumdeck", None).unwrap();
+        let ask = |url: &str| {
+            assert!(url.starts_with("https://api.zxinfo.dk/v3/filecheck/"));
+            assert_eq!(url.rsplit('/').next().unwrap().len(), 128);
+            Ok((
+                200,
+                br#"{"title":"Atic Atac","originalYearOfRelease":1983}"#.to_vec(),
+            ))
+        };
+        let down = |_: &str| Err("offline".to_string());
+        let round = |ask: &dyn Fn(&str) -> Result<(u16, Vec<u8>), String>| {
+            lookup::round(&store, "spectrumdeck", "zxspectrum", "zxinfo", ask).unwrap()
+        };
+        let failed = round(&down);
+        assert_eq!((failed.asked, failed.remaining), (0, 1));
+        assert_eq!(failed.problem.as_deref(), Some("offline"));
+        let done = round(&ask);
+        assert_eq!((done.asked, done.found, done.remaining), (1, 1, 0));
+        assert_eq!(round(&ask).asked, 0);
+        let none = std::env::temp_dir().join("tau-no-conversions");
+        let on = refresh(
+            &store,
+            "spectrumdeck",
+            None,
+            &none,
+            &ConversionSettings::default(),
+            &["zxinfo".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            (on.games[0].title.as_str(), on.games[0].details.as_str()),
+            ("Atic Atac", "1983")
+        );
+        assert_eq!(
+            look(&store, "spectrumdeck", None).unwrap().games[0].title,
+            "atic"
+        );
     }
 }

@@ -4,7 +4,7 @@
   import type { ConverterManifest, SectionPlacement } from './generated';
   import { matchingPlugins, PLUGINS } from './pluginMatch';
   import {
-    activationOf, conversionsOf, placementOf, pluginSettings, setActivation, setConversions, setPlacement, wantsConverter,
+    activationOf, conversionsOf, placementOf, pluginSettings, setActivation, setConversions, setPlacement, setProvider, providersOf, wantsConverter,
     type Activation,
   } from './pluginSettingsStore';
   import { showToast } from './toastStore';
@@ -90,6 +90,17 @@
         </div>
       {/each}
     {/if}
+    {#each plugin.providers ?? [] as provider (provider.id)}
+      {@const on = providersOf($pluginSettings, plugin.id).includes(provider.id)}
+      <div class="pl-row">
+        <div>
+          <b>Look up games with {provider.name}</b>
+          <small>{provider.notice} Nothing is asked until you press the button on the games screen.</small>
+          <small>{provider.attribution}</small>
+        </div>
+        <ToggleSwitch label={`Look up games with ${provider.name}`} checked={on} on:click={() => setProvider(plugin.id, provider.id, !on)} />
+      </div>
+    {/each}
   </section>
 {/each}
 

@@ -5,9 +5,11 @@
   import { errorMessage } from './backend';
   import type { GameView, LibraryView, ReleaseView } from './generated';
   import { get } from 'svelte/store';
-  import { conversionsOf, pluginSettings } from './pluginSettingsStore';
+  import { onDestroy } from 'svelte';
+  import { PLUGINS } from './pluginMatch';
+  import { conversionsOf, pluginSettings, providersOf } from './pluginSettingsStore';
   import SpectrumSendModal from './SpectrumSendModal.svelte';
-  import { pluginLibraryRefresh, pluginSetPreferred } from './tau-api';
+  import { pluginLibraryRefresh, pluginMetadataLookup, pluginSetPreferred } from './tau-api';
 
   export let card = '';
 
@@ -26,7 +28,7 @@
     loading = true;
     error = '';
     try {
-      const next = await pluginLibraryRefresh('spectrumdeck', c || null, conversionsOf(get(pluginSettings), 'spectrumdeck'));
+      const next = await pluginLibraryRefresh('spectrumdeck', c || null, conversionsOf(get(pluginSettings), 'spectrumdeck'), providersOf(get(pluginSettings), 'spectrumdeck'));
       if (mine === request) library = next;
     } catch (e) {
       if (mine === request) error = errorMessage(e);
@@ -44,6 +46,42 @@
       await load(card);
     } catch (e) {
       error = errorMessage(e);
+    }
+  }
+
+  const offered = PLUGINS.find((p) => p.id === 'spectrumdeck')?.providers ?? [];
+  $: providers = offered.filter((p) => providersOf($pluginSettings, 'spectrumdeck').includes(p.id));
+
+  let looking = false;
+  let lookupLine = '';
+  let stopped = false;
+  onDestroy(() => (stopped = true));
+
+  async function lookUp() {
+    looking = true;
+    stopped = false;
+    error = '';
+    let asked = 0;
+    let found = 0;
+    try {
+      for (const provider of providers) {
+        while (!stopped) {
+          const round = await pluginMetadataLookup('spectrumdeck', provider.id);
+          asked += round.asked;
+          found += round.found;
+          lookupLine = `Asked ${provider.name} about ${count(asked, 'file')}, ${count(round.remaining, 'game')} to go…`;
+          if (round.problem) throw new Error(round.problem);
+          if (!round.asked || !round.remaining) break;
+        }
+      }
+      lookupLine = asked ? `Asked about ${count(asked, 'file')} and recognised ${found.toLocaleString()}.` : 'There is nothing new to ask about.';
+      await load(card);
+    } catch (e) {
+      lookupLine = '';
+      await load(card);
+      error = errorMessage(e);
+    } finally {
+      looking = false;
     }
   }
 
@@ -79,6 +117,13 @@
       {#if cardLine}<p class="spec-note">{cardLine}</p>{/if}
     </div>
     <div class="spec-actions">
+      {#if providers.length && library?.games.length}
+        {#if looking}
+          <Button variant="secondary" size="sm" disabled={stopped} on:click={() => (stopped = true)}>Stop looking up</Button>
+        {:else}
+          <Button variant="secondary" size="sm" disabled={loading} on:click={lookUp}>Look up details</Button>
+        {/if}
+      {/if}
       <Button variant="secondary" size="sm" disabled={loading} on:click={() => load(card)}>{loading ? 'Reading…' : 'Refresh'}</Button>
       {#if card && library?.games.length}
         <Button variant="primary" size="sm" disabled={loading} on:click={() => (sending = true)}>Review send…</Button>
@@ -86,6 +131,7 @@
     </div>
   </div>
 
+  {#if lookupLine}<p class="spec-note" role="status">{lookupLine}</p>{/if}
   {#if error}<p class="spec-warn" role="alert">{error}</p>{/if}
   {#if library?.card.state === 'unreadable'}
     <p class="spec-warn" role="alert">Omega cannot read the library on this card, so it will leave it as it is. ({library.card.problem})</p>
@@ -119,7 +165,7 @@
         <li>
           <Button variant="ghost" className="spec-toggle" ariaExpanded={open.has(game.game_id)} on:click={() => toggle(game.game_id)}>
             <span class="spec-row">
-              <strong>{game.title}</strong>
+              <span class="spec-file"><strong>{game.title}</strong>{#if game.details}<small>{game.details}</small>{/if}</span>
               <span class="spec-badges">
                 <Badge>{models[game.model] ?? game.model}</Badge>
                 <Badge>{count(game.releases.length, 'file')}</Badge>
@@ -157,6 +203,9 @@
     </ul>
     {#if found.length > shown.length}
       <Button variant="secondary" size="sm" on:click={() => (limit += 60)}>Show more ({(found.length - shown.length).toLocaleString()})</Button>
+    {/if}
+    {#if providers.length && library.games.some((g) => g.details)}
+      {#each providers as provider (provider.id)}<p class="spec-note">{provider.attribution}</p>{/each}
     {/if}
   {/if}
 </section>

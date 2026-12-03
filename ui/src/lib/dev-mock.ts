@@ -66,16 +66,17 @@ const mockValidate = (t: string): string | null => { if (!t.trim()) return 'The 
 const mockDisabled: { id: string; shortname: string; version: string; disabled_at: number; reasons: string[] }[] = [];
 const mockRemovedCores = new Set<string>();
 // The Spectrum library: set window.__spectrum = 'empty' | 'unreadable' for those states.
+let mockLooked = false;
 let mockSpectrumChoice: { gameId: string; sha256: string } | null = null;
-const mockSpectrumLibrary = (card: string): import('./generated').LibraryView => {
+const mockSpectrumLibrary = (card: string, providers: string[] = []): import('./generated').LibraryView => {
   const mode = (window as unknown as { __spectrum?: string }).__spectrum;
   const file = (sha: string, game: string, rel: string, format: string, label: string, extra: Partial<import('./generated').ReleaseView> = {}): import('./generated').ReleaseView => ({
     release: { sha256: sha, game_id: game, source_id: 'vault', rel_path: rel, format, label, bytes: 49152 },
     launchable: true, present: true, on_card: false, preferred: false, converted_from: null, untested: false, ...extra,
   });
   const games: import('./generated').GameView[] = [
-    { game_id: 'g1', title: 'Atic Atac', model: '48k', on_card: false, chosen: false, releases: [file('a', 'g1', 'ZX Spectrum/Atic Atac.trd', 'trd', 'TRD', { launchable: false, preferred: true })] },
-    { game_id: 'g2', title: 'Manic Miner', model: '48k', on_card: !!card, chosen: false, releases: [file('b', 'g2', 'ZX Spectrum/Manic Miner (1983).tzx', 'tzx', '1983', { preferred: true, on_card: !!card }), file('c', 'g2', 'ZX Spectrum/Manic Miner (1983)[a].z80', 'z80', '1983, a', { present: false }), file('d', 'g2', 'abc/Manic Miner.tzx', 'tzx', 'Converted from PZX', { converted_from: 'e', untested: true })] },
+    { game_id: 'g1', title: 'Atic Atac', model: '48k', details: providers.length && mockLooked ? '1983, Ultimate, Arcade' : '', on_card: false, chosen: false, releases: [file('a', 'g1', 'ZX Spectrum/Atic Atac.trd', 'trd', 'TRD', { launchable: false, preferred: true })] },
+    { game_id: 'g2', title: 'Manic Miner', model: '48k', details: '', on_card: !!card, chosen: false, releases: [file('b', 'g2', 'ZX Spectrum/Manic Miner (1983).tzx', 'tzx', '1983', { preferred: true, on_card: !!card }), file('c', 'g2', 'ZX Spectrum/Manic Miner (1983)[a].z80', 'z80', '1983, a', { present: false }), file('d', 'g2', 'abc/Manic Miner.tzx', 'tzx', 'Converted from PZX', { converted_from: 'e', untested: true })] },
   ];
   const chosen = mockSpectrumChoice;
   if (chosen) {
@@ -1642,7 +1643,12 @@ const handlers: Record<string, (args: any) => unknown> = {
   activity_record: () => null,
   activity_advance_stage: () => null,
   core_plugins_list: () => corePlugins,
-  plugin_library_refresh: (a) => mockSpectrumLibrary(a.card ? String(a.card) : ''),
+  plugin_library_refresh: (a) => mockSpectrumLibrary(a.card ? String(a.card) : '', (a.providers as string[]) ?? []),
+  plugin_metadata_lookup: () => {
+    const offline = (window as unknown as { __spectrum?: string }).__spectrum === 'offline';
+    if (!offline) mockLooked = true;
+    return offline ? { asked: 0, found: 0, remaining: 2, problem: 'Could not reach the service. Are you offline?' } : { asked: 2, found: 1, remaining: 0, problem: null };
+  },
   plugin_set_preferred: (a) => { mockSpectrumChoice = a.sha256 ? { gameId: String(a.gameId), sha256: String(a.sha256) } : null; },
   plugin_publish_plan: (a) => mockSpectrumPlan(a.options as import('./generated').PublishOptions),
   plugin_publish_execute: (a) => {

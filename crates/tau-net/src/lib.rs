@@ -12,6 +12,7 @@ pub mod firmware;
 pub mod github_source;
 pub mod image_packs;
 pub mod libretro_thumbs;
+pub mod lookup;
 pub mod marketplace;
 pub mod romm;
 pub mod tau_source;

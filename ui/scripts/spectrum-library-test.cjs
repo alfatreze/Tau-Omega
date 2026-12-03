@@ -95,6 +95,27 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   await p.getByRole('switch', { name: 'SpectrumDeck: convert when adding files' }).click(); await p.waitForTimeout(200);
   assert.equal(await pzx.isDisabled(), true); ok('conversions are chosen in Settings');
 
+  const zx = p.getByRole('switch', { name: 'Look up games with ZXInfo' });
+  assert.equal(await zx.getAttribute('aria-checked'), 'false');
+  assert.match(await p.locator('body').innerText(), /fingerprint of each Spectrum file is sent to api\.zxinfo\.dk/);
+  await zx.click(); await p.waitForTimeout(200);
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('tau.plugins')).spectrumdeck.providers), ['zxinfo']); ok('lookups are off until turned on, with what is sent spelled out');
+
+  await fresh();
+  await openCore();
+  assert.equal(await view().getByRole('button', { name: 'Look up details' }).count(), 0); ok('with no service on, nothing offers to look up');
+  const on = { 'tau.plugins': { spectrumdeck: { providers: ['zxinfo'] } } };
+  await fresh(on, 'offline');
+  await openCore();
+  await view().getByRole('button', { name: 'Look up details' }).click(); await p.waitForTimeout(600);
+  assert.match(await text(), /Could not reach the service/); ok('a failed lookup says why');
+  await fresh(on);
+  await openCore();
+  await view().getByRole('button', { name: 'Look up details' }).click(); await p.waitForTimeout(600);
+  assert.match(await text(), /Asked about 2 files and recognised 1\./);
+  assert.match(await text(), /Atic Atac 1983, Ultimate, Arcade/);
+  assert.match(await text(), /using the ZXDB database \(ODbL\)/); ok('what was found is shown and credited');
+
   await fresh({ 'tau.plugins': { spectrumdeck: { placement: { spectrum: 'main_menu' } } } });
   await p.getByTestId('nav-section-spectrum').click();
   await p.waitForTimeout(600);

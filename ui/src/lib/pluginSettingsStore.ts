@@ -5,7 +5,7 @@ import type { ConversionSettings, ConverterManifest, SectionManifest, SectionPla
 import { persistHostKey } from './hostState';
 
 export type Activation = 'auto' | 'on' | 'off';
-export type PluginSetting = { activation?: Activation; placement?: Record<string, SectionPlacement>; conversions?: ConversionSettings };
+export type PluginSetting = { activation?: Activation; placement?: Record<string, SectionPlacement>; conversions?: ConversionSettings; providers?: string[] };
 export type PluginSettings = Record<string, PluginSetting>;
 
 const KEY = 'tau.plugins';
@@ -26,7 +26,9 @@ function clean(raw: unknown): PluginSettings {
     const auto = value?.conversions?.auto !== false;
     const converters = Object.entries(value?.conversions?.converters ?? {}).filter(([, on]) => typeof on === 'boolean');
     if (!auto || converters.length) entry.conversions = { auto, converters: Object.fromEntries(converters) };
-    if (entry.activation || entry.placement || entry.conversions) out[id] = entry;
+    const providers = Array.isArray(value?.providers) ? value.providers.filter((p) => typeof p === 'string') : [];
+    if (providers.length) entry.providers = providers;
+    if (entry.activation || entry.placement || entry.conversions || entry.providers) out[id] = entry;
   }
   return out;
 }
@@ -87,6 +89,15 @@ export const conversionsOf = (settings: PluginSettings, pluginId: string): Conve
 
 export const wantsConverter = (settings: PluginSettings, pluginId: string, converter: ConverterManifest): boolean =>
   conversionsOf(settings, pluginId).converters[converter.id] ?? converter.default_on;
+
+/** Online providers the user turned on. None are on unless chosen. */
+export const providersOf = (settings: PluginSettings, pluginId: string): string[] => settings[pluginId]?.providers ?? [];
+
+export function setProvider(pluginId: string, providerId: string, on: boolean): void {
+  const all = get(pluginSettings);
+  const others = providersOf(all, pluginId).filter((p) => p !== providerId);
+  save({ ...all, [pluginId]: { ...all[pluginId], providers: on ? [...others, providerId] : others } });
+}
 
 export function setConversions(pluginId: string, conversions: ConversionSettings): void {
   const all = get(pluginSettings);

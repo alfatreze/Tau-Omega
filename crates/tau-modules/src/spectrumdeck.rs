@@ -4,7 +4,7 @@ use tau_engine::{
     device::DeviceKind,
     plugin::{
         ConverterManifest, ExtensionTier, FormatManifest, LibraryManifest, MatchClause as C,
-        MatchRule, PluginManifest, ViewManifest, ViewNeed,
+        MatchRule, PluginManifest, ProviderManifest, ViewManifest, ViewNeed,
     },
 };
 
@@ -53,6 +53,14 @@ pub(crate) fn manifest() -> PluginManifest {
             20,
             &["spectrum_library"],
         )],
+        providers: vec![ProviderManifest {
+            id: "zxinfo".into(),
+            name: "ZXInfo".into(),
+            hosts: vec!["api.zxinfo.dk".into()],
+            min_interval_ms: 1000,
+            notice: "A fingerprint of each Spectrum file is sent to api.zxinfo.dk to find its title, year and publisher. File names and the files themselves are not sent.".into(),
+            attribution: "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL).".into(),
+        }],
         library: Some(LibraryManifest {
             platform: "zxspectrum".into(),
             core_dir: "Assets/spectrumdeck/alfatreze.SpectrumDeck".into(),
