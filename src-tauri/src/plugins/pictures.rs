@@ -1,5 +1,5 @@
-//! Cover pictures for Spectrum games: the card's own, else the user's choice or a box picture from Omega's artwork
-//! sources, else the loading screen found inside the game's files. Files are only read.
+//! Cover pictures for a plugin's games: the card's own, else the user's choice or a box picture from Omega's artwork
+//! sources, else a picture the backend finds in or beside the game's files. Files are only read.
 
 use std::{
     collections::BTreeMap,
@@ -8,14 +8,13 @@ use std::{
 };
 
 use base64::Engine as _;
-use tau_engine::variants::{self, GameCover, GameView, PluginLibrary};
-use tau_host::HostStore;
-use tau_spectrum::{
-    artwork::{Artwork, FIRST_COLOUR, Tile},
-    catalog, ids, screen,
+use tau_engine::{
+    backend::{Cover, LibraryBackend, Picture},
+    variants::{self, GameCover, GameView, PluginLibrary},
 };
+use tau_host::HostStore;
 
-use super::{IDENTIFY_LIMIT, conversions, failed, library_of, publish::Covers};
+use super::{IDENTIFY_LIMIT, Plugin, card_files, conversions, failed, publish::Covers};
 use crate::TauError;
 
 /// Covers asked for in one go.
@@ -66,7 +65,12 @@ impl Wanted {
         [file, titled]
     }
 
-    fn loading_screen(&self, sources: &BTreeMap<String, String>) -> Option<Tile> {
+    /// A picture from the game itself: a sidecar kept beside a file is taken before what is inside it.
+    fn own_picture(
+        &self,
+        backend: &dyn LibraryBackend,
+        sources: &BTreeMap<String, String>,
+    ) -> Option<Cover> {
         self.files.iter().find_map(|(source, rel, format)| {
             let path = PathBuf::from(sources.get(source)?).join(rel);
             let read = |path: &Path| {
@@ -75,11 +79,14 @@ impl Wanted {
                     .then(|| fs::read(path).ok())
                     .flatten()
             };
-            // A bare screen kept beside the game is taken before the one inside it.
-            read(&path.with_extension("scr"))
-                .or_else(|| read(&screen_beside(&path, &self.title)?))
-                .and_then(|bytes| screen::tile(&bytes, "scr"))
-                .or_else(|| screen::tile(&read(&path)?, format))
+            let beside = backend.picture_sidecars().iter().find_map(|extension| {
+                let bytes = read(&path.with_extension(extension))
+                    .or_else(|| read(&sidecar_beside(&path, &self.title, extension)?))?;
+                backend.picture_in(&bytes, extension)
+            });
+            beside
+                .or_else(|| backend.picture_in(&read(&path)?, format))
+                .and_then(|picture| backend.cover(&picture))
         })
     }
 }
@@ -103,8 +110,8 @@ fn loose(name: &str) -> String {
         .collect()
 }
 
-/// A bare screen in the game's folder that is named after the game, if not quite after its file.
-fn screen_beside(file: &Path, title: &str) -> Option<PathBuf> {
+/// A sidecar in the game's folder that is named after the game, if not quite after its file.
+fn sidecar_beside(file: &Path, title: &str, extension: &str) -> Option<PathBuf> {
     let wanted = loose(title);
     if wanted.is_empty() {
         return None;
@@ -115,7 +122,7 @@ fn screen_beside(file: &Path, title: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
         .filter(|path| {
             path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("scr"))
+                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
                 && path
                     .file_stem()
                     .is_some_and(|s| loose(&s.to_string_lossy()) == wanted)
@@ -128,10 +135,11 @@ fn screen_beside(file: &Path, title: &str) -> Option<PathBuf> {
 /// A cover for each game, in order.
 pub(super) fn find(
     games: &[Wanted],
+    backend: &dyn LibraryBackend,
     art: &Covers,
     sources: &BTreeMap<String, String>,
-) -> Vec<Option<(Tile, From)>> {
-    let mut out: Vec<Option<(Tile, From)>> = games.iter().map(|_| None).collect();
+) -> Vec<Option<(Cover, From)>> {
+    let mut out: Vec<Option<(Cover, From)>> = games.iter().map(|_| None).collect();
     for pass in 0..2 {
         let asked: Vec<(usize, String)> = games
             .iter()
@@ -149,74 +157,52 @@ pub(super) fn find(
         let names: Vec<String> = asked.iter().map(|(_, n)| n.clone()).collect();
         let found = art(&names);
         for (i, name) in asked {
-            out[i] = found.get(&name).map(|t| (t.clone(), From::Art));
+            out[i] = found
+                .get(&name)
+                .and_then(|picture| backend.cover(picture))
+                .map(|cover| (cover, From::Art));
         }
     }
     for (game, slot) in games.iter().zip(&mut out) {
         if slot.is_none() {
-            *slot = game.loading_screen(sources).map(|t| (t, From::Screen));
+            *slot = game
+                .own_picture(backend, sources)
+                .map(|cover| (cover, From::Screen));
         }
     }
     out
 }
 
-/// A tile as a PNG data address. Colours below the tile's own come from the library's shared ones.
-fn picture(tile: &Tile, shared: &[u8]) -> Option<String> {
-    let first = usize::from(FIRST_COLOUR);
-    let mut rgb = Vec::with_capacity(tile.pixels.len() * 3);
-    for &pixel in &tile.pixels {
-        let index = usize::from(pixel);
-        let colour = if index >= first {
-            tile.palette
-                .get((index - first) * 3..(index - first) * 3 + 3)?
-        } else {
-            shared.get(index * 3..index * 3 + 3).unwrap_or(&[0, 0, 0])
-        };
-        rgb.extend_from_slice(colour);
-    }
-    let png = tau_core::image::rgb8_to_png(tile.width, tile.height, &rgb).ok()?;
+/// A picture as a PNG data address.
+fn data_url(picture: &Picture) -> Option<String> {
+    let width = u16::try_from(picture.width).ok()?;
+    let height = u16::try_from(picture.height).ok()?;
+    let png = tau_core::image::rgb8_to_png(width, height, &picture.rgb).ok()?;
     Some(format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(png)
     ))
 }
 
-/// The covers the card's library holds, by game ID.
-fn on_card(card_core: &Path) -> BTreeMap<String, String> {
-    let read = |name: &str| fs::read(card_core.join(name)).ok();
-    let Some(library) = read("index.bin").and_then(|b| catalog::decode(&b).ok()) else {
-        return BTreeMap::new();
-    };
-    let Some(art): Option<Artwork> =
-        read("artwork.bin").and_then(|b| tau_spectrum::artwork::decode(&b).ok())
-    else {
-        return BTreeMap::new();
-    };
-    library
-        .games
-        .iter()
-        .filter_map(|game| {
-            let tile = art.tiles.get(game.cover? as usize)?;
-            Some((ids::format_id(&game.id), picture(tile, &art.palette)?))
-        })
-        .collect()
-}
-
 pub(super) fn for_screen(
     store: &HostStore,
-    plugin_id: &str,
+    plugin: &Plugin,
     card: Option<&str>,
     game_ids: &[String],
     art: &Covers,
     converted: &Path,
 ) -> Result<Vec<GameCover>, TauError> {
-    let manifest = library_of(plugin_id)?;
-    let shown = card
+    let manifest = &plugin.library;
+    // The covers the card's library holds, by game ID.
+    let shown: BTreeMap<String, String> = card
         .map(str::trim)
         .filter(|c| !c.is_empty())
-        .map(|c| on_card(&Path::new(c).join(&manifest.core_dir)))
-        .unwrap_or_default();
-    let library: PluginLibrary = store.plugin_library_load(plugin_id).map_err(failed)?;
+        .map(|c| plugin.backend.card_covers(&card_files(plugin, c)))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, picture)| Some((id, data_url(&picture)?)))
+        .collect();
+    let library: PluginLibrary = store.plugin_library_load(&plugin.id).map_err(failed)?;
     let mut items = store
         .vault_list_items(Some(&manifest.platform), None)
         .map_err(failed)?;
@@ -246,9 +232,17 @@ pub(super) fn for_screen(
         }
     }
     let (ids, wanted): (Vec<_>, Vec<_>) = missing.into_iter().unzip();
-    for (id, found) in ids.into_iter().zip(find(&wanted, art, &sources)) {
-        let Some((tile, from)) = found else { continue };
-        let Some(data_url) = picture(&tile, &[]) else {
+    for (id, found) in ids
+        .into_iter()
+        .zip(find(&wanted, plugin.backend, art, &sources))
+    {
+        let Some((cover, from)) = found else { continue };
+        let Some(data_url) = plugin
+            .backend
+            .show_cover(&cover)
+            .as_ref()
+            .and_then(data_url)
+        else {
             continue;
         };
         out.push(GameCover {

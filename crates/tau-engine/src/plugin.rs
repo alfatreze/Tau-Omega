@@ -198,6 +198,16 @@ pub struct ConverterManifest {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct LibraryManifest {
+    /// A short name for these games, as in "Spectrum games".
+    pub title: String,
+    /// The view, among the plugin's own, that shows the library.
+    pub view: String,
+    /// Card folder that exists when the core is installed.
+    pub core_folder: String,
+    /// Files in `core_dir` the core cannot run without and Omega does not supply.
+    pub needed_files: Vec<String>,
+    /// A copy beside the library would never show, so sending these games from Library goes through the library.
+    pub takes_library_sends: bool,
     /// Platform id of the library files it takes from the user's sources.
     pub platform: String,
     /// Card folder holding the files the core reads its library from.

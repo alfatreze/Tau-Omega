@@ -7,6 +7,26 @@ import type { FormatManifest } from "./FormatManifest";
  */
 export type LibraryManifest = { 
 /**
+ * A short name for these games, as in "Spectrum games".
+ */
+title: string, 
+/**
+ * The view, among the plugin's own, that shows the library.
+ */
+view: string, 
+/**
+ * Card folder that exists when the core is installed.
+ */
+core_folder: string, 
+/**
+ * Files in `core_dir` the core cannot run without and Omega does not supply.
+ */
+needed_files: Array<string>, 
+/**
+ * A copy beside the library would never show, so sending these games from Library goes through the library.
+ */
+takes_library_sends: boolean, 
+/**
  * Platform id of the library files it takes from the user's sources.
  */
 platform: string, 

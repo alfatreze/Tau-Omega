@@ -8,6 +8,7 @@ description = "SpectrumDeck's library files for Tau Omega: read and write index.
 [dependencies]
 crc32fast = "1.5"
 flate2 = "1"
+tau-engine = { path = "../tau-engine" }
 
 [dev-dependencies]
 serde_json = "1.0"

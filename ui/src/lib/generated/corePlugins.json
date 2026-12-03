@@ -232,6 +232,13 @@
       }
     ],
     "library": {
+      "title": "Spectrum",
+      "view": "spectrum_library",
+      "core_folder": "Cores/alfatreze.SpectrumDeck",
+      "needed_files": [
+        "boot.rom"
+      ],
+      "takes_library_sends": true,
       "platform": "zxspectrum",
       "core_dir": "Assets/spectrumdeck/alfatreze.SpectrumDeck",
       "media_dir": "Assets/spectrumdeck/common",

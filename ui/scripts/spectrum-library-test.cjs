@@ -27,7 +27,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
     await p.locator('.ov-card').filter({ has: p.getByText('SpectrumDeck', { exact: true }) }).first().click();
     await p.waitForTimeout(700);
   };
-  const view = () => p.getByTestId('spectrum-library');
+  const view = () => p.getByTestId('plugin-library');
   const text = async () => (await view().innerText()).replace(/\s+/g, ' ');
 
   await fresh();

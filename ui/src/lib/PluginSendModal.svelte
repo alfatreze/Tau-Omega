@@ -1,19 +1,22 @@
 <script lang="ts">
-  // Sending the Spectrum library to the open card (D-038): choose, review the plan, confirm. The card's own games stay.
+  // Sending a plugin's library to the open card (D-039): choose, review the plan, confirm. The card's own games stay.
   import { Button, Modal, ToggleSwitch } from '@ui';
   import { errorMessage } from './backend';
   import { plural, size } from './format';
   import type { PublishOptions, PublishPlan } from './generated';
   import { get } from 'svelte/store';
   import { conversionsOf, pluginSettings, providersOf } from './pluginSettingsStore';
+  import { PLUGINS } from './pluginMatch';
   import { pluginPublishExecute, pluginPublishPlan } from './tau-api';
   import { showToast } from './toastStore';
 
   export let card = '';
+  export let pluginId: string;
   export let onClose: () => void;
   export let onSent: () => void;
 
-  let options: PublishOptions = { conversions: conversionsOf(get(pluginSettings), 'spectrumdeck'), providers: providersOf(get(pluginSettings), 'spectrumdeck'), covers: true, replace_unreadable: false };
+  const plugin = PLUGINS.find((p) => p.id === pluginId);
+  let options: PublishOptions = { conversions: conversionsOf(get(pluginSettings), pluginId), providers: providersOf(get(pluginSettings), pluginId), covers: true, replace_unreadable: false };
   let plan: PublishPlan | null = null;
   let planning = true;
   let sending = false;
@@ -26,7 +29,7 @@
     plan = null;
     error = '';
     try {
-      const next = await pluginPublishPlan('spectrumdeck', card, o);
+      const next = await pluginPublishPlan(pluginId, card, o);
       if (mine === request) plan = next;
     } catch (e) {
       if (mine === request) error = errorMessage(e);
@@ -42,8 +45,8 @@
     sending = true;
     error = '';
     try {
-      const report = await pluginPublishExecute('spectrumdeck', card, options, plan.plan_id);
-      showToast(`Spectrum library sent: ${plural(report.files_copied, 'file')} copied${report.backup_dir ? ', the old library backed up' : ''}.`);
+      const report = await pluginPublishExecute(pluginId, card, options, plan.plan_id);
+      showToast(`${plugin?.library?.title ?? ''} library sent: ${plural(report.files_copied, 'file')} copied${report.backup_dir ? ', the old library backed up' : ''}.`);
       onSent();
     } catch (e) {
       const message = errorMessage(e);
@@ -58,8 +61,8 @@
   $: canSend = !!plan && !planning && !sending && !nothing && !plan.blockers.length;
 </script>
 
-<Modal eyebrow="SPECTRUMDECK" title="Send games to this card" busy={sending} closeLabel="Cancel" on:close={onClose}>
-  <div class="send" data-testid="spectrum-send">
+<Modal eyebrow={(plugin?.name ?? '').toUpperCase()} title="Send games to this card" busy={sending} closeLabel="Cancel" on:close={onClose}>
+  <div class="send" data-testid="plugin-send">
     <div class="send-option">
       <span>Add cover pictures</span>
       <ToggleSwitch label="Add cover pictures" checked={options.covers} disabled={sending} on:click={() => (options = { ...options, covers: !options.covers })} />

@@ -1,11 +1,12 @@
-//! Commands for plugin libraries (D-038). A plugin's manifest says which files it takes and where its core reads them;
-//! the code that understands the card files is chosen here by plugin id.
+//! Commands for plugin libraries (D-039). A plugin's manifest says which files it takes and where its core reads them,
+//! and its backend understands the card files. Nothing here knows any plugin by name.
 
 mod conversions;
 mod lookup;
+#[cfg(test)]
+mod other_plugin_tests;
 mod pictures;
 mod publish;
-mod spectrum;
 
 use std::{
     collections::BTreeMap,
@@ -14,6 +15,7 @@ use std::{
 };
 
 use tau_engine::{
+    backend::{CardFiles, LibraryBackend},
     identity,
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
@@ -35,36 +37,95 @@ fn failed(message: impl ToString) -> TauError {
     }
 }
 
-fn library_of(plugin_id: &str) -> Result<LibraryManifest, TauError> {
-    tau_modules::plugins()
-        .into_iter()
-        .find(|p| p.id == plugin_id)
-        .and_then(|p| p.library)
+/// One plugin library: what it declares and the code behind it.
+struct Plugin {
+    id: String,
+    name: String,
+    library: LibraryManifest,
+    backend: &'static dyn LibraryBackend,
+}
+
+fn plugin(plugin_id: &str) -> Result<Plugin, TauError> {
+    tau_modules::plugin(plugin_id)
+        .and_then(|(manifest, backend)| {
+            Some(Plugin {
+                id: manifest.id,
+                name: manifest.name,
+                library: manifest.library?,
+                backend: backend?,
+            })
+        })
         .ok_or_else(|| TauError {
             code: ErrorCode::NotFound,
             message: format!("no plugin library: {plugin_id}"),
         })
 }
 
+fn unreadable(problem: impl ToString) -> (CardLibrary, BTreeMap<String, CardEntry>) {
+    (
+        CardLibrary::Unreadable {
+            problem: problem.to_string(),
+        },
+        BTreeMap::new(),
+    )
+}
+
 /// What a card's library says, by file hash, and how it reads.
-fn read_card(
-    plugin_id: &str,
-    manifest: &LibraryManifest,
-    card: Option<&str>,
-) -> (CardLibrary, BTreeMap<String, CardEntry>) {
-    match (plugin_id, card.map(str::trim).filter(|c| !c.is_empty())) {
-        ("spectrumdeck", Some(card)) => {
-            spectrum::read_card(&Path::new(card).join(&manifest.core_dir))
+fn read_card(plugin: &Plugin, card: Option<&str>) -> (CardLibrary, BTreeMap<String, CardEntry>) {
+    let Some(card) = card.map(str::trim).filter(|c| !c.is_empty()) else {
+        return (CardLibrary::NoCard, BTreeMap::new());
+    };
+    let index = Path::new(card)
+        .join(&plugin.library.core_dir)
+        .join(plugin.backend.index_file());
+    match fs::symlink_metadata(&index) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (CardLibrary::Empty, BTreeMap::new());
         }
-        _ => (CardLibrary::NoCard, BTreeMap::new()),
+        Err(e) => return unreadable(e),
+        Ok(m) if !m.is_file() || m.len() > plugin.backend.max_library_bytes() => {
+            return unreadable(
+                "the library file on the card is not an ordinary file of a sensible size",
+            );
+        }
+        // A core's package may ship an empty file in its place until a library is sent.
+        Ok(m) if m.len() == 0 => return (CardLibrary::Empty, BTreeMap::new()),
+        Ok(_) => {}
+    }
+    let read = fs::read(&index)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| plugin.backend.read_index(&bytes));
+    match read {
+        Ok(index) => (
+            CardLibrary::Present {
+                games: index.games,
+                files: index.files.len() as u32,
+                only_on_card: 0,
+            },
+            index.files,
+        ),
+        Err(problem) => unreadable(problem),
     }
 }
 
-fn derive_id(plugin_id: &str, sha256: &str) -> String {
-    match plugin_id {
-        "spectrumdeck" => spectrum::derive_id(sha256),
-        _ => sha256.to_string(),
-    }
+/// The library files on a card that have something in them, for showing what is there.
+fn card_files(plugin: &Plugin, card: &str) -> CardFiles {
+    let folder = Path::new(card).join(&plugin.library.core_dir);
+    plugin
+        .backend
+        .library_files()
+        .iter()
+        .filter_map(|name| {
+            let path = folder.join(name);
+            let fits = fs::metadata(&path).is_ok_and(|m| {
+                m.is_file() && m.len() > 0 && m.len() <= plugin.backend.max_library_bytes()
+            });
+            Some((
+                name.to_string(),
+                fits.then(|| fs::read(path).ok()).flatten()?,
+            ))
+        })
+        .collect()
 }
 
 /// Largest file Omega reads on its own to identify it; larger ones need a library scan with identification.
@@ -115,35 +176,28 @@ fn identify(
 /// Files new library files into games, remembers them and returns the picture. Writes nothing to a card.
 fn refresh(
     store: &HostStore,
-    plugin_id: &str,
+    plugin: &Plugin,
     card: Option<&str>,
     converted: &Path,
     settings: &ConversionSettings,
     providers: &[String],
 ) -> Result<LibraryView, TauError> {
-    let manifest = library_of(plugin_id)?;
+    let (plugin_id, manifest) = (plugin.id.as_str(), &plugin.library);
     let mut items: Vec<VaultItemRecord> = store
         .vault_list_items(Some(&manifest.platform), None)
         .map_err(failed)?;
-    identify(store, &manifest, &mut items)?;
-    let (card_state, on_card) = read_card(plugin_id, &manifest, card);
+    identify(store, manifest, &mut items)?;
+    let (card_state, on_card) = read_card(plugin, card);
     let mut library = store.plugin_library_load(plugin_id).map_err(failed)?;
     let changes = variants::file_items(&library, &items, &manifest.formats, &on_card, |sha| {
-        derive_id(plugin_id, sha)
+        plugin.backend.new_game_id(sha)
     });
     store
         .plugin_library_apply(plugin_id, &changes)
         .map_err(failed)?;
     library.apply(&changes);
-    let conversion_problems = conversions::run(
-        store,
-        plugin_id,
-        &manifest,
-        &mut library,
-        &items,
-        converted,
-        settings,
-    )?;
+    let conversion_problems =
+        conversions::run(store, plugin, &mut library, &items, converted, settings)?;
     items.extend(conversions::present(&library, converted));
     lookup::overlay(store, plugin_id, providers, &mut library)?;
     let games = variants::view(&library, &items, &manifest.formats, &on_card);
@@ -194,10 +248,11 @@ pub fn plugin_library_refresh(
     conversions: ConversionSettings,
     providers: Vec<String>,
 ) -> Result<LibraryView, TauError> {
-    let converted = converted_dir(&app, &plugin_id)?;
+    let plugin = plugin(&plugin_id)?;
+    let converted = converted_dir(&app, &plugin)?;
     refresh(
         &state.store,
-        &plugin_id,
+        &plugin,
         card.as_deref(),
         &converted,
         &conversions,
@@ -215,12 +270,12 @@ pub fn plugin_game_covers(
     card: Option<String>,
     game_ids: Vec<String>,
 ) -> Result<Vec<GameCover>, TauError> {
-    only_spectrum(&plugin_id)?;
-    let art = publish::artwork_covers(&app)?;
-    let converted = converted_dir(&app, &plugin_id)?;
+    let plugin = plugin(&plugin_id)?;
+    let art = publish::artwork_covers(&app, &plugin)?;
+    let converted = converted_dir(&app, &plugin)?;
     pictures::for_screen(
         &state.store,
-        &plugin_id,
+        &plugin,
         card.as_deref(),
         &game_ids,
         &art,
@@ -235,21 +290,20 @@ pub fn plugin_metadata_lookup(
     plugin_id: String,
     provider_id: String,
 ) -> Result<LookupReport, TauError> {
-    let manifest = library_of(&plugin_id)?;
+    let platform = plugin(&plugin_id)?.library.platform;
     let provider = lookup::provider(&plugin_id, &provider_id)?;
     lookup::round(
         &state.store,
         &plugin_id,
-        &manifest.platform,
+        &platform,
         &provider_id,
         lookup::online(&provider),
     )
 }
 
 /// Where Omega keeps the files it makes for a plugin. The user's own folders are left alone.
-fn converted_dir(app: &tauri::AppHandle, plugin_id: &str) -> Result<PathBuf, TauError> {
-    library_of(plugin_id)?;
-    Ok(data_dir(app)?.join("conversions").join(plugin_id))
+fn converted_dir(app: &tauri::AppHandle, plugin: &Plugin) -> Result<PathBuf, TauError> {
+    Ok(data_dir(app)?.join("conversions").join(&plugin.id))
 }
 
 /// Sets the file of a game to send, or hands the choice back to Omega.
@@ -266,17 +320,6 @@ pub fn plugin_set_preferred(
         .map_err(failed)
 }
 
-fn only_spectrum(plugin_id: &str) -> Result<(), TauError> {
-    if plugin_id == "spectrumdeck" {
-        Ok(())
-    } else {
-        Err(TauError {
-            code: ErrorCode::NotFound,
-            message: format!("{plugin_id} cannot send a library to a card"),
-        })
-    }
-}
-
 /// What sending the library to the card would do. Writes nothing to the card.
 #[tauri::command(async)]
 pub fn plugin_publish_plan(
@@ -286,10 +329,10 @@ pub fn plugin_publish_plan(
     card: String,
     options: PublishOptions,
 ) -> Result<PublishPlan, TauError> {
-    only_spectrum(&plugin_id)?;
-    let covers = publish::artwork_covers(&app)?;
-    let converted = converted_dir(&app, &plugin_id)?;
-    publish::plan(&state.store, &card, &options, &covers, &converted)
+    let plugin = plugin(&plugin_id)?;
+    let covers = publish::artwork_covers(&app, &plugin)?;
+    let converted = converted_dir(&app, &plugin)?;
+    publish::plan(&state.store, &plugin, &card, &options, &covers, &converted)
 }
 
 /// Carries out a reviewed plan.
@@ -302,13 +345,14 @@ pub fn plugin_publish_execute(
     options: PublishOptions,
     confirmation: String,
 ) -> Result<PublishReport, TauError> {
-    only_spectrum(&plugin_id)?;
-    let covers = publish::artwork_covers(&app)?;
+    let plugin = plugin(&plugin_id)?;
+    let covers = publish::artwork_covers(&app, &plugin)?;
     let _write = begin_card_write(&app, &card)?;
-    let backups = install_backup_root(&app)?.join("spectrumdeck");
-    let converted = converted_dir(&app, &plugin_id)?;
+    let backups = install_backup_root(&app)?.join(&plugin.id);
+    let converted = converted_dir(&app, &plugin)?;
     publish::execute(
         &state.store,
+        &plugin,
         &card,
         &options,
         &covers,
@@ -319,183 +363,4 @@ pub fn plugin_publish_execute(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tau_engine::staging::ApprovedTempRoot;
-
-    fn look(store: &HostStore, plugin: &str, card: Option<&str>) -> Result<LibraryView, TauError> {
-        let none = std::env::temp_dir().join("tau-no-conversions");
-        refresh(
-            store,
-            plugin,
-            card,
-            &none,
-            &ConversionSettings::default(),
-            &[],
-        )
-    }
-
-    const FIXTURES: &str = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../testdata/spectrumdeck/library-v1"
-    );
-
-    fn item(rel: &str, sha: &str) -> VaultItemRecord {
-        serde_json::from_value(serde_json::json!({
-            "source_id": "s", "rel_path": rel, "platform_id": "zxspectrum", "title": rel,
-            "canonical_title": null, "region": null, "bytes": 10, "hash_method": null,
-            "raw_crc32": null, "raw_sha256": sha, "normalized_crc32": null,
-            "normalized_sha256": null, "dat_verified": false, "updated_at_unix": 0
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn identifies_files_a_quick_scan_left_unread() {
-        let root = ApprovedTempRoot::new_in_system_temp("plugin-identify").unwrap();
-        std::fs::write(root.path().join("Jet Pac.tap"), b"tape").unwrap();
-        let store = HostStore::open_in_memory().unwrap();
-        store
-            .library_source_upsert(
-                &serde_json::from_value(serde_json::json!({
-                    "id": "s", "kind": "local_vault", "name": "v",
-                    "location": root.path().to_string_lossy(), "enabled": true,
-                    "capabilities": {"offline_available": true, "supports_collections": false,
-                        "supports_saves_sync": false, "requires_auth": false}
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-        for name in ["Jet Pac.tap", "Gone.tap"] {
-            let mut unread = item(name, "");
-            unread.raw_sha256 = None;
-            store.vault_upsert_item(&unread).unwrap();
-        }
-        let seen = look(&store, "spectrumdeck", None).unwrap();
-        assert_eq!((seen.games.len(), seen.unidentified), (1, 1));
-        assert_eq!(seen.games[0].releases[0].release.bytes, 4);
-    }
-
-    #[test]
-    fn files_the_library_and_reads_the_card_without_touching_it() {
-        let root = ApprovedTempRoot::new_in_system_temp("plugin-library").unwrap();
-        let core_dir = root
-            .path()
-            .join("Assets/spectrumdeck/alfatreze.SpectrumDeck");
-        std::fs::create_dir_all(&core_dir).unwrap();
-        let index = std::fs::read(format!("{FIXTURES}/index.bin")).unwrap();
-        std::fs::write(core_dir.join("index.bin"), &index).unwrap();
-        let first = tau_spectrum::catalog::decode(&index)
-            .unwrap()
-            .games
-            .remove(0);
-        let on_card: String = first.releases[0]
-            .sha256
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-
-        let store = HostStore::open_in_memory().unwrap();
-        store
-            .vault_upsert_item(&item("zx/Mine.tap", &on_card))
-            .unwrap();
-        store
-            .vault_upsert_item(&item("zx/Jet Pac.tap", &"1".repeat(64)))
-            .unwrap();
-
-        let card = root.path().to_string_lossy().into_owned();
-        let seen = look(&store, "spectrumdeck", Some(&card)).unwrap();
-        assert_eq!(seen.games.len(), 2);
-        let mine = seen.games.iter().find(|g| g.on_card).unwrap();
-        assert_eq!(mine.title, first.title);
-        assert_eq!(mine.game_id, tau_spectrum::ids::format_id(&first.id));
-        assert!(matches!(
-            seen.card,
-            CardLibrary::Present {
-                games: 20,
-                files: 21,
-                only_on_card: 19
-            }
-        ));
-        assert_eq!(std::fs::read(core_dir.join("index.bin")).unwrap(), index);
-
-        // The same library with the card away keeps every id.
-        let again = look(&store, "spectrumdeck", None).unwrap();
-        let ids = |v: &LibraryView| {
-            v.games
-                .iter()
-                .map(|g| g.game_id.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ids(&again), ids(&seen));
-        assert_eq!(again.card, CardLibrary::NoCard);
-
-        std::fs::write(core_dir.join("index.bin"), b"not a library").unwrap();
-        let broken = look(&store, "spectrumdeck", Some(&card)).unwrap();
-        assert!(matches!(broken.card, CardLibrary::Unreadable { .. }));
-        std::fs::remove_file(core_dir.join("index.bin")).unwrap();
-        assert_eq!(
-            look(&store, "spectrumdeck", Some(&card)).unwrap().card,
-            CardLibrary::Empty
-        );
-        assert!(look(&store, "tau", None).is_err());
-    }
-
-    #[test]
-    fn asks_a_provider_once_and_shows_its_names_only_while_it_is_on() {
-        let root = ApprovedTempRoot::new_in_system_temp("plugin-lookup").unwrap();
-        std::fs::write(root.path().join("atic.tap"), b"tape").unwrap();
-        let store = HostStore::open_in_memory().unwrap();
-        store
-            .library_source_upsert(
-                &serde_json::from_value(serde_json::json!({
-                    "id": "s", "kind": "local_vault", "name": "v",
-                    "location": root.path().to_string_lossy(), "enabled": true,
-                    "capabilities": {"offline_available": true, "supports_collections": false,
-                        "supports_saves_sync": false, "requires_auth": false}
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-        let mut unread = item("atic.tap", "");
-        unread.raw_sha256 = None;
-        store.vault_upsert_item(&unread).unwrap();
-        look(&store, "spectrumdeck", None).unwrap();
-        let ask = |url: &str| {
-            assert!(url.starts_with("https://api.zxinfo.dk/v3/filecheck/"));
-            assert_eq!(url.rsplit('/').next().unwrap().len(), 128);
-            Ok((
-                200,
-                br#"{"title":"Atic Atac","originalYearOfRelease":1983}"#.to_vec(),
-            ))
-        };
-        let down = |_: &str| Err("offline".to_string());
-        let round = |ask: &dyn Fn(&str) -> Result<(u16, Vec<u8>), String>| {
-            lookup::round(&store, "spectrumdeck", "zxspectrum", "zxinfo", ask).unwrap()
-        };
-        let failed = round(&down);
-        assert_eq!((failed.asked, failed.remaining), (0, 1));
-        assert_eq!(failed.problem.as_deref(), Some("offline"));
-        let done = round(&ask);
-        assert_eq!((done.asked, done.found, done.remaining), (1, 1, 0));
-        assert_eq!(round(&ask).asked, 0);
-        let none = std::env::temp_dir().join("tau-no-conversions");
-        let on = refresh(
-            &store,
-            "spectrumdeck",
-            None,
-            &none,
-            &ConversionSettings::default(),
-            &["zxinfo".into()],
-        )
-        .unwrap();
-        assert_eq!(
-            (on.games[0].title.as_str(), on.games[0].details.as_str()),
-            ("Atic Atac", "1983")
-        );
-        assert_eq!(
-            look(&store, "spectrumdeck", None).unwrap().games[0].title,
-            "atic"
-        );
-    }
-}
+mod tests;

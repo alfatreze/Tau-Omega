@@ -7,7 +7,7 @@
   import { get } from 'svelte/store';
   import { matchingPlugins } from './pluginMatch';
   import { activationOf, pluginSettings } from './pluginSettingsStore';
-  import SpectrumSendModal from './SpectrumSendModal.svelte';
+  import PluginSendModal from './PluginSendModal.svelte';
   import { size } from './coresFormat';
   import type { GameGroup, GameVariantFile } from './gameVariants';
   import {
@@ -101,9 +101,8 @@
           device: targetBinding.hardware_id as DeviceKind,
           coreId: c.id,
           platformIds: [c.platform, ...c.platforms],
-        }).find((p) => p.library && plats.has(p.library.platform) && activationOf(get(pluginSettings), p.id) !== 'off');
-        // Sending a library is built for SpectrumDeck only so far.
-        if (plugin?.id === 'spectrumdeck') return { coreId: c.id, name: c.shortname || c.id };
+        }).find((p) => p.library?.takes_library_sends && plats.has(p.library.platform) && activationOf(get(pluginSettings), p.id) !== 'off');
+        if (plugin?.library) return { coreId: c.id, name: c.shortname || c.id, pluginId: plugin.id, title: plugin.library.title };
       }
     }
     return null;
@@ -119,7 +118,7 @@
 
   async function listSent() {
     reviewing = false;
-    await onSent(`SpectrumDeck's games were sent to ${targetBinding?.card_label || 'the card'}.`);
+    await onSent(`${listCore?.name}'s games were sent to ${targetBinding?.card_label || 'the card'}.`);
     onClose();
   }
 
@@ -289,8 +288,8 @@
   }
 </script>
 
-{#if reviewing && targetBinding}
-  <SpectrumSendModal card={targetBinding.card_key} onClose={() => (reviewing = false)} onSent={listSent} />
+{#if reviewing && targetBinding && listCore}
+  <PluginSendModal pluginId={listCore.pluginId} card={targetBinding.card_key} onClose={() => (reviewing = false)} onSent={listSent} />
 {:else}
 <Modal
   eyebrow="LIBRARY TRANSFER"
@@ -338,7 +337,7 @@
 
       {#if throughList}
         <p class="lsm-note" data-testid="lsm-through-list">
-          {listCore?.name} shows only the games in its own list. The next step sends your whole Spectrum library to that
+          {listCore?.name} shows only the games in its own list. The next step sends your whole {listCore?.title} library to that
           list, not only the titles picked here, and shows what changes before anything is written.
         </p>
       {:else}

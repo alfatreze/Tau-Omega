@@ -216,3 +216,6 @@ A provider declares hosts, credentials, rate limit and attribution; only Omega's
 
 ## D-038 — SpectrumDeck: write what the core reads today (2026-12-03, owner)
 `index.bin` and `artwork.bin` go to the core's own asset folder, media to `Assets/spectrumdeck/common/`. `controls.sav`, `boot.rom` and the fonts are never written. A pinned byte copy of SpectrumDeck's synthetic MIT library fixtures (with source commit and hashes) is an approved exception like D-019. Disk images are accepted and copied but stay out of the library index until the core can launch them.
+
+## D-039 — A plugin library is one manifest and one backend (2026-12-03, owner)
+The app's commands and screens know no plugin by name. A plugin that keeps a library declares it in its manifest (card folders, platform, formats, converters, the files its core needs, whether Library sends go through it) and supplies a `LibraryBackend` (`tau-engine::backend`) that only turns bytes into bytes: game IDs, reading the card's library, merging, covers, pictures and conversions. The host alone reads and writes files, keeps backups and uses the network. Both are registered in one list in `tau-modules`. `src-tauri` may use a plugin's own crate in tests only, and a made-up second plugin in the tests must pass through the shared code unchanged. Replaces the by-name wiring of the first SpectrumDeck build.

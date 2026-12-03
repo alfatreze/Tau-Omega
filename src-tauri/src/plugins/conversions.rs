@@ -10,15 +10,14 @@ use std::{
 };
 
 use tau_engine::{
+    backend::ConvertedFile,
     identity,
     library_source::VaultItemRecord,
-    plugin::LibraryManifest,
     variants::{ConversionSettings, PluginConversion, PluginLibrary, PluginRelease},
 };
 use tau_host::HostStore;
-use tau_spectrum::convert::{self, MAX_INPUT};
 
-use super::failed;
+use super::{Plugin, failed};
 use crate::TauError;
 
 /// The library source that stands for Omega's own conversions folder.
@@ -38,8 +37,7 @@ fn file_stem(rel: &str) -> &str {
 /// Converts every file that wants it and has not been converted yet. Returns what failed.
 pub(super) fn run(
     store: &HostStore,
-    plugin_id: &str,
-    manifest: &LibraryManifest,
+    plugin: &Plugin,
     library: &mut PluginLibrary,
     items: &[VaultItemRecord],
     converted: &Path,
@@ -57,7 +55,12 @@ pub(super) fn run(
         .collect();
     let mut work = Vec::new();
     for release in &library.releases {
-        for offered in manifest.converters.iter().filter(|c| settings.wants(c)) {
+        for offered in plugin
+            .library
+            .converters
+            .iter()
+            .filter(|c| settings.wants(c))
+        {
             let here = items.iter().any(|i| {
                 i.source_id == release.source_id
                     && i.rel_path == release.rel_path
@@ -72,9 +75,6 @@ pub(super) fn run(
         }
     }
     for (input, offered) in work {
-        let Some(converter) = convert::converter(&offered.id) else {
-            continue;
-        };
         let Some(location) = sources
             .iter()
             .find(|s| s.id == input.source_id)
@@ -86,8 +86,8 @@ pub(super) fn run(
         if unneeded().contains(&key) {
             continue;
         }
-        let made = (|| -> Result<Option<convert::Converted>, String> {
-            if input.bytes > MAX_INPUT as u64 {
+        let made = (|| -> Result<Option<ConvertedFile>, String> {
+            if input.bytes > plugin.backend.max_input_bytes() {
                 return Err("file too large to convert".into());
             }
             let bytes =
@@ -95,7 +95,10 @@ pub(super) fn run(
             if identity::compute_identity(&bytes, None).raw_sha256 != input.sha256 {
                 return Err("the file has changed; scan the folder again".into());
             }
-            converter.convert(&bytes).map_err(|e| e.to_string())
+            plugin
+                .backend
+                .convert(&offered.id, &bytes)
+                .unwrap_or_else(|| Err(format!("no converter {}", offered.id)))
         })();
         let output = match made {
             Ok(Some(output)) => output,
@@ -123,15 +126,15 @@ pub(super) fn run(
             game_id: input.game_id.clone(),
             source_id: SOURCE.into(),
             rel_path,
-            format: output.extension.into(),
-            label: format!("Converted from {}", converter.from.to_ascii_uppercase()),
+            format: output.extension.clone(),
+            label: format!("Converted from {}", offered.from.to_ascii_uppercase()),
             bytes: output.bytes.len() as u64,
         };
         let record = PluginConversion {
             output_sha256: sha256.clone(),
             input_sha256: input.sha256.clone(),
             converter_id: offered.id.clone(),
-            fidelity: output.fidelity.name().into(),
+            fidelity: output.fidelity.clone(),
             created_at_unix: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64),
@@ -139,7 +142,7 @@ pub(super) fn run(
         // The same result may already be one of the user's files, which then stays as it is.
         if library.releases.iter().all(|r| r.sha256 != sha256) {
             store
-                .plugin_library_add_conversion(plugin_id, &release, &record)
+                .plugin_library_add_conversion(&plugin.id, &release, &record)
                 .map_err(failed)?;
             library.releases.push(release);
             library.conversions.push(record);

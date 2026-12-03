@@ -62,6 +62,11 @@ pub(crate) fn manifest() -> PluginManifest {
             attribution: "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL).".into(),
         }],
         library: Some(LibraryManifest {
+            title: "Spectrum".into(),
+            view: "spectrum_library".into(),
+            core_folder: "Cores/alfatreze.SpectrumDeck".into(),
+            needed_files: vec!["boot.rom".into()],
+            takes_library_sends: true,
             platform: "zxspectrum".into(),
             core_dir: "Assets/spectrumdeck/alfatreze.SpectrumDeck".into(),
             media_dir: "Assets/spectrumdeck/common".into(),

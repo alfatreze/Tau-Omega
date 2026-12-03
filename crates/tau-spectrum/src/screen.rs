@@ -4,8 +4,8 @@
 use crate::{artwork::Tile, convert, cover};
 
 pub const SCREEN_BYTES: usize = 6912;
-const WIDTH: usize = 256;
-const HEIGHT: usize = 192;
+pub(crate) const WIDTH: usize = 256;
+pub(crate) const HEIGHT: usize = 192;
 const PAGE: usize = 16 * 1024;
 /// All of a 48K machine's memory, which begins with the screen.
 const MEMORY: usize = 3 * PAGE;

@@ -1,4 +1,4 @@
-//! Asking a plugin's online providers about its files (D-039). Nothing is asked unless the user presses for it, only
+//! Asking a plugin's online providers about its files (D-037). Nothing is asked unless the user presses for it, only
 //! fingerprints leave the computer, and answers are remembered so a file is asked about once.
 
 use std::{

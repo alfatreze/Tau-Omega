@@ -9,7 +9,7 @@ import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
-import SpectrumLibraryView from './SpectrumLibraryView.svelte';
+import PluginLibraryView from './PluginLibraryView.svelte';
 import type { SectionPlacement } from './generated';
 import { matchingPlugins, PLUGINS } from './pluginMatch';
 import { activationOf, placementOf, type PluginSettings } from './pluginSettingsStore';
@@ -67,7 +67,12 @@ export type CoreExtension = {
 type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight' | 'ownsCorePicker'>;
 
 const VIEW_SCREENS: Record<string, ViewScreen> = {
-  spectrum_library: { component: SpectrumLibraryView, props: (ctx) => ({ card: ctx.card }) },
+  // Every plugin that keeps a library gets the same screen for the view its manifest names.
+  ...Object.fromEntries(
+    PLUGINS.flatMap((p) =>
+      p.library ? [[p.library.view, { component: PluginLibraryView, props: (ctx: CoreExtensionRenderContext) => ({ card: ctx.card, pluginId: p.id }) }]] : [],
+    ),
+  ),
   palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
   music: { component: CoreMusicPlugin, ownsCorePicker: true, props: (ctx) => ({ ctx }) },
   playlists: {

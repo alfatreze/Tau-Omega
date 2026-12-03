@@ -3,12 +3,15 @@
 //! Reading is defensive: anything this crate does not fully understand is refused, never guessed.
 
 pub mod artwork;
+pub mod backend;
 pub mod catalog;
 pub mod convert;
 pub mod cover;
 pub mod ids;
 pub mod publish;
 pub mod screen;
+
+pub use backend::SpectrumLibrary;
 
 use std::fmt;
 

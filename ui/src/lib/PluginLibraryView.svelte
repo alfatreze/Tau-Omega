@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The SpectrumDeck library (D-038): the user's Spectrum files grouped into games, the file of each that would be sent,
-  // and what the open card already holds. Writing to the card happens only through the reviewed send dialog.
+  // A plugin's library (D-039): the user's files for it grouped into games, the file of each that would be sent, and
+  // what the open card already holds. Writing to the card happens only through the reviewed send dialog.
   import { Badge, Button, EmptyState, Input } from '@ui';
   import { errorMessage } from './backend';
   import type { GameCover, GameView, LibraryView, ReleaseView } from './generated';
@@ -8,10 +8,14 @@
   import { onDestroy } from 'svelte';
   import { PLUGINS } from './pluginMatch';
   import { conversionsOf, pluginSettings, providersOf } from './pluginSettingsStore';
-  import SpectrumSendModal from './SpectrumSendModal.svelte';
+  import PluginSendModal from './PluginSendModal.svelte';
   import { pluginGameCovers, pluginLibraryRefresh, pluginMetadataLookup, pluginSetPreferred } from './tau-api';
 
   export let card = '';
+  export let pluginId: string;
+
+  $: plugin = PLUGINS.find((p) => p.id === pluginId);
+  $: title = plugin?.library?.title ?? '';
 
   let sending = false;
 
@@ -23,12 +27,12 @@
   let limit = 60;
   let request = 0;
 
-  async function load(c: string) {
+  async function load(c: string, id: string = pluginId) {
     const mine = ++request;
     loading = true;
     error = '';
     try {
-      const next = await pluginLibraryRefresh('spectrumdeck', c || null, conversionsOf(get(pluginSettings), 'spectrumdeck'), providersOf(get(pluginSettings), 'spectrumdeck'));
+      const next = await pluginLibraryRefresh(id, c || null, conversionsOf(get(pluginSettings), id), providersOf(get(pluginSettings), id));
       if (mine === request) {
         forgetCovers();
         library = next;
@@ -57,7 +61,7 @@
     ids.forEach((id) => askedCovers.add(id));
     for (let at = 0; at < ids.length && run === coverRun; at += 12) {
       try {
-        const found = await pluginGameCovers('spectrumdeck', card || null, ids.slice(at, at + 12));
+        const found = await pluginGameCovers(pluginId, card || null, ids.slice(at, at + 12));
         if (run === coverRun) covers = { ...covers, ...Object.fromEntries(found.map((c) => [c.game_id, c])) };
       } catch {
         // A missing picture is not worth an error: the list works without it.
@@ -66,20 +70,19 @@
     }
   }
 
-  $: void load(card);
+  $: void load(card, pluginId);
 
   async function choose(gameId: string, sha256: string | null) {
     error = '';
     try {
-      await pluginSetPreferred('spectrumdeck', gameId, sha256);
+      await pluginSetPreferred(pluginId, gameId, sha256);
       await load(card);
     } catch (e) {
       error = errorMessage(e);
     }
   }
 
-  const offered = PLUGINS.find((p) => p.id === 'spectrumdeck')?.providers ?? [];
-  $: providers = offered.filter((p) => providersOf($pluginSettings, 'spectrumdeck').includes(p.id));
+  $: providers = (plugin?.providers ?? []).filter((p) => providersOf($pluginSettings, pluginId).includes(p.id));
 
   let looking = false;
   let lookupLine = '';
@@ -95,7 +98,7 @@
     try {
       for (const provider of providers) {
         while (!stopped) {
-          const round = await pluginMetadataLookup('spectrumdeck', provider.id);
+          const round = await pluginMetadataLookup(pluginId, provider.id);
           asked += round.asked;
           found += round.found;
           lookupLine = `Asked ${provider.name} about ${count(asked, 'file')}, ${count(round.remaining, 'game')} to go…`;
@@ -127,28 +130,28 @@
     art: 'Box picture',
     screen: 'From the game’s loading screen',
   };
-  const models: Record<string, string> = { '48k': '48K', '128k': '128K', pentagon: 'Pentagon' };
+  const modelName = (model: string) => (/^\d+k$/.test(model) ? model.toUpperCase() : model.charAt(0).toUpperCase() + model.slice(1));
 
   $: needle = query.trim().toLowerCase();
   $: found = (library?.games ?? []).filter((g) => !needle || g.title.toLowerCase().includes(needle));
   $: shown = found.slice(0, limit);
   $: void fetchCovers(shown);
-  $: cardLine = describeCard(library);
+  $: cardLine = describeCard(library, plugin?.name ?? '');
 
-  function describeCard(view: LibraryView | null): string {
+  function describeCard(view: LibraryView | null, name: string): string {
     const c = view?.card;
     if (!c || c.state === 'no_card') return 'No card is open, so this shows your own files only.';
-    if (c.state === 'empty') return 'This card has no SpectrumDeck library yet.';
+    if (c.state === 'empty') return `This card has no ${name} library yet.`;
     if (c.state === 'unreadable') return '';
     const other = c.only_on_card ? ` ${count(c.only_on_card, 'game')} on it ${c.only_on_card === 1 ? 'is' : 'are'} not in your library.` : '';
     return `This card’s library has ${count(c.games, 'game')}.${other}`;
   }
 </script>
 
-<section class="spec" aria-label="Spectrum games" data-testid="spectrum-library">
+<section class="spec" aria-label={`${title} games`} data-testid="plugin-library">
   <div class="spec-head">
     <div>
-      <p>{library ? count(library.games.length, 'game') : 'Your Spectrum games'}</p>
+      <p>{library ? count(library.games.length, 'game') : `Your ${title} games`}</p>
       {#if cardLine}<p class="spec-note">{cardLine}</p>{/if}
     </div>
     <div class="spec-actions">
@@ -187,15 +190,15 @@
   {:else if library && !library.games.length}
     <EmptyState
       icon="game-controller"
-      title="No Spectrum games yet"
-      description="Add the folder that holds your Spectrum files in Library and scan it. They appear here grouped by game."
+      title={`No ${title} games yet`}
+      description={`Add the folder that holds your ${title} files in Library and scan it. They appear here grouped by game.`}
     />
   {:else if library}
-    <Input type="search" ariaLabel="Search Spectrum games" placeholder="Search by title" bind:value={query} />
+    <Input type="search" ariaLabel={`Search ${title} games`} placeholder="Search by title" bind:value={query} />
     {#if !found.length}
       <EmptyState compact title="No games match" description="Try another title." />
     {/if}
-    <ul class="spec-list" aria-label="Spectrum games">
+    <ul class="spec-list" aria-label={`${title} games`}>
       {#each shown as game (game.game_id)}
         <li>
           <Button variant="ghost" className="spec-toggle" ariaExpanded={open.has(game.game_id)} on:click={() => toggle(game.game_id)}>
@@ -207,7 +210,7 @@
                 <span class="spec-file"><strong>{game.title}</strong>{#if game.details}<small>{game.details}</small>{/if}</span>
               </span>
               <span class="spec-badges">
-                <Badge>{models[game.model] ?? game.model}</Badge>
+                {#if game.model}<Badge>{modelName(game.model)}</Badge>{/if}
                 <Badge>{count(game.releases.length, 'file')}</Badge>
                 {#if !lead(game).launchable}<Badge tone="warn" title="It can be copied to the card, but the core cannot start it from its library.">Copy only</Badge>{/if}
                 {#if game.on_card}<Badge tone="accent">On card</Badge>{/if}
@@ -251,7 +254,7 @@
 </section>
 
 {#if sending}
-  <SpectrumSendModal {card} onClose={() => (sending = false)} onSent={() => { sending = false; void load(card); }} />
+  <PluginSendModal {card} {pluginId} onClose={() => (sending = false)} onSent={() => { sending = false; void load(card); }} />
 {/if}
 
 <style>

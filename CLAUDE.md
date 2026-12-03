@@ -48,4 +48,5 @@ Instead of opening a new alpha for every change, run the live app: `cd src-tauri
 ## Core plugins
 - A plugin is declared once, as a data-only manifest in `crates/tau-modules` (one file each; types in `tau-engine/src/plugin.rs`, D-033, D-034): matching rules, views, sections. After a change run `UPDATE_GENERATED=1 cargo test -p tau-modules` to rewrite `ui/src/lib/generated/corePlugins.json`.
 - The interface only maps a view id to its component, in `ui/src/lib/coreExtensions.ts`. No per-core branches in `CoresView.svelte` or `App.svelte`.
+- A plugin that keeps a library adds a `LibraryBackend` (`tau-engine/src/backend.rs`, D-039) beside its manifest in the `tau-modules` registry. The shared commands (`src-tauri/src/plugins`) and screens (`PluginLibraryView`, `PluginSendModal`) never name a plugin; what differs goes in the manifest or the backend.
 - One core's own conventions stay inside its plugin; they do not shape the manifest.

@@ -11,7 +11,6 @@ tau-engine = { path = "../crates/tau-engine", features = ["serde"] }
 tau-targets = { path = "../crates/tau-targets", features = ["serde"] }
 tau-modules = { path = "../crates/tau-modules" }
 tau-providers = { path = "../crates/tau-providers" }
-tau-spectrum = { path = "../crates/tau-spectrum" }
 tau-host = { path = "../crates/tau-host" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
@@ -28,3 +27,7 @@ libc = "0.2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+# Tests only: the app reaches a plugin's code through tau-modules (D-040).
+tau-spectrum = { path = "../crates/tau-spectrum" }
