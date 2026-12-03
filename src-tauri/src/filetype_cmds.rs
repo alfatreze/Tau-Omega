@@ -7,7 +7,7 @@ use tau_core::corehub::{CoreDetail, PlatformNode};
 use tau_engine::{
     device::DeviceKind,
     filetypes::{self, Catalog, Choices, Observed, Suggestion},
-    library_source::{LibrarySourceConfig, LibrarySourceKind, VaultItemRecord},
+    library_source::{LibrarySourceConfig, VaultItemRecord},
     platforms,
     plugin::MatchSubject,
     rom_header::{self, RomHeaderInfo},
@@ -101,13 +101,9 @@ fn refile(
     source: &LibrarySourceConfig,
     item: &VaultItemRecord,
 ) -> Option<String> {
-    let head = (source.kind == LibrarySourceKind::LocalVault)
-        .then(|| head_of(&Path::new(&source.location).join(&item.rel_path)))
-        .flatten();
-    let found = head.and_then(|b| header(rules, &item.rel_path, &b));
-    let inside = (source.kind == LibrarySourceKind::LocalVault)
-        .then(|| filetypes::archive_names(&Path::new(&source.location).join(&item.rel_path)))
-        .flatten();
+    let path = Path::new(&source.location).join(&item.rel_path);
+    let found = head_of(&path).and_then(|b| header(rules, &item.rel_path, &b));
+    let inside = filetypes::archive_names(&path);
     let system = rules
         .catalog
         .resolve_with(
@@ -119,6 +115,28 @@ fn refile(
         .system;
     // A patched file that says nothing for itself stays with its game.
     system.or_else(|| item.parent_rel_path.as_ref().and(item.platform_id.clone()))
+}
+
+/// Files an item whose contents have just been read. Reading more about a file may give it a system or correct it,
+/// never take one away.
+pub fn settle(
+    state: &HostState,
+    rules: &ScanRules,
+    source: &LibrarySourceConfig,
+    item: &mut VaultItemRecord,
+) -> Result<(), TauError> {
+    let Some(system) = refile(rules, source, item) else {
+        return Ok(());
+    };
+    if item.platform_id.as_ref() != Some(&system) {
+        state
+            .store
+            .vault_set_item_system(&source.id, &item.rel_path, Some(&system))
+            .map_err(io)?;
+        item.platform_id = Some(system);
+    }
+    item.is_recognized = true;
+    Ok(())
 }
 
 /// A path a choice can be about: a file, a folder ending in `/`, or empty for the whole source.
@@ -323,5 +341,39 @@ mod tests {
         learn_cores(&state, card.path(), &tree);
         let rules = rules(&state, "s").unwrap();
         assert!(rules.catalog.claimants("homegrown").contains("gb"));
+    }
+
+    #[test]
+    fn identifying_a_file_keeps_the_users_system_and_sends_nothing_by_default() {
+        let root = ApprovedTempRoot::new_in_system_temp("identify-choice").unwrap();
+        put(root.path(), "tapes/a.tap", "ZXTape!\x1a");
+        let state = HostState::new(HostStore::open_in_memory().unwrap());
+        let source: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v",
+            "location": root.path().to_string_lossy(), "enabled": true,
+            "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        state.store.library_source_upsert(&source).unwrap();
+        let item: VaultItemRecord = serde_json::from_value(serde_json::json!({
+            "source_id": "s", "rel_path": "tapes/a.tap", "platform_id": null, "title": "a",
+            "canonical_title": null, "region": null, "bytes": 8, "hash_method": null,
+            "raw_crc32": null, "raw_sha256": null, "normalized_crc32": null,
+            "normalized_sha256": null, "dat_verified": false, "updated_at_unix": 0
+        }))
+        .unwrap();
+        state.store.vault_upsert_item(&item).unwrap();
+        set_system(&state, "s", "tapes/a.tap", Some("msx")).unwrap();
+        assert!(crate::vault_cmds::hash_lookup_consent(&state).is_none());
+        let got =
+            crate::vault_cmds::identify_internal(&state, Some(root.path()), "s", "tapes/a.tap")
+                .unwrap();
+        assert_eq!(got.item.platform_id.as_deref(), Some("msx"));
+        assert_eq!(got.hasheous_title, None);
+        assert!(!root.path().join("hasheous").exists());
+        set_system(&state, "s", "tapes/a.tap", None).unwrap();
+        let got = crate::vault_cmds::identify_internal(&state, None, "s", "tapes/a.tap").unwrap();
+        assert_eq!(got.item.platform_id.as_deref(), Some("zxspectrum"));
     }
 }

@@ -19,6 +19,7 @@ use tau_core::game_art::{
     self, GameArtCandidate, GameArtKind, GameArtResult, GameArtSourceKind, GameDetailsView,
     GameMeta, LIBRETRO_API_BASE_URL, LIBRETRO_DB_BASE_URL, LIBRETRO_RAW_BASE_URL,
 };
+use tau_engine::enricher::HashLookupConsent;
 
 const INDEX_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const MISS_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -317,6 +318,8 @@ pub struct ArtHint {
     pub internal_title: Option<String>,
     pub crc32: Option<String>,
     pub sha256: Option<String>,
+    /// Without it the fingerprints above stay on this computer.
+    pub hash_lookup: Option<HashLookupConsent>,
     pub fallback_rom_name: Option<String>,
 }
 
@@ -418,7 +421,9 @@ fn try_secondary_art_sources(
 ) -> Option<GameArtResult> {
     // 1. Hasheous hash lookup -> Libretro title match or direct artworkUrl
     if let Some(h) = hint
+        && let Some(consent) = h.hash_lookup
         && let Some(found) = crate::art_sources::lookup_hasheous_by_hash(
+            consent,
             cache_dir,
             h.crc32.as_deref(),
             h.sha256.as_deref(),

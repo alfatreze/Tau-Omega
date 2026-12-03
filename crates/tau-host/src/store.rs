@@ -1693,13 +1693,11 @@ impl HostStore {
         &self,
         source_id: &str,
         rel_path: &str,
-        platform_id: Option<&str>,
         internal_id: Option<&str>,
         internal_title: Option<&str>,
         canonical_title: Option<&str>,
         identity: Option<&ContentIdentity>,
         dat_verified: bool,
-        is_recognized: bool,
     ) -> Result<(), HostError> {
         let conn = self.lock_conn()?;
         let hm = identity
@@ -1709,24 +1707,21 @@ impl HostStore {
         conn.execute(
             r#"
             UPDATE vault_items SET
-                platform_id = COALESCE(?3, platform_id),
-                internal_id = COALESCE(?4, internal_id),
-                internal_title = COALESCE(?5, internal_title),
-                canonical_title = COALESCE(?6, canonical_title),
-                hash_method = COALESCE(?7, hash_method),
-                raw_crc32 = COALESCE(?8, raw_crc32),
-                raw_sha256 = COALESCE(?9, raw_sha256),
-                normalized_crc32 = COALESCE(?10, normalized_crc32),
-                normalized_sha256 = COALESCE(?11, normalized_sha256),
-                dat_verified = MAX(dat_verified, ?12),
-                is_recognized = MAX(is_recognized, ?13),
-                updated_at = ?14
+                internal_id = COALESCE(?3, internal_id),
+                internal_title = COALESCE(?4, internal_title),
+                canonical_title = COALESCE(?5, canonical_title),
+                hash_method = COALESCE(?6, hash_method),
+                raw_crc32 = COALESCE(?7, raw_crc32),
+                raw_sha256 = COALESCE(?8, raw_sha256),
+                normalized_crc32 = COALESCE(?9, normalized_crc32),
+                normalized_sha256 = COALESCE(?10, normalized_sha256),
+                dat_verified = MAX(dat_verified, ?11),
+                updated_at = ?12
             WHERE source_id = ?1 AND rel_path = ?2
             "#,
             params![
                 source_id,
                 rel_path,
-                platform_id,
                 internal_id,
                 internal_title,
                 canonical_title,
@@ -1736,7 +1731,6 @@ impl HostStore {
                 identity.map(|id| id.normalized_crc32.as_str()),
                 identity.map(|id| id.normalized_sha256.as_str()),
                 i64::from(dat_verified),
-                i64::from(is_recognized),
                 now,
             ],
         )?;

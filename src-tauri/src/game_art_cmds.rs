@@ -23,6 +23,7 @@ pub(crate) fn build_art_hints(state: &HostState, platform_id: &str, rom_names: &
     let Ok(items) = state.store.vault_list_items(Some(platform_id), None) else {
         return map;
     };
+    let hash_lookup = crate::vault_cmds::hash_lookup_consent(state);
     let sources = state.store.library_source_list().unwrap_or_default();
     let src_map: HashMap<String, String> = sources
         .into_iter()
@@ -97,6 +98,7 @@ pub(crate) fn build_art_hints(state: &HostState, platform_id: &str, rom_names: &
                     .clone()
                     .or_else(|| it.raw_sha256.clone())
                     .or_else(|| parent.and_then(|p| p.normalized_sha256.clone().or_else(|| p.raw_sha256.clone()))),
+                hash_lookup,
                 fallback_rom_name,
             },
         );

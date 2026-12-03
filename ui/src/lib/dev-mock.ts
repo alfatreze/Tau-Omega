@@ -2152,7 +2152,7 @@ const handlers: Record<string, (args: any) => unknown> = {
         region_hint: 'USA',
         format_note: 'Mock ROM Header',
       },
-      hasheous_title: found.canonical_title ?? found.title,
+      hasheous_title: mockEnricherConfig.lookup_hasheous ? (found.canonical_title ?? found.title) : null,
     };
   },
   vault_plan_reorganize: (a) => {

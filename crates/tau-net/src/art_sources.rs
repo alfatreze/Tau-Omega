@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 use tau_core::game_art::{self, GameArtKind};
+use tau_engine::enricher::HashLookupConsent;
 
 const MAX_INDEX_BYTES: u64 = 24 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -425,6 +426,7 @@ fn extract_hasheous_fields(v: &Value) -> HasheousLookup {
 
 /// Zero-key hash identification via Hasheous (`POST /api/v1/Lookup/ByHash`).
 pub fn lookup_hasheous_by_hash(
+    _consent: HashLookupConsent,
     cache_dir: &Path,
     crc32: Option<&str>,
     sha256: Option<&str>,

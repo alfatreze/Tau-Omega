@@ -665,7 +665,7 @@
   async function identifyInternalForItem(item: VaultItemRecord) {
     internalBusy = true;
     try {
-      const res = await vaultIdentifyInternal(item.source_id, item.rel_path, true);
+      const res = await vaultIdentifyInternal(item.source_id, item.rel_path);
       await onChanged();
       requestGameArt(platform.id, fileNameOnly(item.rel_path), true);
       void loadDetailsFor(platform.id, fileNameOnly(item.rel_path));

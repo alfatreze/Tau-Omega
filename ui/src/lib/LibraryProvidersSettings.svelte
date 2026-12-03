@@ -389,7 +389,7 @@
       <div class="lps-toggle-row">
         <div>
           <strong>Verify titles online via Hasheous</strong>
-          <small>Looks up clean ROM hashes against Hasheous to populate canonical names.</small>
+          <small>Sends file fingerprints to hasheous.org to find proper names and covers. Off: nothing about your files is sent.</small>
         </div>
         <ToggleSwitch label="Verify titles online via Hasheous" checked={enrichConfig.lookup_hasheous} on:click={() => toggleEnrichOption('lookup_hasheous')} />
       </div>

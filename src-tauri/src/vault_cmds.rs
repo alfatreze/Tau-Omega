@@ -16,6 +16,7 @@ use std::{
 use tauri::{Emitter, Manager};
 use tau_core::{ErrorCode, game_art::GameArtKind};
 use tau_engine::{
+    enricher::HashLookupConsent,
     bound_artifacts::{self, BoundMovePlan},
     collections::{self, LibraryCollectionRecord},
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
@@ -2096,6 +2097,7 @@ fn run_mod_detection_for_source(
     // On-the-fly header backfill for vaults scanned before binary header upgrades.
     if src.kind == LibrarySourceKind::LocalVault {
         let root = Path::new(&src.location);
+        let rules = filetype_cmds::rules(state, &src.id)?;
         for it in &mut scoped {
             if it.internal_id.is_some() {
                 continue;
@@ -2112,20 +2114,17 @@ fn run_mod_detection_for_source(
                 continue;
             };
             if let Some(hdr) = rom_header::inspect_rom_header(&buf[..n], it.platform_id.as_deref()) {
-                let updated_plat = it.platform_id.clone().or(hdr.platform_id);
+                filetype_cmds::settle(state, &rules, src, it)?;
                 if hdr.internal_id.is_some() || hdr.internal_title.is_some() {
                     let _ = state.store.vault_update_internal_meta(
                         &src.id,
                         &it.rel_path,
-                        updated_plat.as_deref(),
                         hdr.internal_id.as_deref(),
                         hdr.internal_title.as_deref(),
                         None,
                         None,
                         it.dat_verified,
-                        updated_plat.is_some(),
                     );
-                    it.platform_id = updated_plat;
                     if it.internal_id.is_none() {
                         it.internal_id = hdr.internal_id;
                     }
@@ -2532,11 +2531,20 @@ pub fn vault_identify_internal(
     state: tauri::State<'_, HostState>,
     source_id: String,
     rel_path: String,
-    lookup_online: bool,
 ) -> Result<VaultInternalIdentifyResult, TauError> {
     use tauri::Manager as _;
-    let src = find_source(&state, source_id.trim())?;
-    let mut item = find_vault_item(&state, &src.id, rel_path.trim())?;
+    let art_cache = app.path().app_cache_dir().ok().map(|r| r.join("game-art-v2"));
+    identify_internal(&state, art_cache.as_deref(), &source_id, &rel_path)
+}
+
+pub(crate) fn identify_internal(
+    state: &HostState,
+    art_cache: Option<&Path>,
+    source_id: &str,
+    rel_path: &str,
+) -> Result<VaultInternalIdentifyResult, TauError> {
+    let src = find_source(state, source_id.trim())?;
+    let mut item = find_vault_item(state, &src.id, rel_path.trim())?;
     let abs = Path::new(&src.location).join(validate_rel_path(&item.rel_path)?);
     if !abs.is_file() {
         return Err(TauError {
@@ -2548,25 +2556,24 @@ pub fn vault_identify_internal(
         code: ErrorCode::Io,
         message: format!("Failed reading file: {e}"),
     })?;
-    let header = rom_header::inspect_rom_header(&bytes, item.platform_id.as_deref());
-    let eff_plat = header
-        .as_ref()
-        .and_then(|h| h.platform_id.clone())
-        .or_else(|| item.platform_id.clone());
+    let rules = filetype_cmds::rules(state, &src.id)?;
+    let header = filetype_cmds::header(&rules, &item.rel_path, &bytes);
+    // The system is the resolver's answer (D-040): a header never outranks the user's choice.
+    filetype_cmds::settle(state, &rules, &src, &mut item)?;
+    let eff_plat = item.platform_id.clone();
     let id = identity::compute_identity(&bytes, eff_plat.as_deref());
 
     let mut hasheous_title = None;
-    if lookup_online
-        && let Ok(cache_root) = app.path().app_cache_dir()
-    {
-        let art_cache = cache_root.join("game-art-v2");
-        if let Some(hl) = tau_net::art_sources::lookup_hasheous_by_hash(
-            &art_cache,
+    if let Some(consent) = hash_lookup_consent(state)
+        && let Some(art_cache) = art_cache
+        && let Some(hl) = tau_net::art_sources::lookup_hasheous_by_hash(
+            consent,
+            art_cache,
             Some(&id.normalized_crc32),
             Some(&id.normalized_sha256),
-        ) {
-            hasheous_title = hl.canonical_title;
-        }
+        )
+    {
+        hasheous_title = hl.canonical_title;
     }
 
     let internal_id = header
@@ -2580,27 +2587,23 @@ pub fn vault_identify_internal(
     let canonical_title = hasheous_title
         .clone()
         .or_else(|| item.canonical_title.clone());
-    let is_recognized = eff_plat.is_some();
 
     state
         .store
         .vault_update_internal_meta(
             &src.id,
             &item.rel_path,
-            eff_plat.as_deref(),
             internal_id.as_deref(),
             internal_title.as_deref(),
             canonical_title.as_deref(),
             Some(&id),
             item.dat_verified || hasheous_title.is_some(),
-            is_recognized,
         )
         .map_err(|e| TauError {
             code: ErrorCode::Io,
             message: e.to_string(),
         })?;
 
-    item.platform_id = eff_plat;
     item.internal_id = internal_id;
     item.internal_title = internal_title;
     item.canonical_title = canonical_title;
@@ -2609,7 +2612,6 @@ pub fn vault_identify_internal(
     item.raw_sha256 = Some(id.raw_sha256);
     item.normalized_crc32 = Some(id.normalized_crc32);
     item.normalized_sha256 = Some(id.normalized_sha256);
-    item.is_recognized = is_recognized;
     item.updated_at_unix = unix_now();
 
     Ok(VaultInternalIdentifyResult {
@@ -3036,6 +3038,10 @@ fn read_header_prefix(path: &Path) -> std::io::Result<Vec<u8>> {
 
 #[tauri::command(async)]
 pub fn vault_enricher_config_get(state: tauri::State<'_, HostState>) -> Result<EnricherConfig, TauError> {
+    enricher_config(&state)
+}
+
+pub(crate) fn enricher_config(state: &HostState) -> Result<EnricherConfig, TauError> {
     let raw = state.store.kv_get("library", "enricher_config").map_err(|e| TauError {
         code: ErrorCode::Io,
         message: e.to_string(),
@@ -3044,6 +3050,11 @@ pub fn vault_enricher_config_get(state: tauri::State<'_, HostState>) -> Result<E
         Some(json) => Ok(serde_json::from_str::<EnricherConfig>(&json).unwrap_or_default()),
         None => Ok(EnricherConfig::default()),
     }
+}
+
+/// Whether fingerprints may be sent online right now. Settings that cannot be read mean no.
+pub(crate) fn hash_lookup_consent(state: &HostState) -> Option<HashLookupConsent> {
+    enricher_config(state).ok()?.hash_lookup_consent()
 }
 
 #[tauri::command(async)]
@@ -3132,6 +3143,13 @@ pub fn vault_run_enrichers(
         .map(|s| (s.id.clone(), s.location.clone()))
         .collect();
 
+    let sources_by_id: HashMap<String, LibrarySourceConfig> =
+        sources.iter().map(|s| (s.id.clone(), s.clone())).collect();
+    let mut rules_by_source = HashMap::new();
+    for id in src_roots.keys() {
+        rules_by_source.insert(id.clone(), filetype_cmds::rules(&state, id)?);
+    }
+
     let all_items = state.store.vault_list_items(None, None).map_err(|e| TauError {
         code: ErrorCode::Io,
         message: e.to_string(),
@@ -3205,37 +3223,39 @@ pub fn vault_run_enrichers(
             let Some(hdr) = rom_header::inspect_rom_header(&prefix, it.platform_id.as_deref()) else {
                 continue;
             };
-            let new_plat = hdr.platform_id.clone().or_else(|| it.platform_id.clone());
             let new_id = hdr.internal_id.clone().or_else(|| it.internal_id.clone());
             let new_title = hdr.internal_title.clone().or_else(|| it.internal_title.clone());
-            let became_recognized = !it.is_recognized && new_plat.is_some();
-            if new_id != it.internal_id || new_title != it.internal_title || new_plat != it.platform_id {
+            let was_recognized = it.is_recognized;
+            if let Some(rules) = rules_by_source.get(&it.source_id)
+                && let Some(source) = sources_by_id.get(&it.source_id)
+            {
+                filetype_cmds::settle(&state, rules, source, it)?;
+            }
+            if !was_recognized && it.is_recognized {
+                report.platforms_recognized += 1;
+            }
+            if new_id != it.internal_id || new_title != it.internal_title {
                 let _ = state.store.vault_update_internal_meta(
                     &it.source_id,
                     &it.rel_path,
-                    new_plat.as_deref(),
                     new_id.as_deref(),
                     new_title.as_deref(),
                     it.canonical_title.as_deref(),
                     None,
                     it.dat_verified,
-                    new_plat.is_some(),
                 );
-                it.platform_id = new_plat;
                 it.internal_id = new_id;
                 it.internal_title = new_title;
-                it.is_recognized = it.platform_id.is_some();
                 report.headers_enriched += 1;
                 prog.headers_enriched = report.headers_enriched as u64;
-                if became_recognized {
-                    report.platforms_recognized += 1;
-                }
             }
         }
     }
 
-    // Stage 2: Headerless hashes & optional Hasheous lookup
-    if (cfg.compute_hashes || cfg.lookup_hasheous) && !scoped.is_empty() {
+    // Stage 2: Headerless hashes & optional Hasheous lookup. A one-off configuration can narrow what is sent, never
+    // add to what the saved setting allows.
+    let online = cfg.hash_lookup_consent().and(hash_lookup_consent(&state));
+    if (cfg.compute_hashes || online.is_some()) && !scoped.is_empty() {
         prog.stage = "hashes".into();
         prog.items_done = 0;
         prog.items_total = scoped.len() as u64;
@@ -3259,7 +3279,7 @@ pub fn vault_run_enrichers(
             }
 
             let need_hash = cfg.compute_hashes && it.normalized_sha256.is_none();
-            let need_online = cfg.lookup_hasheous && !it.dat_verified && online_lookups < 60;
+            let need_online = online.is_some() && !it.dat_verified && online_lookups < 60;
             if !need_hash && !need_online {
                 continue;
             }
@@ -3297,13 +3317,14 @@ pub fn vault_run_enrichers(
             };
 
             let mut matched_title: Option<String> = None;
-            if cfg.lookup_hasheous
+            if let Some(consent) = online
                 && !it.dat_verified
                 && online_lookups < 60
                 && let Some(cache) = art_cache.as_deref()
             {
                 online_lookups += 1;
                 if let Some(hl) = tau_net::art_sources::lookup_hasheous_by_hash(
+                    consent,
                     cache,
                     Some(&ident.normalized_crc32),
                     Some(&ident.normalized_sha256),
@@ -3320,13 +3341,11 @@ pub fn vault_run_enrichers(
             let _ = state.store.vault_update_internal_meta(
                 &it.source_id,
                 &it.rel_path,
-                it.platform_id.as_deref(),
                 it.internal_id.as_deref(),
                 it.internal_title.as_deref(),
                 new_canon.as_deref(),
                 Some(&ident),
                 verified,
-                it.is_recognized,
             );
             it.hash_method = Some(ident.hash_method);
             it.raw_crc32 = Some(ident.raw_crc32);

@@ -14,8 +14,9 @@ The user's choices sit above all three.
 
 ## What system is this file?
 
-One resolver, `tau-engine/src/filetypes.rs`, used by the library scan, imports and patch results. Nothing else may
-decide it. In order:
+One resolver, `tau-engine/src/filetypes.rs`, used by the library scan, imports, patch results, Identify and the
+enrichers. Nothing else may decide it: reading more about a file stores names and fingerprints, and asks the resolver
+again for the system, which can add or correct one but never remove it. In order:
 
 1. **The user's choice** for the file, else for the nearest folder above it, else for the whole source.
 2. **The file's contents**, for extensions the name cannot settle (shared or generic ones).
@@ -53,6 +54,11 @@ choice puts them in a system that takes them (a WAV tape in a Spectrum folder); 
 
 Stored by itself (`file_system_choices`), never inferred from a previous scan result. A rescan applies the current
 rules plus the choices, so a corrected rule takes effect and a choice is never lost.
+
+## Fingerprints and the network
+
+Sending a file's fingerprint online needs the user's setting (D-037). In code, the lookup takes a `HashLookupConsent`
+that only a turned-on configuration can produce, so Identify, scans and artwork search cannot send one without it.
 
 ## What can this core take?
 

@@ -417,7 +417,7 @@
   async function identifyOne(it: VaultItemRecord) {
     busy = true;
     try {
-      const res = await vaultIdentifyInternal(it.source_id, it.rel_path, true);
+      const res = await vaultIdentifyInternal(it.source_id, it.rel_path);
       await onChanged();
       const bits: string[] = [];
       if (res.item.internal_id) bits.push(`ID ${res.item.internal_id}`);
@@ -438,7 +438,7 @@
     try {
       for (const it of list.slice(0, 40)) {
         try {
-          const res = await vaultIdentifyInternal(it.source_id, it.rel_path, true);
+          const res = await vaultIdentifyInternal(it.source_id, it.rel_path);
           if (res.item.internal_id || res.hasheous_title || res.item.platform_id) identified++;
         } catch {
           // continue batch

@@ -29,6 +29,17 @@ impl Default for EnricherConfig {
     }
 }
 
+/// The user's permission to send file fingerprints to an online service (D-037). Anything that sends them takes one,
+/// and it can only be had from a configuration the user turned on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HashLookupConsent(());
+
+impl EnricherConfig {
+    pub fn hash_lookup_consent(&self) -> Option<HashLookupConsent> {
+        self.lookup_hasheous.then_some(HashLookupConsent(()))
+    }
+}
+
 /// Live streaming progress payload emitted during `vault_run_enrichers`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -69,4 +80,17 @@ pub struct EnricherReport {
     pub cancelled: bool,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub elapsed_ms: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprints_are_not_sent_until_the_user_turns_it_on() {
+        let mut config = EnricherConfig::default();
+        assert!(config.hash_lookup_consent().is_none());
+        config.lookup_hasheous = true;
+        assert!(config.hash_lookup_consent().is_some());
+    }
 }

@@ -644,11 +644,11 @@ export const vaultRevertPpfMod = (args: {
   outputName: args.outputName ?? null,
 });
 
-export const vaultIdentifyInternal = (sourceId: string, relPath: string, lookupOnline = true) =>
+/** Reads a file's header and fingerprint. It goes online only if the user turned that on; the app decides. */
+export const vaultIdentifyInternal = (sourceId: string, relPath: string) =>
   invoke<VaultInternalIdentifyResult>('vault_identify_internal', {
     sourceId,
     relPath,
-    lookupOnline,
   });
 
 export const vaultPlanReorganize = (

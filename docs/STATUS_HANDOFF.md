@@ -1,6 +1,19 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-03, later): file types and music grounded in one model (D-040)
+## LATEST (2026-12-03, later still): fingerprints stay local unless turned on
+
+- **Fault fixed:** with "Verify titles online via Hasheous" off, file fingerprints could still go to hasheous.org from
+  both Identify actions **and from artwork search** (library covers, game details, cover prefetch) when no cover was
+  found by name. Found by reading code; network traffic was not watched. All of them now need the setting
+  (`HashLookupConsent`, `tau-engine/src/enricher.rs`).
+- **Also fixed:** Identify, the enrichers and mod detection could set a file's system from its header, over the user's
+  choice. They now go through the D-040 resolver; `vault_update_internal_meta` can no longer change a system.
+- Covers found only through Hasheous will no longer appear unless the setting is on. Answers and covers already
+  downloaded stay in the cache.
+- No tagged release contains the Hasheous lookup (it arrived with the 0.9.0 work in progress, commit `483b925`, which
+  is on `main` and this branch); dev builds before this one have the fault.
+
+## 2026-12-03, later: file types and music grounded in one model (D-040)
 
 Asked by the owner after the SpectrumDeck review: fix how files get to a plugin, and make the rules part of one model.
 Model: `docs/FILE_TYPES_AND_CAPABILITIES.md`; code: `crates/tau-engine/src/filetypes.rs`.
