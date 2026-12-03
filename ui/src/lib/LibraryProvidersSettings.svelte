@@ -2,13 +2,15 @@
   // Settings -> Library: manage configured local folders, remote RomM server, and future providers.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { Badge, Button, Icon } from '@ui';
+  import { Badge, Button, Icon, ToggleSwitch } from '@ui';
   import { errorMessage } from './backend';
   import {
     librarySourcesDelete,
     librarySourcesList,
     librarySourcesUpsert,
     rommConnectAndSync,
+    vaultEnricherConfigGet,
+    vaultEnricherConfigSet,
   } from './tau-api';
   import {
     activeVaultScan,
@@ -17,12 +19,27 @@
     resumeVaultScan,
     startVaultScan,
   } from './vaultScanStore';
-  import type { LibrarySourceConfig } from './generated';
+  import {
+    activeVaultEnrich,
+    cancelVaultEnrich,
+    startVaultEnrich,
+  } from './vaultEnrichStore';
+  import type { EnricherConfig, LibrarySourceConfig } from './generated';
 
   let sources: LibrarySourceConfig[] = [];
   let loading = true;
   let notice = '';
   let computeHashes = false;
+  let enrichConfig: EnricherConfig = {
+    run_after_scan: true,
+    run_after_import: true,
+    extract_headers: true,
+    compute_hashes: false,
+    lookup_hasheous: false,
+    auto_link_high_confidence_mods: true,
+    prefetch_artwork: false,
+  };
+  let enrichNotice = '';
 
   let rommName = 'Home RomM';
   let rommUrl = '';
@@ -56,11 +73,39 @@
   async function loadSources() {
     loading = true;
     try {
-      sources = (await librarySourcesList()) ?? [];
+      const [srcs, cfg] = await Promise.all([
+        librarySourcesList(),
+        vaultEnricherConfigGet().catch(() => enrichConfig),
+      ]);
+      sources = srcs ?? [];
+      enrichConfig = cfg;
     } catch (err) {
       notice = `Could not load library sources: ${errorMessage(err)}`;
     } finally {
       loading = false;
+    }
+  }
+
+  async function toggleEnrichOption(key: keyof EnricherConfig) {
+    const next = { ...enrichConfig, [key]: !enrichConfig[key] };
+    enrichConfig = next;
+    try {
+      enrichConfig = await vaultEnricherConfigSet(next);
+      enrichNotice = 'Auto-enricher preferences saved.';
+    } catch (err) {
+      enrichNotice = `Could not save enricher setting: ${errorMessage(err)}`;
+    }
+  }
+
+  async function runEnrichNow() {
+    enrichNotice = '';
+    const rep = await startVaultEnrich({ configOverride: enrichConfig });
+    if (rep) {
+      enrichNotice = rep.cancelled
+        ? 'Enrichment cancelled.'
+        : `Enriched ${rep.headers_enriched} headers, ${rep.hashes_computed} hashes, ${rep.mods_linked} mods, ${rep.artwork_fetched} covers.`;
+    } else if ($activeVaultEnrich.error) {
+      enrichNotice = `Enrichment failed: ${$activeVaultEnrich.error}`;
     }
   }
 
@@ -277,6 +322,97 @@
 
     <p class="lps-future">Additional remote library providers (NAS / WebDAV / other self-hosted servers) will appear here without cluttering the Library view.</p>
   </section>
+
+  <section class="lps-card" aria-labelledby="lps-enrich-title">
+    <div class="lps-head">
+      <div>
+        <h2 id="lps-enrich-title">Auto-Enrichers</h2>
+        <p class="lps-sub">Automatically inspect internal ROM headers, compute hashes, link high-confidence mods, and prefetch cover art.</p>
+      </div>
+      {#if $activeVaultEnrich.running}
+        <Button variant="ghost" size="sm" on:click={cancelVaultEnrich}>Cancel</Button>
+      {:else}
+        <Button variant="secondary" size="sm" on:click={runEnrichNow} disabled={sources.length === 0}>
+          <Icon name="sparkle" size={14} />
+          Run enrichers now
+        </Button>
+      {/if}
+    </div>
+
+    {#if $activeVaultEnrich.running && $activeVaultEnrich.progress}
+      {@const ep = $activeVaultEnrich.progress}
+      <div class="lps-scan-bar" role="status">
+        <div class="lps-scan-top">
+          <strong>Enriching ({ep.stage})</strong>
+          <small>
+            {ep.items_done}/{ep.items_total} · {ep.headers_enriched} headers · {ep.mods_linked} mods · {ep.artwork_fetched} covers
+          </small>
+        </div>
+        <div class="lps-progress-track">
+          <div
+            class="lps-progress-fill"
+            style={`width: ${ep.items_total ? Math.min(100, Math.round((ep.items_done / ep.items_total) * 100)) : 25}%`}
+          ></div>
+        </div>
+      </div>
+    {/if}
+
+    <div class="lps-toggle-list">
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Run automatically after library scan</strong>
+          <small>Runs selected enrichment stages right after a local vault scan finishes.</small>
+        </div>
+        <ToggleSwitch label="Run automatically after library scan" checked={enrichConfig.run_after_scan} on:click={() => toggleEnrichOption('run_after_scan')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Run automatically after file import</strong>
+          <small>Enriches newly dropped or imported ROMs immediately.</small>
+        </div>
+        <ToggleSwitch label="Run automatically after file import" checked={enrichConfig.run_after_import} on:click={() => toggleEnrichOption('run_after_import')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Extract internal ROM headers &amp; IDs</strong>
+          <small>Reads embedded cartridge/disc codes and titles locally (zero network).</small>
+        </div>
+        <ToggleSwitch label="Extract internal ROM headers" checked={enrichConfig.extract_headers} on:click={() => toggleEnrichOption('extract_headers')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Compute headerless CRC32 &amp; SHA-256</strong>
+          <small>Computes canonical No-Intro / Redump hashes for unhashed ROMs.</small>
+        </div>
+        <ToggleSwitch label="Compute headerless hashes" checked={enrichConfig.compute_hashes} on:click={() => toggleEnrichOption('compute_hashes')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Verify titles online via Hasheous</strong>
+          <small>Looks up clean ROM hashes against Hasheous to populate canonical names.</small>
+        </div>
+        <ToggleSwitch label="Verify titles online via Hasheous" checked={enrichConfig.lookup_hasheous} on:click={() => toggleEnrichOption('lookup_hasheous')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Auto-link high-confidence mods</strong>
+          <small>Stacks hacks, translations, and undubs onto matching parent ROMs.</small>
+        </div>
+        <ToggleSwitch label="Auto-link high-confidence mods" checked={enrichConfig.auto_link_high_confidence_mods} on:click={() => toggleEnrichOption('auto_link_high_confidence_mods')} />
+      </div>
+      <div class="lps-toggle-row">
+        <div>
+          <strong>Prefetch missing cover art</strong>
+          <small>Caches boxart in the background so grids open instantly.</small>
+        </div>
+        <ToggleSwitch label="Prefetch missing cover art" checked={enrichConfig.prefetch_artwork} on:click={() => toggleEnrichOption('prefetch_artwork')} />
+      </div>
+    </div>
+
+    {#if enrichNotice}
+      <p class="lps-notice" role="status">{enrichNotice}</p>
+    {/if}
+  </section>
 </div>
 
 <style>
@@ -316,5 +452,12 @@
   .lps-progress-fill.indeterminate { opacity: 0.7; }
   .lps-notice { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
   .lps-future { margin: 0; font-size: 12px; color: var(--text-muted); }
+  .lps-toggle-list { display: grid; gap: 6px; }
+  .lps-toggle-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 14px;
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated);
+  }
+  .lps-toggle-row strong { display: block; font-size: 13px; color: var(--text); }
+  .lps-toggle-row small { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 </style>

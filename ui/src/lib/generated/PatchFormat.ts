@@ -3,4 +3,4 @@
 /**
  * Supported patch container formats.
  */
-export type PatchFormat = "ips" | "bps" | "ups" | "xdelta" | "unknown";
+export type PatchFormat = "ips" | "ips32" | "bps" | "ups" | "xdelta" | "ppf" | "aps_n64" | "aps_gba" | "rup" | "unknown";

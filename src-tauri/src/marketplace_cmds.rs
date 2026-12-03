@@ -25,7 +25,7 @@ fn cache(app: &tauri::AppHandle) -> Result<std::path::PathBuf, TauError> {
 
 /// The openFPGA Library plus the other sources, one card per core id (see `catalog::merge_sources`; the user's default marketplace
 /// wins unless another lists a strictly newer version). A source that cannot be reached leaves a note, never an empty page.
-fn full_catalog(app: &tauri::AppHandle, force: bool) -> Result<CatalogResult, TauError> {
+pub(crate) fn full_catalog(app: &tauri::AppHandle, force: bool) -> Result<CatalogResult, TauError> {
     let dir = cache(app)?;
     let mut result = marketplace::fetch_catalog(&Http, &dir, now(), force)?;
     let mut cores = std::mem::take(&mut result.catalog.cores);

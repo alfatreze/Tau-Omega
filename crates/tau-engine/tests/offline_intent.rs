@@ -5,9 +5,10 @@ use std::{collections::BTreeMap, fs, path::Path};
 use tau_engine::{
     offline_intent::{
         IntentOpKind, IntentStatus, ObservedCardFile, ObservedHostFile, OfflineIntentRecord,
-        ReconcileVerdict, default_dest_rel_for_target, reconcile_offline_intents,
-        sha256_file_if_exists, validate_intent_dest_rel,
+        ReconcileVerdict, SyncPatchSpec, SyncPatchStep, default_dest_rel_for_target,
+        reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
     },
+    patch::HeaderMode,
     staging::ApprovedTempRoot,
 };
 
@@ -30,6 +31,7 @@ fn intent(
         dest_rel_path: dest_rel_path.to_string(),
         expected_source_sha256: expected_source_sha256.map(str::to_string),
         expected_card_sha256: expected_card_sha256.map(str::to_string),
+        patch_spec: None,
         status: IntentStatus::Queued,
         created_at: 1_760_000_000,
         updated_at: 1_760_000_000,
@@ -434,4 +436,147 @@ fn reconcile_offline_intents_classifies_all_verdicts_sums_bytes_and_is_determini
         by_id("missing-src").verdict,
         ReconcileVerdict::BlockedMissingSource
     );
+}
+
+#[test]
+fn reconcile_patch_and_copy_to_card_verdicts() {
+    let mut obs_host = BTreeMap::new();
+    obs_host.insert(
+        "/vault/snes/CT.sfc".into(),
+        ObservedHostFile {
+            path: "/vault/snes/CT.sfc".into(),
+            exists: true,
+            bytes: 4_194_304,
+            sha256: Some("base_sha".into()),
+        },
+    );
+    obs_host.insert(
+        "/patches/ct_msu1.bps".into(),
+        ObservedHostFile {
+            path: "/patches/ct_msu1.bps".into(),
+            exists: true,
+            bytes: 4096,
+            sha256: Some("patch_sha".into()),
+        },
+    );
+    obs_host.insert(
+        "/patches/ct_changed.ips".into(),
+        ObservedHostFile {
+            path: "/patches/ct_changed.ips".into(),
+            exists: true,
+            bytes: 512,
+            sha256: Some("patch_sha_v2".into()),
+        },
+    );
+
+    let mut obs_card = BTreeMap::new();
+    obs_card.insert(
+        "Assets/snes/common/Chrono Trigger [MSU1].sfc".into(),
+        ObservedCardFile {
+            rel_path: "Assets/snes/common/Chrono Trigger [MSU1].sfc".into(),
+            exists: true,
+            bytes: 4_200_000,
+            sha256: Some("out_sha".into()),
+        },
+    );
+
+    let mk_patch_intent =
+        |id: &str, dest: &str, base_path: &str, patch_path: &str, exp_patch_sha: &str| {
+            let mut rec = intent(
+                id,
+                IntentOpKind::PatchAndCopyToCard,
+                dest,
+                Some(base_path),
+                Some("base_sha"),
+                None,
+            );
+            rec.patch_spec = Some(SyncPatchSpec {
+                steps: vec![SyncPatchStep {
+                    patch_path: patch_path.into(),
+                    patch_name: patch_path.rsplit('/').next().unwrap().into(),
+                    patch_sha256: Some(exp_patch_sha.into()),
+                    header_mode: HeaderMode::Auto,
+                }],
+                expected_output_crc32: Some("deadbeef".into()),
+                expected_output_sha256: Some("out_sha".into()),
+                expected_output_bytes: Some(4_200_000),
+                mod_label: Some("MSU-1".into()),
+                version: Some("v1.0".into()),
+                recipe_id: None,
+            });
+            rec
+        };
+
+    let intents = vec![
+        mk_patch_intent(
+            "patch-ready",
+            "Assets/snes/common/Chrono Trigger (Patched).sfc",
+            "/vault/snes/CT.sfc",
+            "/patches/ct_msu1.bps",
+            "patch_sha",
+        ),
+        mk_patch_intent(
+            "patch-satisfied",
+            "Assets/snes/common/Chrono Trigger [MSU1].sfc",
+            "/vault/snes/CT.sfc",
+            "/patches/ct_msu1.bps",
+            "patch_sha",
+        ),
+        mk_patch_intent(
+            "patch-missing-base",
+            "Assets/snes/common/Missing.sfc",
+            "/vault/snes/Gone.sfc",
+            "/patches/ct_msu1.bps",
+            "patch_sha",
+        ),
+        mk_patch_intent(
+            "patch-missing-file",
+            "Assets/snes/common/MissingPatch.sfc",
+            "/vault/snes/CT.sfc",
+            "/patches/gone.bps",
+            "patch_sha",
+        ),
+        mk_patch_intent(
+            "patch-drift",
+            "Assets/snes/common/Drifted.sfc",
+            "/vault/snes/CT.sfc",
+            "/patches/ct_changed.ips",
+            "patch_sha_v1",
+        ),
+    ];
+
+    let plan = reconcile_offline_intents(
+        "/Volumes/POCKET",
+        "POCKET",
+        "analogue_pocket",
+        &intents,
+        &obs_card,
+        &obs_host,
+    );
+    assert_eq!(plan.ready_count, 1);
+    assert_eq!(plan.satisfied_count, 1);
+    assert_eq!(plan.conflict_count, 1);
+    assert_eq!(plan.blocked_count, 2);
+    assert_eq!(plan.bytes_to_write, 4_200_000);
+    let by_id = |id: &str| plan.items.iter().find(|it| it.intent.id == id).expect(id);
+    assert_eq!(by_id("patch-ready").verdict, ReconcileVerdict::Ready);
+    assert_eq!(
+        by_id("patch-satisfied").verdict,
+        ReconcileVerdict::AlreadySatisfied
+    );
+    assert_eq!(
+        by_id("patch-missing-base").verdict,
+        ReconcileVerdict::BlockedMissingSource
+    );
+    assert!(by_id("patch-missing-base").reason.contains("Base ROM"));
+    assert_eq!(
+        by_id("patch-missing-file").verdict,
+        ReconcileVerdict::BlockedMissingSource
+    );
+    assert!(by_id("patch-missing-file").reason.contains("Patch file"));
+    assert_eq!(
+        by_id("patch-drift").verdict,
+        ReconcileVerdict::DriftConflict
+    );
+    assert!(by_id("patch-drift").reason.contains("Patch file changed"));
 }

@@ -6,6 +6,7 @@ export const HOST_MIGRATED_KEYS = [
   'tau.coreFavorites',
   'tau.coreNotes',
   'tau.gameNotes',
+  'tau.gameStatus',
   'tau.musicFlags',
 ] as const;
 

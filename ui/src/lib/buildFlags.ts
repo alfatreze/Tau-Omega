@@ -8,4 +8,4 @@
  * - Defaults to `true` when unset so local dev and existing CI behaviour suites remain unchanged.
  */
 export const SHOW_LEGACY_TOOLS: boolean =
-  (import.meta.env?.VITE_LEGACY_TOOLS ?? '1') !== '0';
+  (import.meta.env?.VITE_LEGACY_TOOLS ?? '0') === '1';

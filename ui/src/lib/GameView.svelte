@@ -12,9 +12,12 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import Lightbox from './Lightbox.svelte';
   import LibraryPullModal from './LibraryPullModal.svelte';
+  import GameStatusMenu from './GameStatusMenu.svelte';
+  import { gameStatusKey } from './gameStatusStore';
   import { errorMessage } from './backend';
   import { day, plural, size } from './coresFormat';
-  import { gameArtCacheKey, gameArtMap, lazyGameArt } from './gameArtStore';
+  import { gameArtCacheKey, gameArtMap, gameEnrichStatusMap, lazyGameArt } from './gameArtStore';
+  import { platformCoverSpec, platformDefaultCoverUrl } from './platformCoverArt';
   import { addGameNote, deleteGameNote, gameNotesKey, gameNotesMap, updateGameNote } from './gameNotesStore';
   import { isKnownPatcherPlatform, matchesGameGroup, type GameGroup, type GameSaveItem, type GameVariantFile } from './gameVariants';
   import { cardBindingStore } from './systemStore';
@@ -28,7 +31,7 @@
     vaultListItems,
     vaultPreviewPatch,
   } from './tau-api';
-  import type { DerivationRecipe, PatchPreview } from './generated';
+  import type { DerivationRecipe, HeaderMode, PatchPreview } from './generated';
   import type { GameDetailsView, Shot } from './types';
 
   export let card = '';
@@ -79,6 +82,7 @@
 
   let patchFilePath = '';
   let patchOutputName = '';
+  let patchHeaderMode: HeaderMode = 'auto';
   let patchPreview: PatchPreview | null = null;
   let patchBusy = false;
   let patchMessage = '';
@@ -303,7 +307,7 @@
 
   async function pickPatchFile() {
     try {
-      const picked = await open({ directory: false, multiple: false, title: 'Select IPS, BPS, or UPS patch' });
+      const picked = await open({ directory: false, multiple: false, title: 'Select IPS, BPS, UPS, xdelta3, PPF, APS, or RUP patch' });
       if (typeof picked === 'string') {
         patchFilePath = picked;
         patchPreview = null;
@@ -322,7 +326,7 @@
     patchBusy = true;
     patchMessage = '';
     try {
-      const prev = await vaultPreviewPatch(fullVariantPath(activeVariant), patchFilePath.trim());
+      const prev = await vaultPreviewPatch(fullVariantPath(activeVariant), patchFilePath.trim(), patchHeaderMode);
       patchPreview = prev;
       patchOutputName = prev.suggested_output_name;
       if (prev.warning) patchMessage = prev.warning;
@@ -347,6 +351,7 @@
         patchPath: patchFilePath.trim(),
         outputDir: outDir,
         outputName: patchOutputName.trim() || null,
+        headerMode: patchHeaderMode,
       });
       patchMessage = `Created patched ROM ${recipe.output_rel.split('/').pop()} (CRC32 ${recipe.output_crc32}).`;
       gameDerivations = [recipe, ...gameDerivations];
@@ -689,7 +694,11 @@
         >
           {#each games as g, i (g.key)}
             {@const offset = Math.max(-4, Math.min(4, i - visualIndex))}
-            {@const art = $gameArtMap[gameArtCacheKey(g.platformId, g.primary.name)]}
+            {@const artKey = gameArtCacheKey(g.platformId, g.primary.name)}
+            {@const art = $gameArtMap[artKey]}
+            {@const enrichStatus = $gameEnrichStatusMap[artKey]}
+            {@const coverSpec = platformCoverSpec(g.platformId)}
+            {@const fallbackCover = platformDefaultCoverUrl(g.platformId)}
             <div
               class="gv-cf-slide"
               class:is-active={i === visualIndex}
@@ -711,12 +720,21 @@
                 }}
                 on:keydown={coverflowKey}
               >
-                <span class="gv-cf-art">
-                  {#if art?.data_url}
-                    <img src={art.data_url} alt="" draggable="false" />
-                  {:else}
-                    <span class="gv-cf-fallback">
-                      <Icon name="game-controller" size={28} />
+                <span class="gv-cf-art" style={`--cover-aspect:${coverSpec.aspectRatio};`}>
+                  <img
+                    src={art?.data_url ?? fallbackCover}
+                    alt=""
+                    draggable="false"
+                    class:is-default-cover={!art?.data_url}
+                  />
+                  {#if enrichStatus === 'queued' || enrichStatus === 'fetching'}
+                    <span
+                      class="gv-cf-sync"
+                      class:is-fetching={enrichStatus === 'fetching'}
+                      title={enrichStatus === 'fetching' ? 'Updating cover & metadata…' : 'Waiting for cover & metadata update'}
+                      aria-hidden="true"
+                    >
+                      <span class="gv-cf-sync-glyph"></span>
                     </span>
                   {/if}
                   {#if g.variants.length > 1}
@@ -724,11 +742,7 @@
                   {/if}
                 </span>
                 <span class="gv-cf-reflect" aria-hidden="true">
-                  {#if art?.data_url}
-                    <img src={art.data_url} alt="" draggable="false" />
-                  {:else}
-                    <span class="gv-cf-reflect-fill"></span>
-                  {/if}
+                  <img src={art?.data_url ?? fallbackCover} alt="" draggable="false" />
                 </span>
               </button>
             </div>
@@ -766,6 +780,7 @@
             {#if activeGame.variants.length > 1}
               <Badge tone="accent">{activeGame.variants.length} variations</Badge>
             {/if}
+            <GameStatusMenu statusKey={gameStatusKey(activeGame.platformId, activeGame.key)} />
           </div>
           <h1 class="gv-title">{activeGame.title}</h1>
           {#if activeGame.variants.length > 1}
@@ -1201,6 +1216,11 @@
                       </div>
                     </div>
                   {:else}
+                    {#if n.targetModName}
+                      <div class="gv-note-target">
+                        <Badge tone="info" size="sm">{n.targetModName}</Badge>
+                      </div>
+                    {/if}
                     <p class="gv-note-body">{n.text}</p>
                     <div class="gv-note-foot">
                       <small>{whenDate(n.updatedAt)}</small>
@@ -1291,7 +1311,7 @@
           <div class="gv-patch-head">
             <div>
               <h3>ROM Patcher for {activeGame.platformName}</h3>
-              <p class="gv-muted">Apply IPS, BPS, or UPS patches non-destructively — your base ROM stays untouched.</p>
+              <p class="gv-muted">Apply IPS, IPS32, BPS, UPS, xdelta3, PPF, APS, or RUP patches non-destructively — your base ROM stays untouched.</p>
             </div>
             <Badge tone="info">Non-destructive</Badge>
           </div>
@@ -1305,13 +1325,24 @@
               </select>
             </label>
             <div class="gv-patch-field">
-              <span>Patch file (.ips, .bps, .ups)</span>
+              <span>Patch file (.ips, .bps, .ups, .xdelta, .ppf, .aps, .rup)</span>
               <div class="gv-patch-row">
                 <input type="text" placeholder="Choose or paste patch path…" bind:value={patchFilePath} />
                 <Button variant="secondary" size="sm" on:click={pickPatchFile}>Browse…</Button>
                 <Button variant="secondary" size="sm" disabled={patchBusy} on:click={previewActivePatch}>Preview patch</Button>
               </div>
             </div>
+            {#if activeGame.platformId === 'snes' || patchPreview?.base_has_smc_header || (patchPreview && patchPreview.applied_header_mode !== 'none')}
+              <label class="gv-patch-field">
+                <span>SNES 512B SMC header handling</span>
+                <select bind:value={patchHeaderMode} on:change={() => { if (patchFilePath.trim()) void previewActivePatch(); }}>
+                  <option value="auto">Auto-detect (recommended)</option>
+                  <option value="none">Use ROM bytes as-is</option>
+                  <option value="strip_smc512">Strip 512B SMC header</option>
+                  <option value="add_smc512">Add temp 512B SMC header</option>
+                </select>
+              </label>
+            {/if}
             {#if patchPreview}
               <div class="gv-patch-summary">
                 <p>
@@ -1319,6 +1350,9 @@
                   Base CRC32 <code>{patchPreview.base_crc32}</code> ·
                   Expected size <strong>{patchPreview.expected_output_bytes ? size(patchPreview.expected_output_bytes) : 'Unknown'}</strong>
                 </p>
+                {#if patchPreview.header_note}
+                  <p class="gv-muted">{patchPreview.header_note}</p>
+                {/if}
                 <div class="gv-patch-row">
                   <input type="text" aria-label="Patched ROM filename" bind:value={patchOutputName} />
                   <Button variant="primary" size="sm" disabled={patchBusy || !patchPreview.supported} on:click={applyActivePatch}>
@@ -1507,7 +1541,7 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 0;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
@@ -1574,7 +1608,8 @@
   .gv-cf-art {
     position: relative;
     width: 100%;
-    aspect-ratio: 1 / 1;
+    aspect-ratio: var(--cover-aspect, 1 / 1);
+    max-height: 184px;
     border-radius: 9px;
     overflow: hidden;
     background: var(--bg-surface);
@@ -1616,8 +1651,7 @@
     opacity: 0.44;
   }
 
-  .gv-cf-reflect img,
-  .gv-cf-reflect-fill {
+  .gv-cf-reflect img {
     display: block;
     width: 100%;
     height: 136px;
@@ -1627,15 +1661,57 @@
     filter: blur(4px);
   }
 
-  .gv-cf-reflect-fill {
-    background: linear-gradient(to bottom, var(--border-strong), transparent);
+  .gv-cf-art img.is-default-cover {
+    opacity: 0.94;
   }
 
-  .gv-cf-fallback {
-    display: grid;
+  .gv-cf-sync {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: rgba(15, 17, 22, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: inline-grid;
     place-items: center;
-    padding: 10px;
-    color: var(--text-muted);
+    pointer-events: none;
+    z-index: 2;
+    backdrop-filter: blur(4px);
+  }
+
+  .gv-cf-sync-glyph {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.56);
+    animation: gv-dot-pulse 2.2s ease-in-out infinite;
+  }
+
+  .gv-cf-sync.is-fetching .gv-cf-sync-glyph {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    border-top-color: var(--accent-solid);
+    animation: gv-ring-spin 0.85s linear infinite;
+  }
+
+  @keyframes gv-dot-pulse {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.95; }
+  }
+
+  @keyframes gv-ring-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gv-cf-sync-glyph,
+    .gv-cf-sync.is-fetching .gv-cf-sync-glyph {
+      animation: none;
+    }
   }
 
   .gv-cf-var {

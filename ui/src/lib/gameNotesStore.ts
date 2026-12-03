@@ -6,6 +6,13 @@ export interface GameNote {
   text: string;
   createdAt: number;
   updatedAt: number;
+  targetModRel?: string | null;
+  targetModName?: string | null;
+}
+
+export interface GameNoteTarget {
+  modRel: string | null;
+  modName?: string | null;
 }
 
 const STORAGE_KEY = 'tau.gameNotes';
@@ -44,15 +51,19 @@ export function gameNotesKey(platformId: string, groupKey: string): string {
   return `${plat}::${bare.trim().toLowerCase()}`;
 }
 
-export function addGameNote(key: string, text: string): GameNote | null {
+export function addGameNote(key: string, text: string, target?: GameNoteTarget): GameNote | null {
   const clean = text.trim();
   if (!key || !clean) return null;
   const now = Math.floor(Date.now() / 1000);
+  const modRel = target?.modRel?.trim() || null;
+  const modName = modRel ? (target?.modName?.trim() || modRel.split(/[/\\]/).pop() || modRel) : null;
   const note: GameNote = {
     id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
     text: clean,
     createdAt: now,
     updatedAt: now,
+    targetModRel: modRel,
+    targetModName: modName,
   };
   gameNotesMap.update((cur) => {
     const next = { ...cur, [key]: [note, ...(cur[key] ?? [])] };
@@ -62,13 +73,57 @@ export function addGameNote(key: string, text: string): GameNote | null {
   return note;
 }
 
-export function updateGameNote(key: string, id: string, text: string): void {
+export function updateGameNote(
+  key: string,
+  id: string,
+  text: string,
+  target?: GameNoteTarget,
+): void {
   const clean = text.trim();
   if (!key || !id || !clean) return;
   const now = Math.floor(Date.now() / 1000);
   gameNotesMap.update((cur) => {
     const list = cur[key] ?? [];
-    const nextList = list.map((n) => (n.id === id ? { ...n, text: clean, updatedAt: now } : n));
+    const nextList = list.map((n) => {
+      if (n.id !== id) return n;
+      const modRel = target !== undefined ? (target.modRel?.trim() || null) : (n.targetModRel ?? null);
+      const modName = modRel
+        ? (target !== undefined ? (target.modName?.trim() || modRel.split(/[/\\]/).pop() || modRel) : n.targetModName ?? null)
+        : null;
+      return {
+        ...n,
+        text: clean,
+        updatedAt: now,
+        targetModRel: modRel,
+        targetModName: modName,
+      };
+    });
+    const next = { ...cur, [key]: nextList };
+    writeStoredNotes(next);
+    return next;
+  });
+}
+
+export function retargetGameNotes(
+  key: string,
+  oldModRel: string,
+  newModRel: string,
+  newModName?: string | null,
+): void {
+  const oldClean = oldModRel.trim();
+  const newClean = newModRel.trim();
+  if (!key || !oldClean || !newClean) return;
+  const resolvedName = newModName?.trim() || newClean.split(/[/\\]/).pop() || newClean;
+  gameNotesMap.update((cur) => {
+    const list = cur[key];
+    if (!list?.length) return cur;
+    let changed = false;
+    const nextList = list.map((n) => {
+      if (n.targetModRel !== oldClean) return n;
+      changed = true;
+      return { ...n, targetModRel: newClean, targetModName: resolvedName };
+    });
+    if (!changed) return cur;
     const next = { ...cur, [key]: nextList };
     writeStoredNotes(next);
     return next;

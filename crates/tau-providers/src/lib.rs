@@ -4,6 +4,7 @@ pub mod metadata;
 
 use std::{
     fs,
+    io::Read,
     path::Path,
     sync::{Condvar, Mutex},
     time::{Duration, Instant},
@@ -13,7 +14,7 @@ use tau_engine::{
         LibraryItemSummary, LibrarySourceAdapter, LibrarySourceCapabilities, LibrarySourceConfig,
         LibrarySourceKind,
     },
-    platforms,
+    platforms, rom_header,
 };
 
 /// Sentinel error returned by `LocalVaultAdapter::list_items_with_progress` when cancelled.
@@ -317,6 +318,57 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
     fn visit_file(&mut self, path: &Path, name: &str, len: u64) -> Result<(), String> {
         self.check_control()?;
         self.progress.files_seen += 1;
+        let name_lc = name.to_ascii_lowercase();
+        if matches!(name_lc.as_str(), "thumbs.db" | "desktop.ini") {
+            self.emit_throttled();
+            return Ok(());
+        }
+        let ext_lc = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            ext_lc.as_str(),
+            "txt"
+                | "md"
+                | "nfo"
+                | "pdf"
+                | "jpg"
+                | "jpeg"
+                | "png"
+                | "bmp"
+                | "webp"
+                | "gif"
+                | "svg"
+                | "json"
+                | "xml"
+                | "dat"
+                | "sav"
+                | "srm"
+                | "sta"
+                | "rtc"
+                | "ips"
+                | "bps"
+                | "ups"
+                | "xdelta"
+                | "delta"
+                | "vcdiff"
+                | "ppf"
+                | "aps"
+                | "rup"
+                | "m3u"
+                | "log"
+                | "html"
+                | "css"
+                | "js"
+                | "db"
+                | "ds_store"
+        ) {
+            self.emit_throttled();
+            return Ok(());
+        }
+
         let rel = path
             .strip_prefix(self.root)
             .unwrap_or(path)
@@ -324,29 +376,63 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .replace('\\', "/");
         self.progress.current_file = Some(rel.clone());
 
-        if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-            let ext_lc = ext.to_ascii_lowercase();
-            let platform_id = platforms::PLATFORMS
+        let ext_platform = if ext_lc.is_empty() {
+            None
+        } else {
+            platforms::PLATFORMS
                 .iter()
                 .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string());
-            if let Some(plat) = platform_id {
-                self.progress.roms_found += 1;
-                self.progress.bytes_found += len;
-                let title = path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| name.to_string());
-                self.out.push(LibraryItemSummary {
-                    source_id: self.source_id.to_string(),
-                    platform_id: Some(plat),
-                    title,
-                    rel_path: rel,
-                    bytes: len,
-                    sha256: None,
-                });
+                .map(|p| p.id.to_string())
+        };
+        let is_ambiguous_ext = matches!(
+            ext_lc.as_str(),
+            "iso" | "bin" | "rom" | "chd" | "cue" | "img" | "gb"
+        );
+        let header_hint = if is_ambiguous_ext {
+            None
+        } else {
+            ext_platform.as_deref()
+        };
+
+        // Read up to 64 KiB header slice to identify internal codes/titles and ambiguous binary dumps.
+        let header_info = fs::File::open(path).ok().and_then(|mut f| {
+            let mut buf = vec![0u8; (len as usize).min(65536)];
+            if buf.is_empty() {
+                return None;
             }
-        }
+            let n = f.read(&mut buf).ok()?;
+            rom_header::inspect_rom_header(&buf[..n], header_hint)
+        });
+
+        let resolved_plat = match (
+            ext_platform,
+            header_info.as_ref().and_then(|h| h.platform_id.as_ref()),
+        ) {
+            (_, Some(hdr_p)) if is_ambiguous_ext => Some(hdr_p.clone()),
+            (Some(ext_p), Some(hdr_p)) if ext_p == "gb" && hdr_p == "gbc" => Some(hdr_p.clone()),
+            (Some(ext_p), _) => Some(ext_p),
+            (None, Some(hdr_p)) => Some(hdr_p.clone()),
+            (None, None) => None,
+        };
+
+        let is_recognized = resolved_plat.is_some();
+        self.progress.roms_found += 1;
+        self.progress.bytes_found += len;
+        let title = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| name.to_string());
+        self.out.push(LibraryItemSummary {
+            source_id: self.source_id.to_string(),
+            platform_id: resolved_plat,
+            title,
+            rel_path: rel,
+            bytes: len,
+            sha256: None,
+            internal_id: header_info.as_ref().and_then(|h| h.internal_id.clone()),
+            internal_title: header_info.and_then(|h| h.internal_title),
+            is_recognized,
+        });
         self.emit_throttled();
         Ok(())
     }

@@ -351,6 +351,11 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     normalized_crc32: 'cafe1234',
     normalized_sha256: '9f8e7d6c'.repeat(8),
     dat_verified: true,
+    internal_id: 'AGSE',
+    internal_title: 'GOLDEN_SUN_A',
+    parent_rel_path: null,
+    mod_label: null,
+    is_recognized: true,
     updated_at_unix: nowSecs() - 600,
   },
   {
@@ -367,6 +372,11 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     normalized_crc32: '2d201c90',
     normalized_sha256: '7b7b7b7b'.repeat(8),
     dat_verified: true,
+    internal_id: 'ACTJ',
+    internal_title: 'CHRONO TRIGGER',
+    parent_rel_path: null,
+    mod_label: null,
+    is_recognized: true,
     updated_at_unix: nowSecs() - 1200,
   },
   {
@@ -383,6 +393,11 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     normalized_crc32: null,
     normalized_sha256: null,
     dat_verified: false,
+    internal_id: 'AMCE',
+    internal_title: 'MARIOKARTDS',
+    parent_rel_path: null,
+    mod_label: null,
+    is_recognized: true,
     updated_at_unix: nowSecs() - 2400,
   },
   {
@@ -399,6 +414,11 @@ const SEED_VAULT_ITEMS: import('./generated').VaultItemRecord[] = [
     normalized_crc32: null,
     normalized_sha256: null,
     dat_verified: false,
+    internal_id: 'AMCJ',
+    internal_title: 'MARIOKARTDS',
+    parent_rel_path: null,
+    mod_label: null,
+    is_recognized: true,
     updated_at_unix: nowSecs() - 2500,
   },
 ];
@@ -417,6 +437,117 @@ const mockVaultScans = new Map<
 >();
 
 let mockDerivations: import('./generated').DerivationRecipe[] = [];
+let mockModMetadata: import('./tau-api').ModMetadataRecord[] = [];
+let mockSyncRecipes: import('./generated').SyncPatchRecipe[] = [];
+let mockEnricherConfig: import('./generated').EnricherConfig = {
+  run_after_scan: true,
+  run_after_import: true,
+  extract_headers: true,
+  compute_hashes: false,
+  lookup_hasheous: false,
+  auto_link_high_confidence_mods: true,
+  prefetch_artwork: false,
+};
+let mockTrash: {
+  rec: import('./generated').TrashQuarantineRecord;
+  item: import('./generated').VaultItemRecord;
+}[] = [];
+let mockCollections: import('./generated').LibraryCollectionRecord[] = [
+  {
+    id: 'builtin-now-playing',
+    name: 'Now Playing',
+    description: 'Games actively marked as Now Playing.',
+    icon: 'game-controller',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'status', op: 'equals', value: 'now_playing' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-backlog',
+    name: 'Backlog',
+    description: 'Queued games ready for your next playthrough.',
+    icon: 'clock',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'status', op: 'equals', value: 'backlogged' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-completed',
+    name: 'Completed 100%',
+    description: 'Games finished to 100% completion.',
+    icon: 'trophy',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'status', op: 'equals', value: 'completed_100' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-mods-and-patches',
+    name: 'Games with Mods & Patches',
+    description: 'Titles with linked mod ROMs or virtual patch-on-sync recipes.',
+    icon: 'stack',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'any',
+    rules: [
+      { field: 'has_mods', op: 'is_true', value: '' },
+      { field: 'has_patch_on_sync', op: 'is_true', value: '' },
+    ],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-verified',
+    name: 'DAT Hash Verified',
+    description: 'Clean ROM dumps verified against No-Intro / Redump / Hasheous.',
+    icon: 'check',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'dat_verified', op: 'is_true', value: '' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-needs-verification',
+    name: 'Needs Verification',
+    description: 'Games without a verified DAT / Hasheous checksum yet.',
+    icon: 'warning',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'dat_verified', op: 'is_false', value: '' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+  {
+    id: 'builtin-missing-internal-id',
+    name: 'Missing Internal ID',
+    description: "Games whose cartridge or disc internal serial hasn't been extracted.",
+    icon: 'sparkle',
+    kind: 'smart',
+    is_builtin: true,
+    match_mode: 'all',
+    rules: [{ field: 'has_internal_id', op: 'is_false', value: '' }],
+    item_keys: [],
+    created_at_unix: 0,
+    updated_at_unix: 0,
+  },
+];
 
 const queryCardParam = (): string | null =>
   typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('card') : null;
@@ -529,7 +660,9 @@ function buildMockReconcilePlan(card: string): import('./generated').ReconcilePl
     let reason =
       intent.op_kind === 'remove_from_card'
         ? `Ready to remove ${intent.dest_rel_path} from the card.`
-        : `Ready to write ${intent.dest_rel_path} to the card.`;
+        : intent.op_kind === 'patch_and_copy_to_card'
+          ? 'Ready to patch non-destructively in memory and write to card.'
+          : `Ready to write ${intent.dest_rel_path} to the card.`;
     let hostPresent = intent.op_kind !== 'remove_from_card';
     let cardPresent = intent.op_kind === 'remove_from_card';
     let bytes_delta = intent.op_kind === 'remove_from_card' ? -131072 : 131072;
@@ -1665,7 +1798,23 @@ const handlers: Record<string, (args: any) => unknown> = {
     const patchName = patch.split('/').pop() ?? 'Patch.bps';
     const ext = baseName.includes('.') ? baseName.split('.').pop() : 'gba';
     const patchStem = patchName.replace(/\.[^.]+$/, '') || 'patched';
-    const fmt = /\.ips$/i.test(patchName) ? 'ips' : /\.ups$/i.test(patchName) ? 'ups' : 'bps';
+    const fmt = /\.ips32$/i.test(patchName)
+      ? 'ips32'
+      : /\.ips$/i.test(patchName)
+        ? 'ips'
+        : /\.ups$/i.test(patchName)
+          ? 'ups'
+          : /\.(?:xdelta3?|vcdiff|delta)$/i.test(patchName)
+            ? 'xdelta'
+            : /\.ppf$/i.test(patchName)
+              ? 'ppf'
+              : /\.rup$/i.test(patchName)
+                ? 'rup'
+                : 'bps';
+    const reqMode = (a.headerMode as import('./generated').HeaderMode) ?? 'auto';
+    const isSmc = /\.(?:smc|sfc)$/i.test(baseName);
+    const appliedMode: import('./generated').HeaderMode =
+      reqMode === 'auto' ? (isSmc ? 'strip_smc512' : 'none') : reqMode;
     return {
       format: fmt,
       supported: true,
@@ -1676,6 +1825,45 @@ const handlers: Record<string, (args: any) => unknown> = {
       expected_output_bytes: 8_388_608,
       suggested_output_name: `${patchStem}.${ext}`,
       warning: null,
+      base_has_smc_header: isSmc,
+      applied_header_mode: appliedMode,
+      header_note:
+        appliedMode === 'strip_smc512'
+          ? 'Auto-detected 512-byte SNES SMC copier header — stripping header to match patch.'
+          : null,
+      can_undo: fmt === 'ppf',
+    };
+  },
+  vault_preview_patch_chain: (a) => {
+    const base = String(a.baseRomPath || 'Game.gba');
+    const baseName = base.split('/').pop() ?? 'Game.gba';
+    const ext = baseName.includes('.') ? baseName.split('.').pop() : 'gba';
+    const paths = (a.patchPaths as string[]) ?? [];
+    const modes = (a.headerModes as import('./generated').HeaderMode[] | null) ?? [];
+    const steps: import('./generated').PatchChainStepPreview[] = paths.map((p, idx) => {
+      const pname = String(p).split('/').pop() ?? `patch_${idx + 1}.bps`;
+      return {
+        patch_name: pname,
+        format: /\.ips$/i.test(pname) ? 'ips' : 'bps',
+        supported: true,
+        applied_header_mode: modes[idx] ?? 'none',
+        header_note: null,
+        expected_output_bytes: 8_388_608,
+        warning: null,
+        can_undo: /\.ppf$/i.test(pname),
+      };
+    });
+    const lastStem = (paths[paths.length - 1]?.split('/').pop() ?? 'patched').replace(/\.[^.]+$/, '');
+    return {
+      steps,
+      all_supported: steps.length > 0,
+      base_bytes: 8_388_608,
+      base_crc32: 'cafe1234',
+      base_sha256: '9f8e7d6c'.repeat(8),
+      base_has_smc_header: /\.(?:smc|sfc)$/i.test(baseName),
+      expected_output_bytes: steps.length > 0 ? 8_388_608 : null,
+      suggested_output_name: `${lastStem}.${ext}`,
+      warning: steps.length > 0 ? null : 'Add at least one patch file to preview.',
     };
   },
   vault_apply_patch: (a) => {
@@ -1691,6 +1879,28 @@ const handlers: Record<string, (args: any) => unknown> = {
       base_sha256: '9f8e7d6c'.repeat(8),
       patch_name: patchName,
       patch_format: fmt,
+      output_rel: dir ? `${dir}/${outName}` : outName,
+      output_sha256: 'abcd5678'.repeat(8),
+      output_crc32: '55aa77cc',
+      output_bytes: 8_388_608,
+      created_at_unix: nowSecs(),
+    };
+    mockDerivations = [rec, ...mockDerivations];
+    return rec;
+  },
+  vault_apply_patch_chain: (a) => {
+    const base = String(a.baseRomPath || 'Game.gba');
+    const paths = (a.patchPaths as string[]) ?? [];
+    const names = paths.map((p) => String(p).split('/').pop() ?? 'patch.bps');
+    const lastName = names[names.length - 1] ?? 'patched.bps';
+    const outName = String(a.outputName || lastName.replace(/\.[^.]+$/, '') + '.gba');
+    const dir = String(a.outputDir || base.split('/').slice(0, -1).join('/'));
+    const rec: import('./generated').DerivationRecipe = {
+      id: `drv-${mockDerivations.length + 1}`,
+      base_rel: base,
+      base_sha256: '9f8e7d6c'.repeat(8),
+      patch_name: names.join(' -> '),
+      patch_format: 'bps',
       output_rel: dir ? `${dir}/${outName}` : outName,
       output_sha256: 'abcd5678'.repeat(8),
       output_crc32: '55aa77cc',
@@ -1716,6 +1926,168 @@ const handlers: Record<string, (args: any) => unknown> = {
       },
     ],
   }),
+  vault_rename_file: (a) => {
+    const sid = String(a.sourceId);
+    const oldRel = String(a.relPath);
+    const newName = String(a.newFilename).trim();
+    const parts = oldRel.split('/');
+    parts[parts.length - 1] = newName;
+    const newRel = parts.join('/');
+    const newTitle = newName.replace(/\.[^.]+$/, '') || newName;
+    let found: import('./generated').VaultItemRecord | undefined;
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (it.source_id === sid && it.rel_path === oldRel) {
+        found = { ...it, rel_path: newRel, title: newTitle, updated_at_unix: nowSecs() };
+        return found;
+      }
+      if (it.source_id === sid && it.parent_rel_path === oldRel) {
+        return { ...it, parent_rel_path: newRel };
+      }
+      return it;
+    });
+    if (!found) throw new Error(`Vault item not found: ${oldRel}`);
+    return found;
+  },
+  vault_move_to_platform: (a) => {
+    const sid = String(a.sourceId);
+    const rels = Array.isArray(a.relPaths) ? a.relPaths.map(String) : [];
+    const plat = String(a.targetPlatformId).toLowerCase();
+    const moveOnDisk = a.moveOnDisk !== false;
+    const out: import('./generated').VaultItemRecord[] = [];
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (it.source_id !== sid || !rels.includes(it.rel_path)) return it;
+      const fname = it.rel_path.split('/').pop() ?? it.rel_path;
+      const nextRel = moveOnDisk ? `${plat}/${fname}` : it.rel_path;
+      const upd = { ...it, rel_path: nextRel, platform_id: plat, is_recognized: true, updated_at_unix: nowSecs() };
+      out.push(upd);
+      return upd;
+    });
+    return out;
+  },
+  vault_import_files: (a) => {
+    const sid = String(a.sourceId);
+    const paths = Array.isArray(a.sourcePaths) ? a.sourcePaths.map(String) : [];
+    const targetPlat = a.targetPlatformId ? String(a.targetPlatformId).toLowerCase() : null;
+    const added: import('./generated').VaultItemRecord[] = [];
+    for (const p of paths) {
+      const fname = p.split(/[/\\]/).pop() ?? p;
+      const ext = fname.includes('.') ? fname.split('.').pop()!.toLowerCase() : '';
+      const guessed = targetPlat ?? (['gba', 'gb', 'gbc', 'nds', 'snes', 'sfc', 'nes'].includes(ext) ? (ext === 'sfc' ? 'snes' : ext) : null);
+      const folder = guessed ?? 'unrecognized';
+      const rec: import('./generated').VaultItemRecord = {
+        source_id: sid,
+        rel_path: `${folder}/${fname}`,
+        platform_id: guessed,
+        title: fname.replace(/\.[^.]+$/, '') || fname,
+        canonical_title: null,
+        region: null,
+        bytes: 524_288,
+        hash_method: null,
+        raw_crc32: null,
+        raw_sha256: null,
+        normalized_crc32: null,
+        normalized_sha256: null,
+        dat_verified: false,
+        updated_at_unix: nowSecs(),
+        internal_id: guessed === 'nds' ? 'AMCE' : guessed === 'gba' ? 'AGB-AGSE' : null,
+        internal_title: fname.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 12),
+        parent_rel_path: null,
+        mod_label: null,
+        is_recognized: guessed !== null,
+      };
+      mockVaultItems = [...mockVaultItems.filter((x) => !(x.source_id === sid && x.rel_path === rec.rel_path)), rec];
+      added.push(rec);
+    }
+    return added;
+  },
+  vault_link_mod: (a) => {
+    const sid = String(a.sourceId);
+    const modRel = String(a.modRelPath);
+    const parentRel = String(a.parentRelPath);
+    const label = a.modLabel ? String(a.modLabel) : null;
+    let found: import('./generated').VaultItemRecord | undefined;
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (it.source_id === sid && it.rel_path === modRel) {
+        found = { ...it, parent_rel_path: parentRel, mod_label: label, updated_at_unix: nowSecs() };
+        return found;
+      }
+      return it;
+    });
+    if (!found) throw new Error(`Mod item not found: ${modRel}`);
+    return found;
+  },
+  vault_unlink_mod: (a) => {
+    const sid = String(a.sourceId);
+    const modRel = String(a.modRelPath);
+    let found: import('./generated').VaultItemRecord | undefined;
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (it.source_id === sid && it.rel_path === modRel) {
+        found = { ...it, parent_rel_path: null, mod_label: null, updated_at_unix: nowSecs() };
+        return found;
+      }
+      return it;
+    });
+    if (!found) throw new Error(`Mod item not found: ${modRel}`);
+    return found;
+  },
+  vault_identify_internal: (a) => {
+    const sid = String(a.sourceId);
+    const rel = String(a.relPath);
+    let found: import('./generated').VaultItemRecord | undefined;
+    mockVaultItems = mockVaultItems.map((it) => {
+      if (it.source_id === sid && it.rel_path === rel) {
+        const plat = it.platform_id || 'gba';
+        const iid = plat === 'nds' ? 'IPKE' : plat === 'gba' ? 'AGB-AGSE' : 'DMG-ABCD';
+        const ititle = it.title.toUpperCase().slice(0, 12);
+        found = { ...it, platform_id: plat, internal_id: iid, internal_title: ititle, is_recognized: true, updated_at_unix: nowSecs() };
+        return found;
+      }
+      return it;
+    });
+    if (!found) throw new Error(`Vault item not found: ${rel}`);
+    return {
+      item: found,
+      header: {
+        platform_id: found.platform_id,
+        internal_id: found.internal_id ?? null,
+        internal_title: found.internal_title ?? null,
+        maker_code: '01',
+        region_hint: 'USA',
+        format_note: 'Mock ROM Header',
+      },
+      hasheous_title: found.canonical_title ?? found.title,
+    };
+  },
+  vault_plan_reorganize: (a) => {
+    const sid = String(a.sourceId);
+    const plat = a.platformId ? String(a.platformId) : null;
+    const moves: { old_rel_path: string; new_rel_path: string; platform_id: string | null; reason: string }[] = [];
+    for (const it of mockVaultItems) {
+      if (it.source_id !== sid) continue;
+      if (plat && it.platform_id !== plat) continue;
+      if (!it.platform_id) continue;
+      const fname = it.rel_path.split('/').pop() ?? it.rel_path;
+      const target = it.parent_rel_path ? `${it.platform_id}/mods/${fname}` : `${it.platform_id}/${fname}`;
+      if (target !== it.rel_path) {
+        moves.push({ old_rel_path: it.rel_path, new_rel_path: target, platform_id: it.platform_id, reason: 'Organize into canonical <platform>/ folder' });
+      }
+    }
+    return { source_id: sid, moves, skipped: Math.max(0, mockVaultItems.length - moves.length), empty_dirs_to_prune: 0 };
+  },
+  vault_execute_reorganize: (a) => {
+    const sid = String(a.sourceId);
+    const moves = Array.isArray(a.moves) ? (a.moves as { old_rel_path: string; new_rel_path: string; platform_id: string | null }[]) : [];
+    let moved = 0;
+    for (const m of moves) {
+      mockVaultItems = mockVaultItems.map((it) =>
+        it.source_id === sid && it.rel_path === m.old_rel_path
+          ? { ...it, rel_path: m.new_rel_path, platform_id: m.platform_id ?? it.platform_id, is_recognized: true }
+          : it,
+      );
+      moved++;
+    }
+    return { moved, skipped: 0, pruned_dirs: 0 };
+  },
   packs_catalog: () => {
     if ((globalThis as { __device?: string }).__device === 'game_bub') {
       mockPacks = mockPacks.map((p) => (p.id === 'game_bub' ? { ...p, enabled: true } : p));
@@ -1828,6 +2200,7 @@ const handlers: Record<string, (args: any) => unknown> = {
       dest_rel_path: String(a.destRelPath || ''),
       expected_source_sha256: a.sourcePath ? 'a'.repeat(64) : null,
       expected_card_sha256: null,
+      patch_spec: (a.patchSpec as import('./generated').SyncPatchSpec | null) ?? null,
       status: 'queued',
       created_at: now,
       updated_at: now,
@@ -1944,6 +2317,11 @@ const handlers: Record<string, (args: any) => unknown> = {
       normalized_crc32: null,
       normalized_sha256: null,
       dat_verified: false,
+      internal_id: 'IPKE',
+      internal_title: 'POKEMON HG',
+      parent_rel_path: null,
+      mod_label: null,
+      is_recognized: true,
       updated_at_unix: nowSecs(),
     };
     mockVaultItems = [...mockVaultItems.filter((it) => it.source_id !== id), syncedItem];
@@ -2007,6 +2385,671 @@ const handlers: Record<string, (args: any) => unknown> = {
     ];
     return rec;
   },
+  vault_detect_mods: (a) => {
+    const sid = String(a.sourceId || 'local-default');
+    const items = mockVaultItems.filter((it) => it.source_id === sid && !it.parent_rel_path);
+    return {
+      source_id: sid,
+      summary: {
+        scanned_items: items.length,
+        detected_count: 0,
+        high_confidence_count: 0,
+        matches: [],
+      },
+    };
+  },
+  vault_apply_detected_mods: (a) => {
+    const sid = String(a.sourceId || 'local-default');
+    const links = Array.isArray(a.links) ? a.links : [];
+    let updated = 0;
+    for (const l of links) {
+      const target = mockVaultItems.find((it) => it.source_id === sid && it.rel_path === l.mod_rel_path);
+      if (target) {
+        target.parent_rel_path = l.parent_rel_path;
+        target.mod_label = l.mod_label ?? null;
+        updated++;
+      }
+    }
+    return updated;
+  },
+  vault_mod_meta_list: (a) => {
+    const sid = a.sourceId ? String(a.sourceId) : null;
+    return sid ? mockModMetadata.filter((m) => m.source_id === sid) : mockModMetadata;
+  },
+  vault_mod_meta_upsert: (a) => {
+    const rec = { ...(a.metadata as import('./tau-api').ModMetadataRecord), updated_at_unix: nowSecs() };
+    mockModMetadata = [
+      ...mockModMetadata.filter((m) => !(m.source_id === rec.source_id && m.rel_path === rec.rel_path)),
+      rec,
+    ];
+    return rec;
+  },
+  vault_update_mod_patch: (a) => {
+    const sid = String(a.sourceId || 'local-default');
+    const modRel = String(a.modRelPath || '');
+    const existing = mockVaultItems.find((it) => it.source_id === sid && it.rel_path === modRel) ?? mockVaultItems[0];
+    const patchName = String(a.newPatchPath || 'patch.bps').split(/[/\\]/).pop() ?? 'patch.bps';
+    const outName = String(a.outputName || patchName.replace(/\.[^.]+$/, '.smc'));
+    const dir = modRel.includes('/') ? modRel.slice(0, modRel.lastIndexOf('/')) : 'snes';
+    const newRel = `${dir}/${outName}`;
+    const updated_item = { ...existing, rel_path: newRel, title: outName.replace(/\.[^.]+$/, ''), updated_at_unix: nowSecs() };
+    if (a.replaceExisting) {
+      mockVaultItems = mockVaultItems.map((it) => (it.source_id === sid && it.rel_path === modRel ? updated_item : it));
+    } else {
+      mockVaultItems = [...mockVaultItems, updated_item];
+    }
+    const recipe: import('./generated').DerivationRecipe = {
+      id: `mock-drv-${nowSecs()}`,
+      base_rel: existing.parent_rel_path ?? existing.rel_path,
+      base_sha256: 'b'.repeat(64),
+      patch_name: patchName,
+      patch_format: 'bps',
+      output_rel: newRel,
+      output_sha256: 'c'.repeat(64),
+      output_crc32: 'deadbeef',
+      output_bytes: updated_item.bytes,
+      created_at_unix: nowSecs(),
+    };
+    const meta: import('./tau-api').ModMetadataRecord = {
+      source_id: sid,
+      rel_path: newRel,
+      display_name: updated_item.title,
+      category: updated_item.mod_label ?? 'Hack',
+      author: null,
+      version: a.newVersion ? String(a.newVersion) : 'v1.1',
+      release_date: null,
+      source_url: null,
+      language: null,
+      difficulty: null,
+      save_compatibility: 'unknown',
+      hardware_compatibility: 'untested',
+      retroachievements: 'unknown',
+      summary: null,
+      tags: [],
+      patch_name: patchName,
+      patch_format: 'bps',
+      patch_sha256: 'd'.repeat(64),
+      patch_path: String(a.newPatchPath || ''),
+      base_rom_rel: existing.parent_rel_path ?? null,
+      base_rom_crc32: 'cafe1234',
+      base_rom_sha256: 'b'.repeat(64),
+      derivation_id: recipe.id,
+      patch_history: [{
+        version: a.newVersion ? String(a.newVersion) : 'v1.1',
+        patch_name: patchName,
+        patch_format: 'bps',
+        patch_sha256: 'd'.repeat(64),
+        output_rel: newRel,
+        output_crc32: 'deadbeef',
+        output_sha256: 'c'.repeat(64),
+        applied_at_unix: nowSecs(),
+        note: a.updateNote ? String(a.updateNote) : null,
+      }],
+      updated_at_unix: nowSecs(),
+    };
+    mockDerivations = [recipe, ...mockDerivations];
+    mockModMetadata = [...mockModMetadata.filter((m) => !(m.source_id === sid && m.rel_path === newRel)), meta];
+    return { updated_item, recipe, metadata: meta, previous_rel_path: modRel, archived_backup_path: null };
+  },
+  vault_revert_ppf_mod: (a) => {
+    const modRel = String(a.modRelPath || 'disc_mod.bin');
+    const patchName = String(a.ppfPatchPath || 'fix.ppf').split(/[/\\]/).pop() ?? 'fix.ppf';
+    const outName = String(a.outputName || modRel.replace(/(\.[^.]+)$/, ' (Reverted)$1'));
+    const rec: import('./generated').DerivationRecipe = {
+      id: `mock-undo-${nowSecs()}`,
+      base_rel: modRel,
+      base_sha256: 'd'.repeat(64),
+      patch_name: `Revert ${patchName}`,
+      patch_format: 'ppf',
+      output_rel: outName,
+      output_sha256: 'a'.repeat(64),
+      output_crc32: '11223344',
+      output_bytes: 8_388_608,
+      created_at_unix: nowSecs(),
+    };
+    mockDerivations = [rec, ...mockDerivations];
+    return rec;
+  },
+  vault_sync_recipe_create: (a) => {
+    const sid = String(a.sourceId || 'local-default');
+    const baseRel = String(a.baseRelPath || 'gba/Golden Sun (USA, Europe).gba');
+    const stepsRaw = Array.isArray(a.steps) ? a.steps : [];
+    const baseItem = mockVaultItems.find((it) => it.source_id === sid && it.rel_path === baseRel);
+    const outName = String(a.outputFilename || baseRel.split('/').pop()?.replace(/(\.[^.]+)$/, ' (Patched)$1') || 'Patched.bin');
+    const now = nowSecs();
+    const rec: import('./generated').SyncPatchRecipe = {
+      id: `rcp-mock-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      source_id: sid,
+      base_rel_path: baseRel,
+      platform_id: baseItem?.platform_id ?? 'gba',
+      title: String(a.title || outName.replace(/\.[^.]+$/, '')),
+      output_filename: outName,
+      steps: stepsRaw.map((s: any, idx: number) => ({
+        patch_path: String(s.patch_path || ''),
+        patch_name: String(s.patch_path || '').split(/[/\\]/).pop() || `patch_${idx + 1}`,
+        patch_sha256: 'e'.repeat(64),
+        header_mode: (s.header_mode as import('./generated').HeaderMode) ?? 'auto',
+      })),
+      mod_label: a.modLabel ? String(a.modLabel) : null,
+      version: a.version ? String(a.version) : null,
+      expected_output_crc32: 'deadbeef',
+      expected_output_sha256: 'f'.repeat(64),
+      expected_output_bytes: baseItem?.bytes ?? 8_388_608,
+      created_at_unix: now,
+      updated_at_unix: now,
+    };
+    mockSyncRecipes = [rec, ...mockSyncRecipes];
+    return rec;
+  },
+  vault_sync_recipe_list: (a) => {
+    const sid = a.sourceId ? String(a.sourceId) : null;
+    const base = a.baseRelPath ? String(a.baseRelPath) : null;
+    return mockSyncRecipes.filter((r) => (!sid || r.source_id === sid) && (!base || r.base_rel_path === base));
+  },
+  vault_sync_recipe_delete: (a) => {
+    const before = mockSyncRecipes.length;
+    mockSyncRecipes = mockSyncRecipes.filter((r) => r.id !== String(a.id));
+    return mockSyncRecipes.length < before;
+  },
+  vault_enricher_config_get: () => ({ ...mockEnricherConfig }),
+  vault_enricher_config_set: (a) => {
+    if (a.config && typeof a.config === 'object') {
+      mockEnricherConfig = { ...mockEnricherConfig, ...(a.config as Partial<import('./generated').EnricherConfig>) };
+    }
+    return { ...mockEnricherConfig };
+  },
+  vault_run_enrichers: (a) => ({
+    source_id: String(a.sourceId || 'all-local'),
+    headers_enriched: 1,
+    platforms_recognized: 0,
+    hashes_computed: mockEnricherConfig.compute_hashes ? mockVaultItems.length : 0,
+    hasheous_matched: mockEnricherConfig.lookup_hasheous ? 1 : 0,
+    mods_linked: 0,
+    artwork_fetched: mockEnricherConfig.prefetch_artwork ? 1 : 0,
+    cancelled: false,
+    elapsed_ms: 120,
+  }),
+  vault_cancel_enrichers: () => true,
+  vault_trash_move: (a) => {
+    const sid = String(a.sourceId || 'local-default');
+    const rels = Array.isArray(a.relPaths) ? a.relPaths.map(String) : [];
+    const reason = a.reason ? String(a.reason) : 'Moved to Trash';
+    const now = nowSecs();
+    const moved: import('./generated').TrashQuarantineRecord[] = [];
+    for (const rel of rels) {
+      const idx = mockVaultItems.findIndex((it) => it.source_id === sid && it.rel_path === rel);
+      if (idx === -1) continue;
+      const item = mockVaultItems[idx];
+      const fname = rel.split('/').pop() || 'file.bin';
+      const id = `trash-${now}-${Math.random().toString(36).slice(2, 6)}`;
+      const rec: import('./generated').TrashQuarantineRecord = {
+        id,
+        source_id: sid,
+        original_rel_path: rel,
+        trash_rel_path: `.tau-trash/${id}/${fname}`,
+        platform_id: item.platform_id,
+        title: item.title,
+        bytes: item.bytes,
+        sha256: item.normalized_sha256 ?? item.raw_sha256,
+        reason,
+        quarantined_at_unix: now,
+      };
+      mockVaultItems = mockVaultItems
+        .filter((it) => !(it.source_id === sid && it.rel_path === rel))
+        .map((it) => (it.parent_rel_path === rel ? { ...it, parent_rel_path: null } : it));
+      mockTrash = [{ rec, item }, ...mockTrash];
+      moved.push(rec);
+    }
+    return moved;
+  },
+  vault_trash_list: (a) => {
+    const sid = a.sourceId ? String(a.sourceId) : null;
+    return mockTrash.filter((t) => !sid || t.rec.source_id === sid).map((t) => t.rec);
+  },
+  vault_trash_restore: (a) => {
+    const id = String(a.id);
+    const entry = mockTrash.find((t) => t.rec.id === id);
+    if (!entry) throw { code: 404, message: `Trash entry not found: ${id}` };
+    mockTrash = mockTrash.filter((t) => t.rec.id !== id);
+    const exists = mockVaultItems.some((it) => it.source_id === entry.item.source_id && it.rel_path === entry.item.rel_path);
+    const restored_rel_path = exists
+      ? entry.item.rel_path.replace(/(\.[^.]+)$/, ' (restored)$1')
+      : entry.item.rel_path;
+    const restored = { ...entry.item, rel_path: restored_rel_path, updated_at_unix: nowSecs() };
+    mockVaultItems = [...mockVaultItems, restored];
+    return { restored_rel_path, renamed_on_collision: exists, item: restored };
+  },
+  vault_trash_purge: (a) => {
+    const idSet = new Set(Array.isArray(a.ids) ? a.ids.map(String) : []);
+    let freed_bytes = 0;
+    let purged_count = 0;
+    mockTrash = mockTrash.filter((t) => {
+      if (idSet.has(t.rec.id)) {
+        purged_count++;
+        freed_bytes += t.rec.bytes;
+        return false;
+      }
+      return true;
+    });
+    return { purged_count, freed_bytes };
+  },
+  vault_trash_empty: (a) => {
+    const sid = a.sourceId ? String(a.sourceId) : null;
+    let freed_bytes = 0;
+    let purged_count = 0;
+    mockTrash = mockTrash.filter((t) => {
+      if (!sid || t.rec.source_id === sid) {
+        purged_count++;
+        freed_bytes += t.rec.bytes;
+        return false;
+      }
+      return true;
+    });
+    return { purged_count, freed_bytes };
+  },
+  vault_collections_list: () => mockCollections,
+  vault_collection_upsert: (a) => {
+    const incoming = a.record as import('./generated').LibraryCollectionRecord;
+    const now = nowSecs();
+    const rec: import('./generated').LibraryCollectionRecord = {
+      ...incoming,
+      id: incoming.id || `col-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      is_builtin: incoming.id?.startsWith('builtin-') ?? false,
+      created_at_unix: incoming.created_at_unix || now,
+      updated_at_unix: now,
+    };
+    const idx = mockCollections.findIndex((c) => c.id === rec.id);
+    if (idx >= 0) mockCollections = mockCollections.map((c, i) => (i === idx ? rec : c));
+    else mockCollections = [...mockCollections, rec];
+    return rec;
+  },
+  vault_collection_delete: (a) => {
+    const id = String(a.id);
+    if (id.startsWith('builtin-')) return false;
+    const before = mockCollections.length;
+    mockCollections = mockCollections.filter((c) => c.id !== id);
+    return mockCollections.length < before;
+  },
+  vault_collection_set_members: (a) => {
+    const id = String(a.id);
+    const keys: string[] = Array.isArray(a.itemKeys) ? a.itemKeys.map(String) : [];
+    const idx = mockCollections.findIndex((c) => c.id === id);
+    if (idx < 0) throw { code: 404, message: `Collection not found: ${id}` };
+    const updated: import('./generated').LibraryCollectionRecord = {
+      ...mockCollections[idx],
+      item_keys: [...new Set(keys)],
+      updated_at_unix: nowSecs(),
+    };
+    mockCollections = mockCollections.map((c, i) => (i === idx ? updated : c));
+    return updated;
+  },
+  bit_config_get: () => ({
+    ...mockBitConfig,
+    profiles: mockBitConfig.profiles.map((p) => ({
+      ...p,
+      has_api_key: mockBitKeys.has(p.provider),
+    })),
+  }),
+  bit_config_set: (a) => {
+    const incoming = a.config as import('./generated').BitConfig;
+    mockBitConfig = {
+      ...incoming,
+      profiles: incoming.profiles.map((p) => ({
+        ...p,
+        has_api_key: mockBitKeys.has(p.provider),
+      })),
+    };
+    return mockBitConfig;
+  },
+  bit_set_api_key: (a) => {
+    const provider = String(a.provider) as import('./generated').BitProviderKind;
+    const key = String(a.apiKey || '').trim();
+    if (key) mockBitKeys.add(provider);
+    else mockBitKeys.delete(provider);
+    return {
+      ...mockBitConfig,
+      profiles: mockBitConfig.profiles.map((p) => ({
+        ...p,
+        has_api_key: mockBitKeys.has(p.provider),
+      })),
+    };
+  },
+  bit_delete_api_key: (a) => {
+    const provider = String(a.provider) as import('./generated').BitProviderKind;
+    mockBitKeys.delete(provider);
+    return {
+      ...mockBitConfig,
+      profiles: mockBitConfig.profiles.map((p) => ({
+        ...p,
+        has_api_key: mockBitKeys.has(p.provider),
+      })),
+    };
+  },
+  bit_list_models: (a) => {
+    const provider = String(a.provider) as import('./generated').BitProviderKind;
+    const prof = mockBitConfig.profiles.find((p) => p.provider === provider);
+    if (provider === 'ollama') return ['llama3.2', 'qwen2.5:7b', 'gemma3:4b', 'mistral'];
+    return prof ? [...prof.preset_models] : ['built-in'];
+  },
+  bit_test_connection: (a) => {
+    const provider = String(a.provider) as import('./generated').BitProviderKind;
+    const prof = mockBitConfig.profiles.find((p) => p.provider === provider);
+    const needsKey = prof?.requires_api_key ?? false;
+    if (needsKey && !mockBitKeys.has(provider)) {
+      return {
+        ok: false,
+        provider,
+        model: String(a.modelOverride || prof?.model || ''),
+        latency_ms: 12,
+        detail: 'Missing API key in OS Keychain.',
+      };
+    }
+    return {
+      ok: true,
+      provider,
+      model: String(a.modelOverride || prof?.model || 'built-in'),
+      latency_ms: provider === 'offline' ? 0 : 142,
+      detail: `Connected cleanly to ${prof?.label ?? provider}.`,
+    };
+  },
+  bit_chat: (a) => {
+    const history = (a.history || []) as import('./generated').BitMessage[];
+    const lastUser = [...history].reverse().find((m) => m.role === 'user')?.content ?? '';
+    const lower = lastUser.toLowerCase();
+    const prof = mockBitConfig.profiles.find((p) => p.provider === mockBitConfig.active_provider);
+
+    if (lower.includes('trash') || lower.includes('quarantine')) {
+      return {
+        reply: `Safe Trash Quarantine currently holds ${mockTrash.length} item(s).`,
+        used_provider: mockBitConfig.active_provider,
+        used_model: prof?.model ?? 'built-in',
+        fell_back_offline: false,
+        fallback_reason: null,
+        plan: {
+          kind: 'inspect_trash',
+          summary: `Inspect Safe Trash Quarantine (${mockTrash.length} items)`,
+          query: '',
+          target_card_id: null,
+          target_card_label: null,
+          target_device: null,
+          matched_games: [],
+          missing_cores: [],
+          unsupported_platforms: [],
+          collection_draft: null,
+          trash_count: mockTrash.length,
+          enricher_summary: null,
+          warnings: [],
+        },
+      };
+    }
+
+    if (lower.includes('enrich')) {
+      return {
+        reply: `Prepared an Auto-Enricher pass across ${mockVaultItems.length} vault item(s).`,
+        used_provider: mockBitConfig.active_provider,
+        used_model: prof?.model ?? 'built-in',
+        fell_back_offline: false,
+        fallback_reason: null,
+        plan: {
+          kind: 'run_enrichers',
+          summary: 'Run Auto-Enrichers across library',
+          query: '',
+          target_card_id: null,
+          target_card_label: null,
+          target_device: null,
+          matched_games: [],
+          missing_cores: [],
+          unsupported_platforms: [],
+          collection_draft: null,
+          trash_count: null,
+          enricher_summary: `${mockVaultItems.length} indexed item(s) ready for metadata & boxart lookup.`,
+          warnings: [],
+        },
+      };
+    }
+
+    const cleanPrompt = (raw: string) =>
+      raw
+        .toLowerCase()
+        .replace(/[^a-z0-9'\s-]/g, ' ')
+        .replace(/\b(what|which|where|do i have|do|i|have|any|these|those|them|filter|originals|original|search|for|all|games|roms|add|to|my|analogue|pocket|game|bub|dspico|mods|hacks|only|no)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    let queryTerm = cleanPrompt(lastUser);
+    if (!queryTerm) {
+      for (let i = history.length - 2; i >= 0; i--) {
+        if (history[i].role === 'user') {
+          const prevQ = cleanPrompt(history[i].content);
+          if (prevQ) {
+            queryTerm = prevQ;
+            break;
+          }
+        }
+      }
+    }
+    if (!queryTerm) queryTerm = 'zelda';
+    const zeldaLike = queryTerm.includes('zelda');
+    const mvLike = queryTerm.includes('metroidvania');
+    const terms = zeldaLike
+      ? ['zelda', 'link', 'minish cap', 'awakening', 'oracle']
+      : mvLike
+        ? ['metroid', 'samus', 'castlevania', 'aria of sorrow', 'shantae', 'cave story']
+        : [queryTerm];
+    const noModsFilter = lower.includes('no mod') || lower.includes('original');
+    const onlyModsFilter = lower.includes('only mod') || lower.includes('hack');
+    const matched = mockVaultItems
+      .filter((it) => {
+        const isMod = Boolean(it.parent_rel_path || it.mod_label);
+        if (noModsFilter && isMod) return false;
+        if (onlyModsFilter && !isMod) return false;
+        return terms.some(
+          (t) =>
+            it.title.toLowerCase().includes(t) ||
+            (it.canonical_title ?? '').toLowerCase().includes(t) ||
+            it.rel_path.toLowerCase().includes(t),
+        );
+      })
+      .slice(0, mockBitConfig.max_results)
+      .map((it) => ({
+        group_key: `${it.source_id}:${it.rel_path}`,
+        title: it.title,
+        platform_id: (it.platform_id ?? 'other').toLowerCase(),
+        platform_name: (it.platform_id ?? 'other').toUpperCase(),
+        region: it.region ?? 'USA',
+        is_mod: Boolean(it.parent_rel_path || it.mod_label),
+        supported_on_target: (it.platform_id ?? '') !== 'n64',
+        selected_by_default: (it.platform_id ?? '') !== 'n64',
+        core_installed: (it.platform_id ?? '') !== 'gba',
+        missing_core_id: (it.platform_id ?? '') === 'gba' ? 'spiritualized.gba' : null,
+        variant_count: 1,
+      }));
+
+    const wantsCard = lower.includes('pocket') || lower.includes('gamebub') || lower.includes('add') || lower.includes('card');
+    const missingCores: import('./generated').BitMissingCore[] =
+      wantsCard && matched.some((m) => m.platform_id === 'gba')
+        ? [
+            {
+              platform_id: 'gba',
+              platform_name: 'Game Boy Advance',
+              affected_game_count: matched.filter((m) => m.platform_id === 'gba').length,
+              recommended: {
+                id: 'spiritualized.gba',
+                name: 'GBA',
+                author: 'Spiritualized',
+                version: '1.2.0',
+                requires_license: false,
+                license_filename: null,
+                firmware_required: true,
+                score: 157,
+                reason: 'No license key required, flagship core, sleep supported',
+              },
+              alternatives: [
+                {
+                  id: 'budude2.gba',
+                  name: 'GBA (budude2)',
+                  author: 'budude2',
+                  version: '1.1.0',
+                  requires_license: false,
+                  license_filename: null,
+                  firmware_required: false,
+                  score: 143,
+                  reason: 'No license key required, widely trusted maintainer, ready without extra BIOS',
+                },
+              ],
+              install_selected: true,
+            },
+          ]
+        : [];
+
+    if (lower.includes('collection')) {
+      return {
+        reply: `Prepared Smart Collection draft matching ${matched.length} item(s).`,
+        used_provider: mockBitConfig.active_provider,
+        used_model: prof?.model ?? 'built-in',
+        fell_back_offline: false,
+        fallback_reason: null,
+        plan: {
+          kind: 'create_collection',
+          summary: `Create Smart Collection "${queryTerm}"`,
+          query: queryTerm,
+          target_card_id: null,
+          target_card_label: null,
+          target_device: null,
+          matched_games: matched,
+          missing_cores: [],
+          unsupported_platforms: [],
+          collection_draft: {
+            name: `${queryTerm.charAt(0).toUpperCase() + queryTerm.slice(1)} Collection`,
+            description: `Smart collection created by Bit`,
+            query: queryTerm,
+            smart: true,
+            platform_ids: [],
+            include_mods: null,
+          },
+          trash_count: null,
+          enricher_summary: null,
+          warnings: [],
+        },
+      };
+    }
+
+    return {
+      reply: wantsCard
+        ? `Found ${matched.length} matching title(s) for "${queryTerm}".${missingCores.length ? ' GBA core is missing — I preselected Spiritualized GBA and included alternatives if you want to review.' : ''}`
+        : `Found ${matched.length} matching title(s) in your library for "${queryTerm}".`,
+      used_provider: mockBitConfig.active_provider,
+      used_model: prof?.model ?? 'built-in',
+      fell_back_offline: false,
+      fallback_reason: null,
+      plan: {
+        kind: wantsCard ? 'add_to_card' : 'search_only',
+        summary: wantsCard ? `Add ${matched.length} game(s) to Analogue Pocket` : `Search results for "${queryTerm}"`,
+        query: queryTerm,
+        target_card_id: wantsCard ? String(a.activeCard || CARD) : null,
+        target_card_label: wantsCard ? 'Analogue Pocket' : null,
+        target_device: wantsCard ? String(a.activeDevice || 'pocket') : null,
+        matched_games: matched,
+        missing_cores: missingCores,
+        unsupported_platforms: [],
+        collection_draft: null,
+        trash_count: null,
+        enricher_summary: null,
+        warnings: [],
+      },
+    };
+  },
+  bit_queue_to_card: (a) => {
+    const keys: string[] = Array.isArray(a.groupKeys) ? a.groupKeys.map(String) : [];
+    const cardKey = String(a.cardKey || CARD);
+    const label = String(a.cardLabel || 'Analogue Pocket');
+    const targetDevice = String(a.targetDevice || 'pocket');
+    const now = nowSecs();
+    let count = 0;
+    for (const gk of keys) {
+      const item = mockVaultItems.find((it) => `${it.source_id}:${it.rel_path}` === gk);
+      if (!item) continue;
+      mockOfflineIntents.push({
+        id: `bit-mock-${now}-${++count}`,
+        card_key: cardKey,
+        card_label: label,
+        target_id: targetDevice,
+        op_kind: 'copy_to_card',
+        title: item.title,
+        source_path: `${item.source_id}/${item.rel_path}`,
+        dest_rel_path: `Assets/${item.platform_id ?? 'other'}/common/${item.rel_path.split('/').pop()}`,
+        expected_source_sha256: item.raw_sha256,
+        expected_card_sha256: null,
+        patch_spec: null,
+        status: 'queued',
+        created_at: now,
+        updated_at: now,
+      });
+    }
+    return count;
+  },
+};
+
+const mockBitKeys = new Set<import('./generated').BitProviderKind>();
+let mockBitConfig: import('./generated').BitConfig = {
+  active_provider: 'offline',
+  max_results: 50,
+  profiles: [
+    {
+      provider: 'openai',
+      label: 'OpenAI',
+      base_url: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      has_api_key: false,
+      requires_api_key: true,
+      preset_models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
+    },
+    {
+      provider: 'anthropic',
+      label: 'Claude (Anthropic)',
+      base_url: 'https://api.anthropic.com/v1',
+      model: 'claude-sonnet-4-20250514',
+      has_api_key: false,
+      requires_api_key: true,
+      preset_models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
+    },
+    {
+      provider: 'gemini',
+      label: 'Google Gemini',
+      base_url: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gemini-2.5-flash',
+      has_api_key: false,
+      requires_api_key: true,
+      preset_models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    },
+    {
+      provider: 'ollama',
+      label: 'Ollama (Local)',
+      base_url: 'http://localhost:11434',
+      model: 'llama3.2',
+      has_api_key: false,
+      requires_api_key: false,
+      preset_models: ['llama3.2', 'qwen2.5:7b', 'mistral', 'gemma3:4b'],
+    },
+    {
+      provider: 'openai_compatible',
+      label: 'Local OpenAI-Compatible',
+      base_url: 'http://localhost:1234/v1',
+      model: 'local-model',
+      has_api_key: false,
+      requires_api_key: false,
+      preset_models: ['local-model'],
+    },
+    {
+      provider: 'offline',
+      label: 'Built-in Offline Assistant',
+      base_url: '',
+      model: 'built-in',
+      has_api_key: false,
+      requires_api_key: false,
+      preset_models: ['built-in'],
+    },
+  ],
 };
 
 export function installDevMock() {

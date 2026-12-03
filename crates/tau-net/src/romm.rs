@@ -204,6 +204,7 @@ pub fn parse_romm_roms_payload(
             .and_then(|v| v.as_str())
             .map(|s| s.to_ascii_lowercase());
 
+        let is_recognized = platform_id.is_some();
         out.push(VaultItemRecord {
             source_id: source_id.to_string(),
             rel_path,
@@ -222,6 +223,11 @@ pub fn parse_romm_roms_payload(
             normalized_sha256: None,
             dat_verified: false,
             updated_at_unix: now_unix,
+            internal_id: None,
+            internal_title: None,
+            parent_rel_path: None,
+            mod_label: None,
+            is_recognized,
         });
     }
     Ok(out)

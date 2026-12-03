@@ -42,6 +42,11 @@ pub struct LibrarySourceConfig {
     pub capabilities: LibrarySourceCapabilities,
 }
 
+#[cfg_attr(not(feature = "serde"), allow(dead_code))]
+fn default_true() -> bool {
+    true
+}
+
 /// Minimal normalized item returned by any `LibrarySourceAdapter`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -55,6 +60,12 @@ pub struct LibraryItemSummary {
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes: u64,
     pub sha256: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub internal_id: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub internal_title: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default = "default_true"))]
+    pub is_recognized: bool,
 }
 
 /// Cached cross-device library vault item persisted in SQLite (`M2 · v0.8`).
@@ -79,6 +90,16 @@ pub struct VaultItemRecord {
     pub dat_verified: bool,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub updated_at_unix: i64,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub internal_id: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub internal_title: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub parent_rel_path: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mod_label: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default = "default_true"))]
+    pub is_recognized: bool,
 }
 
 /// Pluggable read/browse interface shared by the Local Vault and remote adapters (RomM, NAS, etc.).

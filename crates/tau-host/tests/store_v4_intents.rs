@@ -3,9 +3,19 @@
 use rusqlite::Connection;
 use std::path::Path;
 use tau_engine::{
-    offline_intent::{IntentOpKind, IntentStatus, OfflineIntentRecord},
+    collections::{
+        CollectionKind, LibraryCollectionRecord, SmartRule, SmartRuleField, SmartRuleMatch,
+        SmartRuleOp,
+    },
+    library_source::VaultItemRecord,
+    offline_intent::{
+        IntentOpKind, IntentStatus, OfflineIntentRecord, SyncPatchRecipe, SyncPatchSpec,
+        SyncPatchStep,
+    },
+    patch::HeaderMode,
     staging::ApprovedTempRoot,
     target_pack::{CardBindingRecord, CardLayoutMode},
+    trash::TrashQuarantineRecord,
 };
 use tau_host::HostStore;
 
@@ -26,6 +36,7 @@ fn sample_intent(
         dest_rel_path: format!("Assets/gba/common/{id}.gba"),
         expected_source_sha256: Some("a".repeat(64)),
         expected_card_sha256: None,
+        patch_spec: None,
         status,
         created_at,
         updated_at: created_at,
@@ -47,7 +58,7 @@ fn fresh_store_migrates_to_v4_with_offline_intents_table_and_index() {
             r.get(0)
         })
         .unwrap();
-    assert_eq!(max_ver, 4);
+    assert!(max_ver >= 7);
 
     let has_table: bool = conn
         .query_row(
@@ -190,7 +201,7 @@ fn seeded_v3_database_upgrades_to_v4_preserving_existing_data() {
             r.get(0)
         })
         .unwrap();
-    assert_eq!(max_ver, 4);
+    assert!(max_ver >= 7);
 }
 
 #[test]
@@ -258,4 +269,141 @@ fn offline_intent_crud_filtering_status_and_delete() {
     assert!(store.delete_offline_intent("i1").unwrap());
     assert!(!store.delete_offline_intent("i1").unwrap());
     assert_eq!(store.list_offline_intents(None, None).unwrap().len(), 2);
+}
+
+#[test]
+fn v7_patch_recipes_trash_quarantine_and_collections_persist() {
+    let store = HostStore::open_in_memory().unwrap();
+
+    // 1. PatchAndCopyToCard intent round-trip
+    let mut pi = sample_intent("patch-1", "/Volumes/POCKET", IntentStatus::Queued, 500);
+    pi.op_kind = IntentOpKind::PatchAndCopyToCard;
+    pi.patch_spec = Some(SyncPatchSpec {
+        steps: vec![SyncPatchStep {
+            patch_path: "/patches/mother3_en.bps".into(),
+            patch_name: "mother3_en.bps".into(),
+            patch_sha256: Some("b".repeat(64)),
+            header_mode: HeaderMode::Auto,
+        }],
+        expected_output_crc32: Some("cafebabe".into()),
+        expected_output_sha256: Some("c".repeat(64)),
+        expected_output_bytes: Some(33_554_432),
+        mod_label: Some("Translation".into()),
+        version: Some("v1.3".into()),
+        recipe_id: Some("rcp-1".into()),
+    });
+    store.upsert_offline_intent(&pi).unwrap();
+    let fetched = store.list_offline_intents(None, None).unwrap();
+    assert_eq!(fetched, vec![pi]);
+
+    // 2. SyncPatchRecipe CRUD + rename propagation
+    let recipe = SyncPatchRecipe {
+        id: "rcp-1".into(),
+        source_id: "local-1".into(),
+        base_rel_path: "gba/Mother 3 (Japan).gba".into(),
+        platform_id: Some("gba".into()),
+        title: "Mother 3 (English)".into(),
+        output_filename: "Mother 3 (English).gba".into(),
+        steps: vec![SyncPatchStep {
+            patch_path: "/patches/mother3_en.bps".into(),
+            patch_name: "mother3_en.bps".into(),
+            patch_sha256: Some("b".repeat(64)),
+            header_mode: HeaderMode::Auto,
+        }],
+        mod_label: Some("Translation".into()),
+        version: Some("v1.3".into()),
+        expected_output_crc32: Some("cafebabe".into()),
+        expected_output_sha256: Some("c".repeat(64)),
+        expected_output_bytes: Some(33_554_432),
+        created_at_unix: 100,
+        updated_at_unix: 100,
+    };
+    store.sync_patch_recipe_upsert(&recipe).unwrap();
+    store
+        .vault_rename_item(
+            "local-1",
+            "gba/Mother 3 (Japan).gba",
+            "gba/Mother 3 (J).gba",
+            "Mother 3 (J)",
+        )
+        .unwrap();
+    let renamed_recipes = store
+        .sync_patch_recipe_list(Some("local-1"), Some("gba/Mother 3 (J).gba"))
+        .unwrap();
+    assert_eq!(renamed_recipes.len(), 1);
+    assert!(store.sync_patch_recipe_delete("rcp-1").unwrap());
+
+    // 3. Trash Quarantine insert, list, get_full, delete
+    let item = VaultItemRecord {
+        source_id: "local-1".into(),
+        rel_path: "gba/Mother 3 (J).gba".into(),
+        platform_id: Some("gba".into()),
+        title: "Mother 3 (J)".into(),
+        canonical_title: None,
+        region: Some("Japan".into()),
+        bytes: 1024,
+        hash_method: None,
+        raw_crc32: None,
+        raw_sha256: None,
+        normalized_crc32: None,
+        normalized_sha256: None,
+        dat_verified: false,
+        updated_at_unix: 100,
+        internal_id: None,
+        internal_title: None,
+        parent_rel_path: None,
+        mod_label: None,
+        is_recognized: true,
+    };
+    store.vault_upsert_item(&item).unwrap();
+    let trash = TrashQuarantineRecord {
+        id: "trash-1".into(),
+        source_id: "local-1".into(),
+        original_rel_path: item.rel_path.clone(),
+        trash_rel_path: ".tau-trash/trash-1/Mother 3 (J).gba".into(),
+        platform_id: Some("gba".into()),
+        title: item.title.clone(),
+        bytes: 1024,
+        sha256: Some("a".repeat(64)),
+        reason: "User deleted".into(),
+        quarantined_at_unix: 200,
+    };
+    let snap = serde_json::to_string(&item).unwrap();
+    store.trash_insert(&trash, &snap, None).unwrap();
+    let (_, unlinked) = store
+        .vault_delete_item_and_unlink_children("local-1", &item.rel_path)
+        .unwrap();
+    assert_eq!(unlinked, 0);
+    assert_eq!(store.trash_list(Some("local-1")).unwrap(), vec![trash]);
+    assert!(store.trash_get_full("trash-1").unwrap().is_some());
+    assert!(store.trash_delete("trash-1").unwrap());
+
+    // 4. Collections CRUD + member editing
+    let col = LibraryCollectionRecord {
+        id: "col-snes-mods".into(),
+        name: "SNES Mods".into(),
+        description: Some("SNES games with hacks".into()),
+        icon: Some("stack".into()),
+        kind: CollectionKind::Smart,
+        is_builtin: false,
+        match_mode: SmartRuleMatch::All,
+        rules: vec![SmartRule {
+            field: SmartRuleField::Platform,
+            op: SmartRuleOp::Equals,
+            value: "snes".into(),
+        }],
+        item_keys: vec!["snes:chrono trigger".into()],
+        created_at_unix: 300,
+        updated_at_unix: 300,
+    };
+    store.collection_upsert(&col).unwrap();
+    let updated = store
+        .collection_set_members(
+            "col-snes-mods",
+            &["snes:chrono trigger".into(), "snes:earthbound".into()],
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.item_keys.len(), 2);
+    assert!(store.collection_delete("col-snes-mods").unwrap());
 }

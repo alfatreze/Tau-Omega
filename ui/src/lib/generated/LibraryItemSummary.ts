@@ -3,4 +3,4 @@
 /**
  * Minimal normalized item returned by any `LibrarySourceAdapter`.
  */
-export type LibraryItemSummary = { source_id: string, platform_id: string | null, title: string, rel_path: string, bytes: number, sha256: string | null, };
+export type LibraryItemSummary = { source_id: string, platform_id: string | null, title: string, rel_path: string, bytes: number, sha256: string | null, internal_id: string | null, internal_title: string | null, is_recognized: boolean, };

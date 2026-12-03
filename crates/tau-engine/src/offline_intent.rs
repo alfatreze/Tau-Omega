@@ -7,6 +7,7 @@
 //! to classify each item as `Ready`, `AlreadySatisfied`, `DriftConflict`, or
 //! `BlockedMissingSource` without touching the card.
 
+use crate::patch::HeaderMode;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
@@ -40,6 +41,7 @@ pub fn sha256_file_if_exists(path: &Path) -> (bool, u64, Option<String>) {
 #[cfg_attr(feature = "ts", ts(export))]
 pub enum IntentOpKind {
     CopyToCard,
+    PatchAndCopyToCard,
     RemoveFromCard,
     SyncSave,
 }
@@ -53,6 +55,60 @@ pub enum IntentStatus {
     Queued,
     Applied,
     Dismissed,
+}
+
+/// One patch step inside a non-destructive patch-on-sync specification or recipe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct SyncPatchStep {
+    pub patch_path: String,
+    pub patch_name: String,
+    pub patch_sha256: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub header_mode: HeaderMode,
+}
+
+/// Non-destructive patch-on-sync payload attached to `IntentOpKind::PatchAndCopyToCard`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct SyncPatchSpec {
+    pub steps: Vec<SyncPatchStep>,
+    pub expected_output_crc32: Option<String>,
+    pub expected_output_sha256: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub expected_output_bytes: Option<u64>,
+    pub mod_label: Option<String>,
+    pub version: Option<String>,
+    pub recipe_id: Option<String>,
+}
+
+/// Virtual mod recipe stored without duplicating base ROM bytes inside the host vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct SyncPatchRecipe {
+    pub id: String,
+    pub source_id: String,
+    pub base_rel_path: String,
+    pub platform_id: Option<String>,
+    pub title: String,
+    pub output_filename: String,
+    pub steps: Vec<SyncPatchStep>,
+    pub mod_label: Option<String>,
+    pub version: Option<String>,
+    pub expected_output_crc32: Option<String>,
+    pub expected_output_sha256: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub expected_output_bytes: Option<u64>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub created_at_unix: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub updated_at_unix: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +126,8 @@ pub struct OfflineIntentRecord {
     pub dest_rel_path: String,
     pub expected_source_sha256: Option<String>,
     pub expected_card_sha256: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub patch_spec: Option<SyncPatchSpec>,
     pub status: IntentStatus,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub created_at: i64,
@@ -322,6 +380,96 @@ pub fn reconcile_offline_intents(
                     )
                 }
             }
+            IntentOpKind::PatchAndCopyToCard => {
+                let spec_opt = intent.patch_spec.as_ref().filter(|s| !s.steps.is_empty());
+                if !host_exists || intent.source_path.is_none() {
+                    (
+                        ReconcileVerdict::BlockedMissingSource,
+                        "Base ROM file is missing on host.".into(),
+                        0,
+                    )
+                } else if let Some(spec) = spec_opt {
+                    let out_bytes = spec.expected_output_bytes.unwrap_or(host_bytes);
+                    let out_delta = i64::try_from(out_bytes).unwrap_or(0);
+                    let missing_patch = spec.steps.iter().find(|step| {
+                        !observed_host
+                            .get(&step.patch_path)
+                            .is_some_and(|obs| obs.exists)
+                    });
+                    if let Some(step) = missing_patch {
+                        (
+                            ReconcileVerdict::BlockedMissingSource,
+                            format!("Patch file is missing on host: {}.", step.patch_name),
+                            0,
+                        )
+                    } else if card_exists
+                        && card_sha.is_some()
+                        && spec.expected_output_sha256.is_some()
+                        && card_sha == spec.expected_output_sha256
+                    {
+                        (
+                            ReconcileVerdict::AlreadySatisfied,
+                            "Card already has this exact patched ROM (SHA-256 matches).".into(),
+                            0,
+                        )
+                    } else if let (Some(exp_src), Some(now_src)) =
+                        (&intent.expected_source_sha256, &host_sha)
+                        && exp_src != now_src
+                    {
+                        (
+                            ReconcileVerdict::DriftConflict,
+                            "Base ROM changed since patch-on-sync was queued.".into(),
+                            out_delta,
+                        )
+                    } else if let Some(drifted_step) = spec.steps.iter().find(|step| {
+                        let obs_sha = observed_host
+                            .get(&step.patch_path)
+                            .and_then(|obs| obs.sha256.as_ref());
+                        matches!((step.patch_sha256.as_ref(), obs_sha), (Some(exp), Some(now)) if exp != now)
+                    }) {
+                        (
+                            ReconcileVerdict::DriftConflict,
+                            format!(
+                                "Patch file changed since patch-on-sync was queued: {}.",
+                                drifted_step.patch_name
+                            ),
+                            out_delta,
+                        )
+                    } else if card_exists {
+                        let msg = match (&intent.expected_card_sha256, &card_sha) {
+                            (Some(exp), Some(now)) if exp == now => None,
+                            (Some(_), _) => Some(
+                                "Card file was modified externally since patch-on-sync was queued.",
+                            ),
+                            (None, _) => Some(
+                                "Destination file already exists on the card with different contents.",
+                            ),
+                        };
+                        if let Some(reason) = msg {
+                            (ReconcileVerdict::DriftConflict, reason.into(), out_delta)
+                        } else {
+                            (
+                                ReconcileVerdict::Ready,
+                                "Ready to patch non-destructively in memory and write to card."
+                                    .into(),
+                                out_delta,
+                            )
+                        }
+                    } else {
+                        (
+                            ReconcileVerdict::Ready,
+                            "Ready to patch non-destructively in memory and write to card.".into(),
+                            out_delta,
+                        )
+                    }
+                } else {
+                    (
+                        ReconcileVerdict::BlockedMissingSource,
+                        "Patch-on-sync specification is empty or missing.".into(),
+                        0,
+                    )
+                }
+            }
             IntentOpKind::RemoveFromCard => {
                 if !card_exists {
                     (
@@ -398,6 +546,25 @@ pub fn reconcile_offline_intents(
         hasher.update(card_sha.as_deref().unwrap_or("").as_bytes());
         hasher.update([0]);
         hasher.update(host_sha.as_deref().unwrap_or("").as_bytes());
+        if let Some(spec) = &intent.patch_spec {
+            hasher.update([0]);
+            hasher.update(
+                spec.expected_output_sha256
+                    .as_deref()
+                    .unwrap_or("")
+                    .as_bytes(),
+            );
+            for step in &spec.steps {
+                let step_obs = observed_host
+                    .get(&step.patch_path)
+                    .and_then(|h| h.sha256.as_deref())
+                    .unwrap_or("");
+                hasher.update([0]);
+                hasher.update(step.patch_path.as_bytes());
+                hasher.update([0]);
+                hasher.update(step_obs.as_bytes());
+            }
+        }
 
         items.push(ReconcileItem {
             intent: intent.clone(),

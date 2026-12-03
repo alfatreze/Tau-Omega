@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.6   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-01 22:54 WET
+Branch       : main
+Commit       : 6689a59   Add collapsible rail nav, 3-pane Library parity & Core-Library sync, streaming scan, and silent card auto-bind
+Working tree : UNCOMMITTED CHANGES in the working tree
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : 134f3b6ec109d6036d9bdb7c5dcd80027d04b83459d73b42ac328e7578515e77  (of Contents/MacOS/tau-omega)
+
+What is in it: (fill in a line or two when sharing this build)

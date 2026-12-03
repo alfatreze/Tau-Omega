@@ -2,20 +2,27 @@
 //!
 //! Contains zero UI code, zero network clients, and zero direct card-writing locks.
 
+pub mod bit_ai;
 pub mod bound_artifacts;
+pub mod collections;
 pub mod device;
 pub mod durability;
+pub mod enricher;
 pub mod filter_1g1r;
 pub mod identity;
 pub mod library_source;
+pub mod mod_detect;
+pub mod mod_meta;
 pub mod offline_intent;
 pub mod patch;
 pub mod platforms;
 pub mod plugin;
 pub mod policy;
+pub mod rom_header;
 pub mod save_sync;
 pub mod staging;
 pub mod target_pack;
+pub mod trash;
 
 #[cfg(test)]
 mod ts_export_tests {
@@ -44,7 +51,10 @@ mod ts_export_tests {
         crate::identity::DatEntry::export_all().unwrap();
         crate::identity::DatMatch::export_all().unwrap();
         crate::patch::PatchFormat::export_all().unwrap();
+        crate::patch::HeaderMode::export_all().unwrap();
         crate::patch::PatchPreview::export_all().unwrap();
+        crate::patch::PatchChainStepPreview::export_all().unwrap();
+        crate::patch::PatchChainPreview::export_all().unwrap();
         crate::patch::DerivationRecipe::export_all().unwrap();
         crate::policy::PolicyScope::export_all().unwrap();
         crate::policy::FieldProvenance::export_all().unwrap();
@@ -94,6 +104,9 @@ mod ts_export_tests {
         crate::target_pack::BlankCardPrepPlan::export_all().unwrap();
         crate::offline_intent::IntentOpKind::export_all().unwrap();
         crate::offline_intent::IntentStatus::export_all().unwrap();
+        crate::offline_intent::SyncPatchStep::export_all().unwrap();
+        crate::offline_intent::SyncPatchSpec::export_all().unwrap();
+        crate::offline_intent::SyncPatchRecipe::export_all().unwrap();
         crate::offline_intent::OfflineIntentRecord::export_all().unwrap();
         crate::offline_intent::ObservedCardFile::export_all().unwrap();
         crate::offline_intent::ObservedHostFile::export_all().unwrap();
@@ -101,5 +114,30 @@ mod ts_export_tests {
         crate::offline_intent::ReconcileItem::export_all().unwrap();
         crate::offline_intent::ReconcilePlan::export_all().unwrap();
         crate::offline_intent::ReconcileExecuteReport::export_all().unwrap();
+        crate::enricher::EnricherConfig::export_all().unwrap();
+        crate::enricher::EnricherProgress::export_all().unwrap();
+        crate::enricher::EnricherReport::export_all().unwrap();
+        crate::trash::TrashQuarantineRecord::export_all().unwrap();
+        crate::trash::TrashRestoreResult::export_all().unwrap();
+        crate::trash::TrashPurgeReport::export_all().unwrap();
+        crate::collections::CollectionKind::export_all().unwrap();
+        crate::collections::SmartRuleMatch::export_all().unwrap();
+        crate::collections::SmartRuleField::export_all().unwrap();
+        crate::collections::SmartRuleOp::export_all().unwrap();
+        crate::collections::SmartRule::export_all().unwrap();
+        crate::collections::LibraryCollectionRecord::export_all().unwrap();
+        crate::bit_ai::BitProviderKind::export_all().unwrap();
+        crate::bit_ai::BitProviderProfile::export_all().unwrap();
+        crate::bit_ai::BitConfig::export_all().unwrap();
+        crate::bit_ai::BitRole::export_all().unwrap();
+        crate::bit_ai::BitMessage::export_all().unwrap();
+        crate::bit_ai::BitConnectionTestResult::export_all().unwrap();
+        crate::bit_ai::BitActionKind::export_all().unwrap();
+        crate::bit_ai::BitMatchedGame::export_all().unwrap();
+        crate::bit_ai::BitCoreOption::export_all().unwrap();
+        crate::bit_ai::BitMissingCore::export_all().unwrap();
+        crate::bit_ai::BitCollectionDraft::export_all().unwrap();
+        crate::bit_ai::BitActionPlan::export_all().unwrap();
+        crate::bit_ai::BitChatResponse::export_all().unwrap();
     }
 }

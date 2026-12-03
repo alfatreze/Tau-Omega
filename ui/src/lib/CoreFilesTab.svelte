@@ -20,10 +20,12 @@
     displayGameTitle,
     gameArtCacheKey,
     gameArtMap,
+    gameEnrichStatusMap,
     gameMetaMap,
     lazyGameArt,
     requestGameGenres,
   } from './gameArtStore';
+  import { platformCoverStyle, platformDefaultCoverUrl } from './platformCoverArt';
   import { fileIcon } from './iconFor';
   import type { AddDestination, CoreCapabilities, CoreDetail, CoreFiles, DeviceKind, FileEntry, FolderListing } from './types';
 
@@ -397,10 +399,12 @@
 
         {#if list.length}
           {#if $coreFilesViewMode === 'grid'}
-            <div class="cf-grid" role="list" aria-label={f.folder.label}>
+            <div class="cf-grid" style={platformCoverStyle(f.folder.platform)} role="list" aria-label={f.folder.label}>
               {#each list as item (item.rel_path)}
                 {@const artPlat = isGameEntry(item) ? f.folder.platform : ''}
-                {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
+                {@const artKey = artPlat ? gameArtCacheKey(artPlat, item.name) : ''}
+                {@const art = artPlat ? $gameArtMap[artKey] : null}
+                {@const enrichStatus = artPlat ? $gameEnrichStatusMap[artKey] : undefined}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
                 {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
                 {@const isSelected = selectMode && zonePicked.includes(item.rel_path)}
@@ -420,13 +424,30 @@
                       on:click={() => (selectMode ? togglePick(zid, item.rel_path) : onSelectGame(item, f))}
                     >
                       {#if art?.data_url}
-                        <img src={art.data_url} alt={displayGameTitle(item.name)} />
+                        <img src={art.data_url} alt={displayGameTitle(item.name)} loading="lazy" />
+                      {:else if artPlat}
+                        <img
+                          src={platformDefaultCoverUrl(artPlat)}
+                          alt={displayGameTitle(item.name)}
+                          loading="lazy"
+                          class="is-default-cover"
+                        />
                       {:else}
                         <span class="cf-cover-fallback" aria-hidden="true">
                           <Icon name={fileIcon(item.name, item.group, item.kind)} size={32} />
                         </span>
                       {/if}
                     </button>
+                    {#if artPlat && (enrichStatus === 'queued' || enrichStatus === 'fetching')}
+                      <span
+                        class="cf-sync-badge"
+                        class:is-fetching={enrichStatus === 'fetching'}
+                        title={enrichStatus === 'fetching' ? 'Updating cover & metadata…' : 'Waiting for cover & metadata update'}
+                        aria-label={enrichStatus === 'fetching' ? 'Updating cover and metadata' : 'Waiting for cover and metadata'}
+                      >
+                        <span class="cf-sync-glyph" aria-hidden="true"></span>
+                      </span>
+                    {/if}
                     {#if isGameEntry(item)}
                       <button
                         type="button"
@@ -459,7 +480,9 @@
             <div class="cf-list" style={`height:${Math.min(list.length, 800) * 40}px`}>
               <VirtualList items={list} rowHeight={40} key={(e) => e.rel_path} label={f.folder.label} let:item>
                 {@const artPlat = isGameEntry(item) ? f.folder.platform : ''}
-                {@const art = artPlat ? $gameArtMap[gameArtCacheKey(artPlat, item.name)] : null}
+                {@const artKey = artPlat ? gameArtCacheKey(artPlat, item.name) : ''}
+                {@const art = artPlat ? $gameArtMap[artKey] : null}
+                {@const enrichStatus = artPlat ? $gameEnrichStatusMap[artKey] : undefined}
                 {@const g = genreOf(f.folder.platform, item, $gameMetaMap)}
                 {@const fullRel = joinFolderRel(f.folder.rel_path, item.rel_path)}
                 {@const isSelected = selectMode && zonePicked.includes(item.rel_path)}
@@ -486,9 +509,14 @@
                   >
                     <span class="cf-fi" aria-hidden="true">
                       {#if art?.data_url}
-                        <img class="cf-thumb" src={art.data_url} alt="" />
+                        <img class="cf-thumb" src={art.data_url} alt="" loading="lazy" />
+                      {:else if artPlat}
+                        <img class="cf-thumb" src={platformDefaultCoverUrl(artPlat)} alt="" loading="lazy" />
                       {:else}
                         <Icon name={fileIcon(item.name, item.group, item.kind)} size={17} />
+                      {/if}
+                      {#if artPlat && (enrichStatus === 'queued' || enrichStatus === 'fetching')}
+                        <span class="cf-thumb-sync" class:is-fetching={enrichStatus === 'fetching'}></span>
                       {/if}
                     </span>
                     <span class="cf-name" title={item.purpose ? `${item.rel_path}: ${item.purpose}` : item.rel_path}>
@@ -649,20 +677,29 @@
   .cf-row-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:transparent;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
   .cf-row-main:hover .cf-name{color:var(--accent)}
   .cf-pick{flex:none;accent-color:var(--accent);width:15px;height:15px}
-  .cf-fi{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--bg-card);color:var(--accent);overflow:hidden}
+  .cf-fi{position:relative;flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--bg-card);color:var(--accent);overflow:hidden}
   .cf-thumb{width:100%;height:100%;object-fit:cover;display:block}
+  .cf-thumb-sync{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:999px;background:rgba(255,255,255,0.62);box-shadow:0 0 0 1.5px rgba(15,17,22,0.85);animation:cf-dot-pulse 2.2s ease-in-out infinite}
+  .cf-thumb-sync.is-fetching{background:var(--accent)}
   .cf-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}.cf-size{width:70px;text-align:right;color:var(--text-secondary);flex:none}.cf-date{width:78px;text-align:right;color:var(--text-muted);font-size:11.5px;flex:none}
   :global(.cf-genre){font-size:11px}
   .cf-art-btn{flex:none;padding:2px 8px;font-size:11px;background:var(--bg-card);color:var(--text-secondary);border:1px solid var(--border-strong);border-radius:6px;opacity:0;transition:opacity .12s ease}
   .cf-row:hover .cf-art-btn,.cf-art-btn:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent)}
-  .cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:14px}
+  .cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--card-min-w,156px),1fr));gap:14px}
   .cf-card{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;transition:border-color .14s ease}
   .cf-card:hover{border-color:var(--border-strong)}
   .cf-card.selected{border-color:var(--accent);background:var(--accent-soft-bg);box-shadow:0 0 0 1px var(--accent)}
   .cf-card.active-game{border-color:var(--accent);background:var(--accent-soft-bg)}
-  .cf-cover{position:relative;width:100%;aspect-ratio:1/1;background:var(--bg-sidebar);overflow:hidden}
+  .cf-cover{position:relative;width:100%;aspect-ratio:var(--cover-aspect,1/1);background:var(--bg-sidebar);overflow:hidden}
   .cf-cover-hit{width:100%;height:100%;padding:0;background:transparent;display:grid;place-items:center;cursor:pointer}
   .cf-cover img{width:100%;height:100%;object-fit:cover;display:block}
+  .cf-cover img.is-default-cover{opacity:0.94}
+  .cf-sync-badge{position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:999px;background:rgba(15,17,22,0.72);border:1px solid rgba(255,255,255,0.14);display:inline-grid;place-items:center;pointer-events:none;z-index:2;backdrop-filter:blur(4px)}
+  .cf-sync-glyph{width:6px;height:6px;border-radius:999px;background:rgba(255,255,255,0.56);animation:cf-dot-pulse 2.2s ease-in-out infinite}
+  .cf-sync-badge.is-fetching .cf-sync-glyph{width:10px;height:10px;background:transparent;border:1.5px solid rgba(255,255,255,0.22);border-top-color:var(--accent);animation:cf-ring-spin 0.85s linear infinite}
+  @keyframes cf-dot-pulse{0%,100%{opacity:0.45}50%{opacity:0.95}}
+  @keyframes cf-ring-spin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){.cf-sync-glyph,.cf-sync-badge.is-fetching .cf-sync-glyph,.cf-thumb-sync{animation:none}}
   .cf-cover-fallback{color:var(--text-faint)}
   .cf-card-art{position:absolute;top:8px;right:8px;padding:2px 8px;font-size:11px;background:color-mix(in srgb,var(--bg-surface) 92%,transparent);color:var(--text-strong);border:1px solid var(--border-strong);border-radius:6px;opacity:0;transition:opacity .12s ease;z-index:2}
   .cf-card:hover .cf-card-art,.cf-card:focus-within .cf-card-art{opacity:1}

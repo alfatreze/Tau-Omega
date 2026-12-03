@@ -524,22 +524,99 @@ pub fn extract_region_tags(raw: &str) -> Vec<String> {
     tags
 }
 
+/// Returns true if a trailing tag after `#` represents a known hardware platform slug/alias
+/// (e.g. `Mario Party 2 # N64` -> `# N64`), avoiding numbered titles like `Game #2`.
+fn is_platform_suffix_tag(tag: &str) -> bool {
+    let trimmed = tag.trim();
+    if trimmed.is_empty() || trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if platforms::find(trimmed).is_some() {
+        return true;
+    }
+    matches!(
+        trimmed.to_ascii_lowercase().as_str(),
+        "n64"
+            | "snes"
+            | "sfc"
+            | "nes"
+            | "fc"
+            | "gb"
+            | "gbc"
+            | "gba"
+            | "nds"
+            | "ds"
+            | "3ds"
+            | "n3ds"
+            | "gc"
+            | "ngc"
+            | "wii"
+            | "ps1"
+            | "psx"
+            | "ps2"
+            | "psp"
+            | "md"
+            | "gen"
+            | "genesis"
+            | "sms"
+            | "gg"
+            | "pce"
+            | "tg16"
+            | "dc"
+            | "sat"
+            | "saturn"
+            | "ws"
+            | "wsc"
+            | "ngp"
+            | "ngpc"
+            | "vb"
+            | "lynx"
+            | "a2600"
+            | "2600"
+            | "switch"
+            | "nsw"
+    )
+}
+
+/// Strips a trailing `# <platform>` collection tag (e.g. `Mario Party 2 # N64` -> `Mario Party 2`).
+pub fn strip_trailing_platform_hash(s: &str) -> &str {
+    if let Some((before, after)) = s.rsplit_once('#') {
+        let head = before.trim();
+        let tail = after.trim();
+        if !head.is_empty() && is_platform_suffix_tag(tail) {
+            return head;
+        }
+    }
+    s
+}
+
 /// Produces a normalized title key for matching ROM names against Libretro thumbnail entries.
 pub fn normalize_title(raw: &str) -> String {
     let stem = strip_rom_extension(raw);
     let no_num = strip_leading_track_number(stem);
     let no_groups = strip_bracket_groups(no_num);
-    let ascii = deunicode::deunicode(&no_groups);
+    let no_plat_hash = strip_trailing_platform_hash(&no_groups);
+    let ascii = deunicode::deunicode(no_plat_hash);
 
-    // Strip punctuation (including `&` and `_`, since Libretro filenames turn `&` into `_`) so
-    // `"Mario & Luigi"` and Libretro's `"Mario _ Luigi"` normalize identically.
+    // Strip punctuation (including `&` and `_`, since Libretro filenames turn `&` into `_`) and
+    // split CamelCase / lowercase-to-digit boundaries (`MarioParty2` -> `mario party 2`) so
+    // spaceless ROM headers match standard spaced titles cleanly.
     let mut tokens: Vec<String> = Vec::new();
     let mut cur = String::new();
+    let mut prev_was_lower = false;
     for ch in ascii.chars() {
         if ch.is_ascii_alphanumeric() {
+            if !cur.is_empty() && prev_was_lower && (ch.is_ascii_uppercase() || ch.is_ascii_digit())
+            {
+                tokens.push(std::mem::take(&mut cur));
+            }
             cur.push(ch.to_ascii_lowercase());
-        } else if !cur.is_empty() {
-            tokens.push(std::mem::take(&mut cur));
+            prev_was_lower = ch.is_ascii_lowercase();
+        } else {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+            prev_was_lower = false;
         }
     }
     if !cur.is_empty() {
@@ -641,6 +718,27 @@ pub fn match_in_index(rom_name: &str, entries: &[String]) -> Option<String> {
     if !exact_norm_hits.is_empty() {
         exact_norm_hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)));
         return Some(exact_norm_hits[0].2.to_string());
+    }
+
+    // Tier 2b: space-collapsed normalized match for spaceless ALL-CAPS ROM headers
+    // (e.g. `MARIOPARTY2`, `SUPERMARIO64`, `MARIOGOLF64`).
+    let query_compact: String = query_norm.chars().filter(|c| !c.is_whitespace()).collect();
+    if query_compact.len() >= 5 {
+        let mut compact_hits: Vec<(i32, usize, &str)> = Vec::new();
+        for entry in entries {
+            let e_compact_eq = normalize_title(entry)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .eq(query_compact.chars());
+            if e_compact_eq {
+                let s = score_candidate(&rom_tags, entry);
+                compact_hits.push((s, entry.len(), entry.as_str()));
+            }
+        }
+        if !compact_hits.is_empty() {
+            compact_hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)));
+            return Some(compact_hits[0].2.to_string());
+        }
     }
 
     // Tier 3: high-confidence token Jaccard match (>= 0.80) for slightly varied punctuation/subtitles.
@@ -1423,5 +1521,36 @@ game (
             Some("USA, Europe")
         );
         assert_eq!(extract_display_region("Mother 3.gba"), None);
+    }
+
+    #[test]
+    fn matches_hash_platform_suffixes_and_spaceless_rom_headers() {
+        assert_eq!(normalize_title("Mario Party 2 # N64.N64"), "mario party 2");
+        assert_eq!(normalize_title("MarioParty2"), "mario party 2");
+        assert_eq!(normalize_title("Game #2.n64"), "game 2");
+
+        let index = vec![
+            "Dr. Mario 64 (USA)".to_string(),
+            "Mario Golf (USA)".to_string(),
+            "Mario Party 2 (USA)".to_string(),
+            "Super Mario 64 (USA)".to_string(),
+        ];
+
+        assert_eq!(
+            match_in_index("Mario Party 2 # N64.N64", &index).as_deref(),
+            Some("Mario Party 2 (USA)")
+        );
+        assert_eq!(
+            match_in_index("Dr. Mario 64 # N64.N64", &index).as_deref(),
+            Some("Dr. Mario 64 (USA)")
+        );
+        assert_eq!(
+            match_in_index("MarioParty2", &index).as_deref(),
+            Some("Mario Party 2 (USA)")
+        );
+        assert_eq!(
+            match_in_index("MARIOPARTY2", &index).as_deref(),
+            Some("Mario Party 2 (USA)")
+        );
     }
 }

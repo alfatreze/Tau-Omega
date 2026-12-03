@@ -334,23 +334,316 @@ export const vaultListItems = (platformId: string | null = null, query: string |
   invoke<import('./generated').VaultItemRecord[]>('vault_list_items', { platformId, query });
 export const vaultIdentifyFile = (path: string, platformId: string | null = null, datPath: string | null = null) =>
   invoke<VaultIdentifyResult>('vault_identify_file', { path, platformId, datPath });
-export const vaultPreviewPatch = (baseRomPath: string, patchPath: string) =>
-  invoke<import('./generated').PatchPreview>('vault_preview_patch', { baseRomPath, patchPath });
+export const vaultPreviewPatch = (
+  baseRomPath: string,
+  patchPath: string,
+  headerMode: import('./generated').HeaderMode | null = null,
+) =>
+  invoke<import('./generated').PatchPreview>('vault_preview_patch', {
+    baseRomPath,
+    patchPath,
+    headerMode,
+  });
 export const vaultApplyPatch = (args: {
   baseRomPath: string;
   patchPath: string;
   outputDir?: string | null;
   outputName?: string | null;
+  sourceId?: string | null;
+  parentRelPath?: string | null;
+  modLabel?: string | null;
+  patchVersion?: string | null;
+  modAuthor?: string | null;
+  headerMode?: import('./generated').HeaderMode | null;
 }) => invoke<import('./generated').DerivationRecipe>('vault_apply_patch', {
   baseRomPath: args.baseRomPath,
   patchPath: args.patchPath,
   outputDir: args.outputDir ?? null,
   outputName: args.outputName ?? null,
+  sourceId: args.sourceId ?? null,
+  parentRelPath: args.parentRelPath ?? null,
+  modLabel: args.modLabel ?? null,
+  patchVersion: args.patchVersion ?? null,
+  modAuthor: args.modAuthor ?? null,
+  headerMode: args.headerMode ?? null,
+});
+export const vaultPreviewPatchChain = (
+  baseRomPath: string,
+  patchPaths: string[],
+  headerModes: import('./generated').HeaderMode[] | null = null,
+) =>
+  invoke<import('./generated').PatchChainPreview>('vault_preview_patch_chain', {
+    baseRomPath,
+    patchPaths,
+    headerModes,
+  });
+export const vaultApplyPatchChain = (args: {
+  baseRomPath: string;
+  patchPaths: string[];
+  headerModes?: import('./generated').HeaderMode[] | null;
+  outputDir?: string | null;
+  outputName?: string | null;
+  sourceId?: string | null;
+  parentRelPath?: string | null;
+  modLabel?: string | null;
+  patchVersion?: string | null;
+  modAuthor?: string | null;
+}) => invoke<import('./generated').DerivationRecipe>('vault_apply_patch_chain', {
+  baseRomPath: args.baseRomPath,
+  patchPaths: args.patchPaths,
+  headerModes: args.headerModes ?? null,
+  outputDir: args.outputDir ?? null,
+  outputName: args.outputName ?? null,
+  sourceId: args.sourceId ?? null,
+  parentRelPath: args.parentRelPath ?? null,
+  modLabel: args.modLabel ?? null,
+  patchVersion: args.patchVersion ?? null,
+  modAuthor: args.modAuthor ?? null,
 });
 export const vaultListDerivations = (baseSha256: string | null = null) =>
   invoke<import('./generated').DerivationRecipe[]>('vault_list_derivations', { baseSha256 });
 export const vaultPlanBoundMove = (rootDir: string, fromRel: string, toRel: string) =>
   invoke<import('./generated').BoundMovePlan>('vault_plan_bound_move', { rootDir, fromRel, toRel });
+
+export type RomHeaderInfo = {
+  platform_id: string | null;
+  internal_id: string | null;
+  internal_title: string | null;
+  maker_code: string | null;
+  region_hint: string | null;
+  format_note: string | null;
+};
+
+export type VaultInternalIdentifyResult = {
+  item: import('./generated').VaultItemRecord;
+  header: RomHeaderInfo | null;
+  hasheous_title: string | null;
+};
+
+export type VaultReorgMove = {
+  old_rel_path: string;
+  new_rel_path: string;
+  platform_id: string | null;
+  reason: string;
+};
+
+export type VaultReorgPlan = {
+  source_id: string;
+  moves: VaultReorgMove[];
+  skipped: number;
+  empty_dirs_to_prune: number;
+};
+
+export type VaultReorgReport = {
+  moved: number;
+  skipped: number;
+  pruned_dirs: number;
+};
+
+export const vaultRenameFile = (sourceId: string, relPath: string, newFilename: string) =>
+  invoke<import('./generated').VaultItemRecord>('vault_rename_file', { sourceId, relPath, newFilename });
+
+export const vaultMoveToPlatform = (
+  sourceId: string,
+  relPaths: string[],
+  targetPlatformId: string,
+  moveOnDisk = true,
+) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_move_to_platform', {
+    sourceId,
+    relPaths,
+    targetPlatformId,
+    moveOnDisk,
+  });
+
+export const vaultImportFiles = (
+  sourceId: string,
+  sourcePaths: string[],
+  targetPlatformId: string | null = null,
+) =>
+  invoke<import('./generated').VaultItemRecord[]>('vault_import_files', {
+    sourceId,
+    sourcePaths,
+    targetPlatformId,
+  });
+
+export const vaultLinkMod = (
+  sourceId: string,
+  modRelPath: string,
+  parentRelPath: string,
+  modLabel: string | null = null,
+) =>
+  invoke<import('./generated').VaultItemRecord>('vault_link_mod', {
+    sourceId,
+    modRelPath,
+    parentRelPath,
+    modLabel,
+  });
+
+export type ModCategory = 'hack' | 'translation' | 'undub' | 'trainer' | 'patch' | 'scene_fix';
+export type ModConfidence = 'high' | 'medium';
+
+export type DetectedModMatch = {
+  mod_rel_path: string;
+  mod_title: string;
+  parent_rel_path: string;
+  parent_title: string;
+  platform_id: string;
+  category: ModCategory;
+  mod_label: string;
+  confidence: ModConfidence;
+  reason: string;
+  internal_id: string | null;
+};
+
+export type ModDetectSummary = {
+  scanned_items: number;
+  detected_count: number;
+  high_confidence_count: number;
+  matches: DetectedModMatch[];
+};
+
+export type VaultModDetectResult = {
+  source_id: string;
+  summary: ModDetectSummary;
+};
+
+export type ModLinkApply = {
+  mod_rel_path: string;
+  parent_rel_path: string;
+  mod_label: string | null;
+};
+
+export const vaultUnlinkMod = (sourceId: string, modRelPath: string) =>
+  invoke<import('./generated').VaultItemRecord>('vault_unlink_mod', {
+    sourceId,
+    modRelPath,
+  });
+
+export const vaultDetectMods = (
+  sourceId: string,
+  platformId: string | null = null,
+  includeSceneFixes = false,
+) =>
+  invoke<VaultModDetectResult>('vault_detect_mods', {
+    sourceId,
+    platformId,
+    includeSceneFixes,
+  });
+
+export const vaultApplyDetectedMods = (sourceId: string, links: ModLinkApply[]) =>
+  invoke<number>('vault_apply_detected_mods', { sourceId, links });
+
+export type SaveCompatibility = 'unknown' | 'compatible' | 'minor_only' | 'new_save_required';
+export type HardwareCompatibility = 'untested' | 'original_hardware' | 'emulator_only' | 'flashcart_only';
+export type RetroAchievementsStatus = 'unknown' | 'supported' | 'not_supported';
+
+export type PatchHistoryEntry = {
+  version: string | null;
+  patch_name: string;
+  patch_format: string;
+  patch_sha256: string | null;
+  output_rel: string;
+  output_crc32: string | null;
+  output_sha256: string | null;
+  applied_at_unix: number;
+  note: string | null;
+};
+
+export type ModMetadataRecord = {
+  source_id: string;
+  rel_path: string;
+  display_name: string | null;
+  category: string | null;
+  author: string | null;
+  version: string | null;
+  release_date: string | null;
+  source_url: string | null;
+  language: string | null;
+  difficulty: string | null;
+  save_compatibility: SaveCompatibility;
+  hardware_compatibility: HardwareCompatibility;
+  retroachievements: RetroAchievementsStatus;
+  summary: string | null;
+  tags: string[];
+  patch_name: string | null;
+  patch_format: string | null;
+  patch_sha256: string | null;
+  patch_path: string | null;
+  base_rom_rel: string | null;
+  base_rom_crc32: string | null;
+  base_rom_sha256: string | null;
+  derivation_id: string | null;
+  patch_history: PatchHistoryEntry[];
+  updated_at_unix: number;
+};
+
+export type VaultModPatchUpdateResult = {
+  updated_item: import('./generated').VaultItemRecord;
+  recipe: import('./generated').DerivationRecipe;
+  metadata: ModMetadataRecord;
+  previous_rel_path: string;
+  archived_backup_path: string | null;
+};
+
+export const vaultModMetaList = (sourceId: string | null = null) =>
+  invoke<ModMetadataRecord[]>('vault_mod_meta_list', { sourceId });
+
+export const vaultModMetaUpsert = (metadata: ModMetadataRecord) =>
+  invoke<ModMetadataRecord>('vault_mod_meta_upsert', { metadata });
+
+export const vaultUpdateModPatch = (args: {
+  sourceId: string;
+  modRelPath: string;
+  newPatchPath: string;
+  newVersion?: string | null;
+  outputName?: string | null;
+  replaceExisting: boolean;
+  updateNote?: string | null;
+  headerMode?: import('./generated').HeaderMode | null;
+}) => invoke<VaultModPatchUpdateResult>('vault_update_mod_patch', {
+  sourceId: args.sourceId,
+  modRelPath: args.modRelPath,
+  newPatchPath: args.newPatchPath,
+  newVersion: args.newVersion ?? null,
+  outputName: args.outputName ?? null,
+  replaceExisting: args.replaceExisting,
+  updateNote: args.updateNote ?? null,
+  headerMode: args.headerMode ?? null,
+});
+
+export const vaultRevertPpfMod = (args: {
+  sourceId: string;
+  modRelPath: string;
+  ppfPatchPath: string;
+  outputName?: string | null;
+}) => invoke<import('./generated').DerivationRecipe>('vault_revert_ppf_mod', {
+  sourceId: args.sourceId,
+  modRelPath: args.modRelPath,
+  ppfPatchPath: args.ppfPatchPath,
+  outputName: args.outputName ?? null,
+});
+
+export const vaultIdentifyInternal = (sourceId: string, relPath: string, lookupOnline = true) =>
+  invoke<VaultInternalIdentifyResult>('vault_identify_internal', {
+    sourceId,
+    relPath,
+    lookupOnline,
+  });
+
+export const vaultPlanReorganize = (
+  sourceId: string,
+  platformId: string | null = null,
+  useCanonicalNames = false,
+) =>
+  invoke<VaultReorgPlan>('vault_plan_reorganize', {
+    sourceId,
+    platformId,
+    useCanonicalNames,
+  });
+
+export const vaultExecuteReorganize = (sourceId: string, moves: VaultReorgMove[]) =>
+  invoke<VaultReorgReport>('vault_execute_reorganize', { sourceId, moves });
 
 // M3 · v0.9: Modular Target Packs, Card Setup Wizard, RomM Adapter, 1G1R & 3-Way Save Sync
 export const packsCatalog = () =>
@@ -450,7 +743,11 @@ export const offlineIntentQueue = (args: {
   title: string;
   sourcePath: string | null;
   destRelPath: string;
-}) => invoke<import('./generated').OfflineIntentRecord>('offline_intent_queue', args);
+  patchSpec?: import('./generated').SyncPatchSpec | null;
+}) => invoke<import('./generated').OfflineIntentRecord>('offline_intent_queue', {
+  ...args,
+  patchSpec: args.patchSpec ?? null,
+});
 
 export const offlineIntentList = (cardKey: string | null = null, includeHistory = false) =>
   invoke<import('./generated').OfflineIntentRecord[]>('offline_intent_list', { cardKey, includeHistory });
@@ -472,3 +769,143 @@ export const offlineIntentExecute = (args: {
   includeConflicts: args.includeConflicts,
   intentIds: args.intentIds ?? null,
 });
+
+// Virtual Patch-on-Sync Recipes, Auto-Enrichers, Safe Trash Quarantine & Collections
+export type SyncPatchStepInput = {
+  patch_path: string;
+  header_mode?: import('./generated').HeaderMode;
+};
+
+export const vaultSyncRecipeCreate = (args: {
+  sourceId: string;
+  baseRelPath: string;
+  steps: SyncPatchStepInput[];
+  outputFilename?: string | null;
+  title?: string | null;
+  modLabel?: string | null;
+  version?: string | null;
+}) =>
+  invoke<import('./generated').SyncPatchRecipe>('vault_sync_recipe_create', {
+    sourceId: args.sourceId,
+    baseRelPath: args.baseRelPath,
+    steps: args.steps,
+    outputFilename: args.outputFilename ?? null,
+    title: args.title ?? null,
+    modLabel: args.modLabel ?? null,
+    version: args.version ?? null,
+  });
+
+export const vaultSyncRecipeList = (
+  sourceId: string | null = null,
+  baseRelPath: string | null = null,
+) => invoke<import('./generated').SyncPatchRecipe[]>('vault_sync_recipe_list', { sourceId, baseRelPath });
+
+export const vaultSyncRecipeDelete = (id: string) =>
+  invoke<boolean>('vault_sync_recipe_delete', { id });
+
+export const vaultEnricherConfigGet = () =>
+  invoke<import('./generated').EnricherConfig>('vault_enricher_config_get');
+
+export const vaultEnricherConfigSet = (config: import('./generated').EnricherConfig) =>
+  invoke<import('./generated').EnricherConfig>('vault_enricher_config_set', { config });
+
+export const vaultRunEnrichers = (args: {
+  sourceId?: string | null;
+  platformId?: string | null;
+  configOverride?: import('./generated').EnricherConfig | null;
+  jobId?: string | null;
+} = {}) =>
+  invoke<import('./generated').EnricherReport>('vault_run_enrichers', {
+    sourceId: args.sourceId ?? null,
+    platformId: args.platformId ?? null,
+    configOverride: args.configOverride ?? null,
+    jobId: args.jobId ?? null,
+  });
+
+export const vaultCancelEnrichers = (jobId: string) =>
+  invoke<boolean>('vault_cancel_enrichers', { jobId });
+
+export const vaultTrashMove = (
+  sourceId: string,
+  relPaths: string[],
+  reason: string | null = null,
+) =>
+  invoke<import('./generated').TrashQuarantineRecord[]>('vault_trash_move', {
+    sourceId,
+    relPaths,
+    reason,
+  });
+
+export const vaultTrashList = (sourceId: string | null = null) =>
+  invoke<import('./generated').TrashQuarantineRecord[]>('vault_trash_list', { sourceId });
+
+export const vaultTrashRestore = (id: string) =>
+  invoke<import('./generated').TrashRestoreResult>('vault_trash_restore', { id });
+
+export const vaultTrashPurge = (ids: string[]) =>
+  invoke<import('./generated').TrashPurgeReport>('vault_trash_purge', { ids });
+
+export const vaultTrashEmpty = (
+  sourceId: string | null = null,
+  olderThanDays: number | null = null,
+) =>
+  invoke<import('./generated').TrashPurgeReport>('vault_trash_empty', { sourceId, olderThanDays });
+
+export const vaultCollectionsList = () =>
+  invoke<import('./generated').LibraryCollectionRecord[]>('vault_collections_list');
+
+export const vaultCollectionUpsert = (record: import('./generated').LibraryCollectionRecord) =>
+  invoke<import('./generated').LibraryCollectionRecord>('vault_collection_upsert', { record });
+
+export const vaultCollectionDelete = (id: string) =>
+  invoke<boolean>('vault_collection_delete', { id });
+
+export const vaultCollectionSetMembers = (id: string, itemKeys: string[]) =>
+  invoke<import('./generated').LibraryCollectionRecord>('vault_collection_set_members', { id, itemKeys });
+
+// ---------------------------------------------------------------------------
+// Bit — Integrated AI Assistant (Plan-then-Confirm, Keychain-backed secrets)
+// ---------------------------------------------------------------------------
+
+export const bitConfigGet = () =>
+  invoke<import('./generated').BitConfig>('bit_config_get');
+
+export const bitConfigSet = (config: import('./generated').BitConfig) =>
+  invoke<import('./generated').BitConfig>('bit_config_set', { config });
+
+export const bitSetApiKey = (
+  provider: import('./generated').BitProviderKind,
+  apiKey: string,
+) => invoke<import('./generated').BitConfig>('bit_set_api_key', { provider, apiKey });
+
+export const bitDeleteApiKey = (provider: import('./generated').BitProviderKind) =>
+  invoke<import('./generated').BitConfig>('bit_delete_api_key', { provider });
+
+export const bitListModels = (
+  provider: import('./generated').BitProviderKind,
+  baseUrlOverride: string | null = null,
+) => invoke<string[]>('bit_list_models', { provider, baseUrlOverride });
+
+export const bitTestConnection = (
+  provider: import('./generated').BitProviderKind,
+  baseUrlOverride: string | null = null,
+  modelOverride: string | null = null,
+) => invoke<import('./generated').BitConnectionTestResult>('bit_test_connection', { provider, baseUrlOverride, modelOverride });
+
+export const bitChat = (args: {
+  history: import('./generated').BitMessage[];
+  activeCard?: string | null;
+  activeDevice?: string | null;
+}) =>
+  invoke<import('./generated').BitChatResponse>('bit_chat', {
+    history: args.history,
+    activeCard: args.activeCard ?? null,
+    activeDevice: args.activeDevice ?? null,
+  });
+
+export const bitQueueToCard = (args: {
+  cardKey: string;
+  cardLabel: string;
+  targetDevice: string;
+  groupKeys: string[];
+}) => invoke<number>('bit_queue_to_card', args);

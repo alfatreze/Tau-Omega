@@ -18,6 +18,8 @@
   export let items: OverflowMenuItem[] = [];
   export let label = 'More options';
   export let disabled = false;
+  export let variant: 'secondary' | 'ghost' = 'secondary';
+  export let size: 'xs' | 'sm' = 'sm';
 
   let open = false;
   let wrapEl: HTMLDivElement | undefined;
@@ -61,8 +63,8 @@
 
 <div class="om-wrap" bind:this={wrapEl}>
   <Button
-    variant="secondary"
-    size="sm"
+    {variant}
+    {size}
     iconOnly={true}
     {disabled}
     ariaLabel={label}

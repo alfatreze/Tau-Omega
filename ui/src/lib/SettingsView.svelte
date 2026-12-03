@@ -2,7 +2,7 @@
   import { Badge, Tabs } from '@ui';
   import OmegaUpdate from './OmegaUpdate.svelte';
 
-  type SettingsTab = 'general' | 'appearance' | 'library' | 'sync' | 'artwork';
+  type SettingsTab = 'general' | 'appearance' | 'library' | 'sync' | 'artwork' | 'ai';
   export let tab: SettingsTab = 'general';
   export let showMusicTab = true;
 
@@ -12,6 +12,7 @@
     ['library', 'Library'],
     ['sync', 'Music & Sync'],
     ['artwork', 'Artwork'],
+    ['ai', 'Bit AI'],
   ];
 
   $: visibleTabs = showMusicTab ? TABS : TABS.filter(([id]) => id !== 'sync');
@@ -69,6 +70,8 @@
       <slot name="sync" />
     {:else if tab === 'artwork'}
       <slot name="artwork" />
+    {:else if tab === 'ai'}
+      <slot name="ai" />
     {/if}
   </div>
 </section>

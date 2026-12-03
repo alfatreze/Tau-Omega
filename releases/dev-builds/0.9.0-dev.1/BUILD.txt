@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.1   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-01 17:14 WET
+Branch       : main
+Commit       : 4a49cf3   Add Offline Intent queueing and auto-reconciliation on card reconnect
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : cad65c6bdf54c7346ba82ec9fd6266b425cdd4faa8d485876ac5b846d7b79256  (of Contents/MacOS/tau-omega)
+
+What is in it: (fill in a line or two when sharing this build)

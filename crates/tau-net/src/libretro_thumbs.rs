@@ -122,7 +122,7 @@ fn miss_cache_path(cache_dir: &Path, platform_id: &str, rom_name: &str) -> PathB
     let key = game_art::canonical_game_key(&canon, rom_name);
     let hash = game_art::game_key_hash(&key);
     cache_dir
-        .join("misses")
+        .join("misses-v2")
         .join(format!("{}__{hash}.miss", safe_segment(&canon)))
 }
 
@@ -213,32 +213,41 @@ pub fn fetch_system_index(
 
     let agent = build_agent();
     let tree_url = game_art::libretro_tree_url(system);
-    let Some(bytes) = http_get_optional(&agent, &tree_url, INDEX_LIMIT)? else {
-        return Ok(Vec::new());
-    };
-
-    let (truncated, mut map) = game_art::parse_github_tree_json(&bytes)?;
-    if !truncated {
-        let any_entries = map.values().any(|v| !v.is_empty());
-        if any_entries {
-            for (k, list) in &map {
-                let dest = index_cache_path(cache_dir, system, *k);
-                let _ = write_atomic(&dest, list.join("\n").as_bytes());
+    let github_res = (|| -> Result<Vec<String>, TauError> {
+        let Some(bytes) = http_get_optional(&agent, &tree_url, INDEX_LIMIT)? else {
+            return Ok(Vec::new());
+        };
+        let (truncated, mut map) = game_art::parse_github_tree_json(&bytes)?;
+        if !truncated {
+            let any_entries = map.values().any(|v| !v.is_empty());
+            if any_entries {
+                for (k, list) in &map {
+                    let dest = index_cache_path(cache_dir, system, *k);
+                    let _ = write_atomic(&dest, list.join("\n").as_bytes());
+                }
             }
+            return Ok(map.remove(&kind).unwrap_or_default());
         }
-        return Ok(map.remove(&kind).unwrap_or_default());
-    }
+        let dir_url = game_art::libretro_dir_tree_url(system, kind);
+        let Some(dir_bytes) = http_get_optional(&agent, &dir_url, INDEX_LIMIT)? else {
+            return Ok(Vec::new());
+        };
+        let entries = game_art::parse_github_dir_tree_json(&dir_bytes)?;
+        if !entries.is_empty() {
+            let _ = write_atomic(&path, entries.join("\n").as_bytes());
+        }
+        Ok(entries)
+    })();
 
-    // Repo tree exceeded GitHub's recursive cap: fetch just the requested directory tree.
-    let dir_url = game_art::libretro_dir_tree_url(system, kind);
-    let Some(dir_bytes) = http_get_optional(&agent, &dir_url, INDEX_LIMIT)? else {
-        return Ok(Vec::new());
-    };
-    let entries = game_art::parse_github_dir_tree_json(&dir_bytes)?;
-    if !entries.is_empty() {
-        let _ = write_atomic(&path, entries.join("\n").as_bytes());
+    match github_res {
+        Ok(list) if !list.is_empty() => Ok(list),
+        Ok(list) => match crate::art_sources::fetch_libretro_cdn_index(cache_dir, system, kind) {
+            Ok(cdn) if !cdn.is_empty() => Ok(cdn),
+            _ => Ok(list),
+        },
+        Err(github_err) => crate::art_sources::fetch_libretro_cdn_index(cache_dir, system, kind)
+            .or(Err(github_err)),
     }
-    Ok(entries)
 }
 
 /// Fetches (or reads from disk cache) raw image bytes for a specific Libretro thumbnail entry
@@ -263,15 +272,29 @@ pub fn fetch_thumbnail_bytes(
 
     let agent = build_agent();
     let url = game_art::libretro_image_url(system, kind, entry_name);
-    match http_get_optional(&agent, &url, IMAGE_LIMIT)? {
-        Some(bytes) => {
-            if game_art::sniff_image_mime(&bytes).is_none() {
-                return Ok(None);
-            }
-            write_atomic(&path, &bytes)?;
-            Ok(Some(bytes))
-        }
-        None => Ok(None),
+    let primary_res = http_get_optional(&agent, &url, IMAGE_LIMIT);
+    if let Ok(Some(bytes)) = &primary_res
+        && game_art::sniff_image_mime(bytes).is_some()
+    {
+        write_atomic(&path, bytes)?;
+        return Ok(Some(bytes.clone()));
+    }
+
+    // CDN fallback on thumbnails.libretro.com if GitHub raw misses, rate-limits, or is unreachable.
+    let cdn_url = format!(
+        "https://thumbnails.libretro.com/{}/{}/{}.png",
+        game_art::percent_encode_segment(system),
+        kind.libretro_dir(),
+        game_art::percent_encode_segment(&game_art::libretro_sanitize(entry_name))
+    );
+    if let Some(bytes) = crate::art_sources::fetch_url_image(cache_dir, &cdn_url) {
+        write_atomic(&path, &bytes)?;
+        return Ok(Some(bytes));
+    }
+
+    match primary_res {
+        Ok(_) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -286,35 +309,172 @@ fn write_miss_marker(cache_dir: &Path, platform_id: &str, rom_name: &str) {
     let _ = write_atomic(&path, b"miss");
 }
 
-fn try_direct_stem_for_system(
+/// Internal & hash metadata hints from SQLite vault records to improve art matching.
+#[derive(Debug, Clone, Default)]
+pub struct ArtHint {
+    pub canonical_title: Option<String>,
+    pub internal_id: Option<String>,
+    pub internal_title: Option<String>,
+    pub crc32: Option<String>,
+    pub sha256: Option<String>,
+    pub fallback_rom_name: Option<String>,
+}
+
+fn push_unique_query(out: &mut Vec<String>, s: &str) {
+    let trimmed = s.trim();
+    if !trimmed.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
+        out.push(trimmed.to_string());
+    }
+}
+
+fn candidate_queries(rom_name: &str, hint: Option<&ArtHint>) -> Vec<String> {
+    let mut out = Vec::new();
+    push_unique_query(&mut out, &game_art::display_title(rom_name));
+    if let Some(h) = hint
+        && let Some(canon) = h.canonical_title.as_deref()
+    {
+        push_unique_query(&mut out, canon);
+    }
+    for norm in crate::art_sources::normalize_goodtools_stem(rom_name) {
+        push_unique_query(&mut out, &norm);
+    }
+    if let Some(h) = hint {
+        if let Some(parent_rom) = h.fallback_rom_name.as_deref() {
+            push_unique_query(&mut out, &game_art::display_title(parent_rom));
+            for norm in crate::art_sources::normalize_goodtools_stem(parent_rom) {
+                push_unique_query(&mut out, &norm);
+            }
+        }
+        if let Some(it) = h
+            .internal_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.len() >= 3)
+        {
+            push_unique_query(&mut out, it);
+        }
+    }
+    out
+}
+
+fn try_direct_stem_for_system_hint(
     cache_dir: &Path,
     system: &str,
     rom_name: &str,
     kind: GameArtKind,
+    hint: Option<&ArtHint>,
 ) -> Result<Option<(String, Vec<u8>)>, TauError> {
-    let stem = game_art::display_title(rom_name);
-    if stem.is_empty() {
-        return Ok(None);
-    }
-    if let Some(bytes) = fetch_thumbnail_bytes(cache_dir, system, kind, &stem)? {
-        return Ok(Some((stem, bytes)));
+    for stem in candidate_queries(rom_name, hint) {
+        if let Some(bytes) = fetch_thumbnail_bytes(cache_dir, system, kind, &stem)? {
+            return Ok(Some((stem, bytes)));
+        }
     }
     Ok(None)
 }
 
-fn try_index_match_for_system(
+fn try_index_match_for_system_hint(
     cache_dir: &Path,
     system: &str,
     rom_name: &str,
     kind: GameArtKind,
+    hint: Option<&ArtHint>,
 ) -> Result<Option<(String, Vec<u8>)>, TauError> {
     let index = fetch_system_index(cache_dir, system, kind, false)?;
-    if let Some(matched) = game_art::match_in_index(rom_name, &index)
-        && let Some(bytes) = fetch_thumbnail_bytes(cache_dir, system, kind, &matched)?
-    {
-        return Ok(Some((matched, bytes)));
+    for query in candidate_queries(rom_name, hint) {
+        if let Some(matched) = game_art::match_in_index(&query, &index)
+            && let Some(bytes) = fetch_thumbnail_bytes(cache_dir, system, kind, &matched)?
+        {
+            return Ok(Some((matched, bytes)));
+        }
     }
     Ok(None)
+}
+
+fn try_gametdb_only(
+    cache_dir: &Path,
+    canon_plat: &str,
+    rom_name: &str,
+    hint: Option<&ArtHint>,
+) -> Option<GameArtResult> {
+    let code = hint.and_then(|h| h.internal_id.as_deref())?;
+    let (matched, bytes) = crate::art_sources::fetch_gametdb_cover(cache_dir, canon_plat, code)?;
+    make_auto_result(
+        canon_plat,
+        rom_name,
+        "GameTDB",
+        GameArtKind::Boxart,
+        matched,
+        &bytes,
+    )
+}
+
+fn try_secondary_art_sources(
+    cache_dir: &Path,
+    canon_plat: &str,
+    rom_name: &str,
+    systems: &[&str],
+    preferred_kind: GameArtKind,
+    hint: Option<&ArtHint>,
+) -> Option<GameArtResult> {
+    // 1. Hasheous hash lookup -> Libretro title match or direct artworkUrl
+    if let Some(h) = hint
+        && let Some(found) = crate::art_sources::lookup_hasheous_by_hash(
+            cache_dir,
+            h.crc32.as_deref(),
+            h.sha256.as_deref(),
+        )
+    {
+        if let Some(ctitle) = found.canonical_title.as_deref() {
+            for &sys in systems {
+                if let Ok(Some((matched, bytes))) =
+                    try_direct_stem_for_system_hint(cache_dir, sys, ctitle, preferred_kind, None)
+                    && let Some(res) =
+                        make_auto_result(canon_plat, rom_name, sys, preferred_kind, matched, &bytes)
+                {
+                    return Some(res);
+                }
+                if let Ok(Some((matched, bytes))) =
+                    try_index_match_for_system_hint(cache_dir, sys, ctitle, preferred_kind, None)
+                    && let Some(res) =
+                        make_auto_result(canon_plat, rom_name, sys, preferred_kind, matched, &bytes)
+                {
+                    return Some(res);
+                }
+            }
+        }
+        if let Some(url) = found.cover_url.as_deref()
+            && let Some(bytes) = crate::art_sources::fetch_url_image(cache_dir, url)
+            && let Some(res) = make_auto_result(
+                canon_plat,
+                rom_name,
+                "Hasheous",
+                GameArtKind::Boxart,
+                found
+                    .canonical_title
+                    .unwrap_or_else(|| game_art::display_title(rom_name)),
+                &bytes,
+            )
+        {
+            return Some(res);
+        }
+    }
+
+    // 2. Homebrew Hub for GB / GBC / GBA
+    if let Some((matched, bytes)) =
+        crate::art_sources::fetch_homebrew_hub_cover(cache_dir, canon_plat, rom_name)
+        && let Some(res) = make_auto_result(
+            canon_plat,
+            rom_name,
+            "Homebrew Hub",
+            GameArtKind::Snap,
+            matched,
+            &bytes,
+        )
+    {
+        return Some(res);
+    }
+
+    None
 }
 
 fn make_auto_result(
@@ -349,6 +509,26 @@ pub fn resolve_one(
     preferred_kind: GameArtKind,
     force: bool,
 ) -> Result<Option<GameArtResult>, TauError> {
+    resolve_one_with_hint(
+        cache_dir,
+        overrides_dir,
+        platform_id,
+        rom_name,
+        preferred_kind,
+        force,
+        None,
+    )
+}
+
+pub fn resolve_one_with_hint(
+    cache_dir: &Path,
+    overrides_dir: &Path,
+    platform_id: &str,
+    rom_name: &str,
+    preferred_kind: GameArtKind,
+    force: bool,
+    hint: Option<&ArtHint>,
+) -> Result<Option<GameArtResult>, TauError> {
     if let Some(ovr) = game_art::read_override(overrides_dir, platform_id, rom_name)? {
         return Ok(Some(ovr));
     }
@@ -359,6 +539,11 @@ pub fn resolve_one(
     }
 
     let systems = game_art::libretro_systems_for_platform(&canon_plat);
+    if let Some(gametdb) = try_gametdb_only(cache_dir, &canon_plat, rom_name, hint) {
+        clear_miss_marker(cache_dir, &canon_plat, rom_name);
+        return Ok(Some(gametdb));
+    }
+
     if systems.is_empty() {
         return Ok(None);
     }
@@ -366,13 +551,14 @@ pub fn resolve_one(
     let mut kinds_to_try = vec![preferred_kind];
     if preferred_kind == GameArtKind::Boxart {
         kinds_to_try.push(GameArtKind::Title);
+        kinds_to_try.push(GameArtKind::Snap);
     }
 
     let mut had_network_error = false;
-    // Pass 1: zero-API-call direct exact-stem fetch on raw.githubusercontent.com.
+    // Pass 1: zero-API-call direct exact/normalized-stem fetch on raw.githubusercontent.com.
     for &kind in &kinds_to_try {
         for &system in &systems {
-            match try_direct_stem_for_system(cache_dir, system, rom_name, kind) {
+            match try_direct_stem_for_system_hint(cache_dir, system, rom_name, kind, hint) {
                 Ok(Some((matched_name, bytes))) => {
                     if let Some(res) =
                         make_auto_result(&canon_plat, rom_name, system, kind, matched_name, &bytes)
@@ -387,10 +573,10 @@ pub fn resolve_one(
         }
     }
 
-    // Pass 2: fuzzy/normalized matching against cached GitHub directory tree.
+    // Pass 2: fuzzy/normalized matching against cached GitHub/CDN directory tree.
     for &kind in &kinds_to_try {
         for &system in &systems {
-            match try_index_match_for_system(cache_dir, system, rom_name, kind) {
+            match try_index_match_for_system_hint(cache_dir, system, rom_name, kind, hint) {
                 Ok(Some((matched_name, bytes))) => {
                     if let Some(res) =
                         make_auto_result(&canon_plat, rom_name, system, kind, matched_name, &bytes)
@@ -403,6 +589,18 @@ pub fn resolve_one(
                 Err(_) => had_network_error = true,
             }
         }
+    }
+
+    if let Some(secondary) = try_secondary_art_sources(
+        cache_dir,
+        &canon_plat,
+        rom_name,
+        &systems,
+        preferred_kind,
+        hint,
+    ) {
+        clear_miss_marker(cache_dir, &canon_plat, rom_name);
+        return Ok(Some(secondary));
     }
 
     if !had_network_error {
@@ -423,6 +621,26 @@ pub fn resolve_batch(
     preferred_kind: GameArtKind,
     force: bool,
 ) -> Vec<GameArtResult> {
+    resolve_batch_with_hints(
+        cache_dir,
+        overrides_dir,
+        platform_id,
+        rom_names,
+        preferred_kind,
+        force,
+        &HashMap::new(),
+    )
+}
+
+pub fn resolve_batch_with_hints(
+    cache_dir: &Path,
+    overrides_dir: &Path,
+    platform_id: &str,
+    rom_names: &[String],
+    preferred_kind: GameArtKind,
+    force: bool,
+    hints: &HashMap<String, ArtHint>,
+) -> Vec<GameArtResult> {
     if rom_names.is_empty() {
         return Vec::new();
     }
@@ -441,14 +659,14 @@ pub fn resolve_batch(
         if !force && is_fresh(&miss_cache_path(cache_dir, &canon_plat, rom_name), MISS_TTL) {
             continue;
         }
-        if !systems.is_empty() {
+        if !systems.is_empty() || hints.contains_key(rom_name) {
             pending.push((idx, rom_name.clone()));
         }
     }
 
     let results_mutex: Mutex<HashMap<usize, GameArtResult>> = Mutex::new(immediate);
 
-    // Phase B: parallel direct raw.githubusercontent.com lookup for preferred_kind (zero API calls).
+    // Phase B: parallel direct raw.githubusercontent.com + GameTDB serial lookup.
     let direct_queue: Mutex<VecDeque<(usize, String)>> = Mutex::new(pending.clone().into());
     let unresolved_mutex: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
     if !pending.is_empty() {
@@ -466,13 +684,16 @@ pub fn resolve_batch(
                         let Some((idx, rom_name)) = next else {
                             return;
                         };
+                        let hint = hints.get(&rom_name);
                         let mut hit: Option<GameArtResult> = None;
+
                         for &system in &systems {
-                            if let Ok(Some((matched, bytes))) = try_direct_stem_for_system(
+                            if let Ok(Some((matched, bytes))) = try_direct_stem_for_system_hint(
                                 cache_dir,
                                 system,
                                 &rom_name,
                                 preferred_kind,
+                                hint,
                             ) && let Some(res) = make_auto_result(
                                 &canon_plat,
                                 &rom_name,
@@ -486,6 +707,27 @@ pub fn resolve_batch(
                                 break;
                             }
                         }
+
+                        if hit.is_none()
+                            && let Some(code) = hint.and_then(|h| h.internal_id.as_deref())
+                            && let Some((matched, bytes)) = crate::art_sources::fetch_gametdb_cover(
+                                cache_dir,
+                                &canon_plat,
+                                code,
+                            )
+                            && let Some(res) = make_auto_result(
+                                &canon_plat,
+                                &rom_name,
+                                "GameTDB",
+                                GameArtKind::Boxart,
+                                matched,
+                                &bytes,
+                            )
+                        {
+                            clear_miss_marker(cache_dir, &canon_plat, &rom_name);
+                            hit = Some(res);
+                        }
+
                         if let Some(res) = hit {
                             if let Ok(mut map) = results_mutex.lock() {
                                 map.insert(idx, res);
@@ -499,7 +741,7 @@ pub fn resolve_batch(
         });
     }
 
-    // Phase C: warm the primary system tree ONCE, then fuzzy-match remaining ROMs.
+    // Phase C: warm the primary system tree ONCE, then fuzzy-match / secondary fallback remaining ROMs.
     let remaining = unresolved_mutex.into_inner().unwrap_or_default();
     if !remaining.is_empty() {
         if let Some(first_sys) = systems.first() {
@@ -520,13 +762,15 @@ pub fn resolve_batch(
                         let Some((idx, rom_name)) = next else {
                             return;
                         };
-                        if let Ok(Some(res)) = resolve_one(
+                        let hint = hints.get(&rom_name);
+                        if let Ok(Some(res)) = resolve_one_with_hint(
                             cache_dir,
                             overrides_dir,
                             &canon_plat,
                             &rom_name,
                             preferred_kind,
                             force,
+                            hint,
                         ) && let Ok(mut map) = results_mutex.lock()
                         {
                             map.insert(idx, res);
@@ -754,6 +998,16 @@ pub fn resolve_game_details(
     platform_id: &str,
     rom_name: &str,
 ) -> Result<GameDetailsView, TauError> {
+    resolve_game_details_with_hint(cache_dir, overrides_dir, platform_id, rom_name, None)
+}
+
+pub fn resolve_game_details_with_hint(
+    cache_dir: &Path,
+    overrides_dir: &Path,
+    platform_id: &str,
+    rom_name: &str,
+    hint: Option<&ArtHint>,
+) -> Result<GameDetailsView, TauError> {
     let canon_plat = game_art::canonical_platform_id(platform_id);
     let systems = game_art::libretro_systems_for_platform(&canon_plat);
     let norm = game_art::normalize_title(rom_name);
@@ -820,7 +1074,7 @@ pub fn resolve_game_details(
                 scope.spawn(move || {
                     for &sys in systems {
                         if let Ok(Some((matched, bytes))) =
-                            try_direct_stem_for_system(cache_dir, sys, rom_name, kind)
+                            try_direct_stem_for_system_hint(cache_dir, sys, rom_name, kind, hint)
                             && let Some(res) =
                                 make_auto_result(canon_plat, rom_name, sys, kind, matched, &bytes)
                         {
@@ -829,7 +1083,7 @@ pub fn resolve_game_details(
                     }
                     for &sys in systems {
                         if let Ok(Some((matched, bytes))) =
-                            try_index_match_for_system(cache_dir, sys, rom_name, kind)
+                            try_index_match_for_system_hint(cache_dir, sys, rom_name, kind, hint)
                             && let Some(res) =
                                 make_auto_result(canon_plat, rom_name, sys, kind, matched, &bytes)
                         {
@@ -883,6 +1137,34 @@ pub fn resolve_game_details(
                 data_url: res.data_url,
             });
         }
+    }
+
+    if !images.iter().any(|pic| pic.kind == GameArtKind::Boxart)
+        && let Some(secondary) = try_secondary_art_sources(
+            cache_dir,
+            &canon_plat,
+            rom_name,
+            &systems,
+            GameArtKind::Boxart,
+            hint,
+        )
+    {
+        if matched_name.is_none() {
+            matched_name = secondary.matched_name.clone();
+        }
+        images.insert(
+            0,
+            GameArtCandidate {
+                system: secondary
+                    .libretro_system
+                    .unwrap_or_else(|| canon_plat.clone()),
+                kind: secondary.kind,
+                name: secondary
+                    .matched_name
+                    .unwrap_or_else(|| game_art::display_title(rom_name)),
+                data_url: secondary.data_url,
+            },
+        );
     }
 
     Ok(GameDetailsView {
@@ -1026,6 +1308,50 @@ mod tests {
         assert_eq!(meta.len(), 1);
         assert_eq!(meta[0].genre.as_deref(), Some("Role Playing"));
         assert_eq!(meta[0].region.as_deref(), Some("Japan"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_hash_platform_suffix_and_spaceless_n64_header_offline() {
+        let root = scratch_dir("n64-hash-tag");
+        let cache = root.join("cache");
+        let overrides = root.join("overrides");
+        let png = minimal_png();
+
+        let idx_path = index_cache_path(&cache, "Nintendo - Nintendo 64", GameArtKind::Boxart);
+        write_atomic(&idx_path, b"Mario Party 2 (USA)\nDr. Mario 64 (USA)\n").unwrap();
+
+        let img_path = image_cache_path(
+            &cache,
+            "Nintendo - Nintendo 64",
+            GameArtKind::Boxart,
+            "Mario Party 2 (USA)",
+        );
+        write_atomic(&img_path, &png).unwrap();
+
+        // Stale v1 miss marker should not suppress the improved matcher
+        let old_miss = cache.join("misses").join("ignored.miss");
+        write_atomic(&old_miss, b"miss").unwrap();
+
+        let hint = ArtHint {
+            internal_id: Some("NUS-NMWE".into()),
+            internal_title: Some("MarioParty2".into()),
+            ..Default::default()
+        };
+
+        let hit = resolve_one_with_hint(
+            &cache,
+            &overrides,
+            "n64",
+            "Mario Party 2 # N64.N64",
+            GameArtKind::Boxart,
+            false,
+            Some(&hint),
+        )
+        .unwrap()
+        .expect("Mario Party 2 # N64.N64 should match Mario Party 2 (USA)");
+        assert_eq!(hit.matched_name.as_deref(), Some("Mario Party 2 (USA)"));
 
         let _ = fs::remove_dir_all(&root);
     }

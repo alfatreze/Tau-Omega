@@ -13,13 +13,15 @@
     offlineIntentReconcile,
   } from './tau-api';
   import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
-  import type { CardBindingRecord, LibrarySourceConfig, VaultItemRecord } from './generated';
+  import type { CardBindingRecord, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
   export let groups: GameGroup[] = [];
   export let vaultByKey: Map<string, VaultItemRecord> = new Map();
   export let sources: LibrarySourceConfig[] = [];
   export let bindings: CardBindingRecord[] = [];
+  export let syncRecipes: SyncPatchRecipe[] = [];
+  export let initialRecipeIds: string[] = [];
   export let onClose: () => void = () => {};
   export let onSent: (summary: string) => void | Promise<void> = () => {};
 
@@ -29,6 +31,8 @@
   let selectedCoreId = '';
   let variantMode: 'primary' | 'all' = 'primary';
   let destFolderOverride = '';
+  let selectedRecipeIds: string[] = [...initialRecipeIds];
+  let skipBaseWhenRecipeSelected = initialRecipeIds.length > 0;
   let loading = true;
   let busy = false;
   let error = '';
@@ -111,10 +115,33 @@
     return out;
   })();
 
-  $: totalBytes = selectedVariants.reduce((sum, x) => sum + x.item.bytes, 0);
+  $: availableRecipes = (() => {
+    const keys = new Set<string>();
+    for (const g of groups) {
+      for (const v of g.variants) {
+        const it = vaultByKey.get(v.relPath);
+        if (it) keys.add(`${it.source_id}:${it.rel_path}`);
+      }
+    }
+    return syncRecipes.filter((r) => keys.has(`${r.source_id}:${r.base_rel_path}`));
+  })();
 
-  function defaultDestRel(binding: CardBindingRecord, item: VaultItemRecord): string {
-    const fname = fileNameOnly(item.rel_path);
+  $: chosenRecipes = availableRecipes.filter((r) => selectedRecipeIds.includes(r.id));
+
+  $: totalBytes =
+    (skipBaseWhenRecipeSelected && chosenRecipes.length > 0
+      ? 0
+      : selectedVariants.reduce((sum, x) => sum + x.item.bytes, 0)) +
+    chosenRecipes.reduce((sum, r) => sum + (r.expected_output_bytes ?? 0), 0);
+
+  function toggleRecipe(id: string) {
+    selectedRecipeIds = selectedRecipeIds.includes(id)
+      ? selectedRecipeIds.filter((x) => x !== id)
+      : [...selectedRecipeIds, id];
+  }
+
+  function defaultDestRel(binding: CardBindingRecord, item: VaultItemRecord, fileOverride?: string): string {
+    const fname = fileOverride ? fileNameOnly(fileOverride) : fileNameOnly(item.rel_path);
     const cleanOverride = destFolderOverride.trim().replace(/^\/+|\/+$/g, '');
     if (cleanOverride) return `${cleanOverride}/${fname}`;
     const plat = (chosenCore?.platformId || item.platform_id || 'common').trim() || 'common';
@@ -128,20 +155,51 @@
   }
 
   async function queueAllForCard(executeImmediately: boolean) {
-    if (!targetBinding || selectedVariants.length === 0) return;
+    if (!targetBinding || (selectedVariants.length === 0 && chosenRecipes.length === 0)) return;
     busy = true;
     error = '';
     try {
       const intentIds: string[] = [];
-      for (const { group, item } of selectedVariants) {
+      const recipeBases = new Set(chosenRecipes.map((r) => `${r.source_id}:${r.base_rel_path}`));
+
+      if (!skipBaseWhenRecipeSelected || chosenRecipes.length === 0) {
+        for (const { group, item } of selectedVariants) {
+          if (skipBaseWhenRecipeSelected && recipeBases.has(`${item.source_id}:${item.rel_path}`)) {
+            continue;
+          }
+          const rec = await offlineIntentQueue({
+            cardKey: targetBinding.card_key,
+            cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
+            targetId: targetBinding.hardware_id,
+            opKind: 'copy_to_card',
+            title: group.title || fileNameOnly(item.rel_path),
+            sourcePath: absPathFor(item),
+            destRelPath: defaultDestRel(targetBinding, item),
+          });
+          intentIds.push(rec.id);
+        }
+      }
+
+      for (const r of chosenRecipes) {
+        const baseItem = vaultByKey.get(`${r.source_id}:${r.base_rel_path}`);
+        if (!baseItem) continue;
         const rec = await offlineIntentQueue({
           cardKey: targetBinding.card_key,
           cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
           targetId: targetBinding.hardware_id,
-          opKind: 'copy_to_card',
-          title: group.title || fileNameOnly(item.rel_path),
-          sourcePath: absPathFor(item),
-          destRelPath: defaultDestRel(targetBinding, item),
+          opKind: 'patch_and_copy_to_card',
+          title: `${r.title} [Patch on sync]`,
+          sourcePath: absPathFor(baseItem),
+          destRelPath: defaultDestRel(targetBinding, baseItem, r.output_filename),
+          patchSpec: {
+            steps: r.steps,
+            expected_output_crc32: r.expected_output_crc32,
+            expected_output_sha256: r.expected_output_sha256,
+            expected_output_bytes: r.expected_output_bytes,
+            mod_label: r.mod_label,
+            version: r.version,
+            recipe_id: r.id,
+          },
         });
         intentIds.push(rec.id);
       }
@@ -242,8 +300,37 @@
         />
       </div>
 
+      {#if availableRecipes.length > 0}
+        <fieldset class="lsm-mode">
+          <legend>Virtual patch-on-sync mods ({availableRecipes.length})</legend>
+          {#each availableRecipes as r (r.id)}
+            <label>
+              <input
+                type="checkbox"
+                checked={selectedRecipeIds.includes(r.id)}
+                on:change={() => toggleRecipe(r.id)}
+              />
+              <span>
+                <strong>{r.title}</strong>
+                {#if r.version} · {r.version}{/if}
+                ({r.steps.map((s) => s.patch_name).join(' -> ')})
+              </span>
+            </label>
+          {/each}
+          {#if chosenRecipes.length > 0}
+            <label class="lsm-sub-check">
+              <input type="checkbox" bind:checked={skipBaseWhenRecipeSelected} />
+              <span>Send patched output only (skip unpatched base ROM)</span>
+            </label>
+          {/if}
+        </fieldset>
+      {/if}
+
       <div class="lsm-summary">
-        <strong>{selectedVariants.length} {selectedVariants.length === 1 ? 'file' : 'files'}</strong>
+        <strong>
+          {(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length}
+          file{((skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length) === 1 ? '' : 's'}
+        </strong>
         <span>{size(totalBytes)} total · staged via verified SHA-256 transfer</span>
       </div>
     {/if}
@@ -258,7 +345,7 @@
       <Button
         variant="secondary"
         size="md"
-        disabled={busy || loading || selectedVariants.length === 0}
+        disabled={busy || loading || (selectedVariants.length === 0 && chosenRecipes.length === 0)}
         on:click={() => queueAllForCard(false)}
       >
         Queue for reconnect
@@ -266,7 +353,7 @@
       <Button
         variant="primary"
         size="md"
-        disabled={busy || loading || !isConnected || selectedVariants.length === 0}
+        disabled={busy || loading || !isConnected || (selectedVariants.length === 0 && chosenRecipes.length === 0)}
         on:click={() => queueAllForCard(true)}
       >
         {busy ? 'Sending…' : 'Send to card now'}
@@ -291,6 +378,7 @@
   }
   .lsm-mode legend { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 0 4px; }
   .lsm-mode label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+  .lsm-sub-check { padding-top: 4px; border-top: 1px solid var(--border); font-size: 12px !important; color: var(--text-secondary) !important; }
   .lsm-summary {
     display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     padding: 9px 12px; border-radius: 9px; background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12.5px;

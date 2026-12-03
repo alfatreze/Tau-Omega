@@ -16,11 +16,13 @@ use std::{
 use tau_core::ErrorCode;
 use tau_engine::{
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
+    identity,
     offline_intent::{
         IntentOpKind, IntentStatus, ObservedCardFile, ObservedHostFile, OfflineIntentRecord,
-        ReconcileExecuteReport, ReconcilePlan, ReconcileVerdict, reconcile_offline_intents,
-        sha256_file_if_exists, validate_intent_dest_rel,
+        ReconcileExecuteReport, ReconcilePlan, ReconcileVerdict, SyncPatchSpec,
+        reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
     },
+    patch,
     staging::ApprovedTempRoot,
 };
 
@@ -135,6 +137,23 @@ fn build_reconcile_plan(state: &HostState, card: &str) -> Result<ReconcilePlan, 
                 },
             );
         }
+        if let Some(spec) = &intent.patch_spec {
+            for step in &spec.steps {
+                if !observed_host.contains_key(&step.patch_path) {
+                    let (exists, bytes, sha256) =
+                        sha256_file_if_exists(Path::new(&step.patch_path));
+                    observed_host.insert(
+                        step.patch_path.clone(),
+                        ObservedHostFile {
+                            path: step.patch_path.clone(),
+                            exists,
+                            bytes,
+                            sha256,
+                        },
+                    );
+                }
+            }
+        }
     }
 
     Ok(reconcile_offline_intents(
@@ -147,6 +166,7 @@ fn build_reconcile_plan(state: &HostState, card: &str) -> Result<ReconcilePlan, 
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command(async)]
 pub fn offline_intent_queue(
     state: tauri::State<'_, HostState>,
@@ -157,6 +177,7 @@ pub fn offline_intent_queue(
     title: String,
     source_path: Option<String>,
     dest_rel_path: String,
+    patch_spec: Option<SyncPatchSpec>,
 ) -> Result<OfflineIntentRecord, TauError> {
     let clean_dest =
         validate_intent_dest_rel(&dest_rel_path).map_err(|m| err(ErrorCode::InvalidPathReference, m))?;
@@ -175,11 +196,11 @@ pub fn offline_intent_queue(
         .map(str::to_string);
 
     let expected_source_sha256 = match op_kind {
-        IntentOpKind::CopyToCard | IntentOpKind::SyncSave => {
+        IntentOpKind::CopyToCard | IntentOpKind::PatchAndCopyToCard | IntentOpKind::SyncSave => {
             let src = clean_source.as_deref().ok_or_else(|| {
                 err(
                     ErrorCode::InvalidPathReference,
-                    "A host source path is required to queue a copy or save sync.",
+                    "A host source path is required to queue a copy, patch-on-sync, or save sync.",
                 )
             })?;
             let (exists, _, sha) = sha256_file_if_exists(Path::new(src));
@@ -192,6 +213,62 @@ pub fn offline_intent_queue(
             sha
         }
         IntentOpKind::RemoveFromCard => None,
+    };
+
+    let normalized_patch_spec = if op_kind == IntentOpKind::PatchAndCopyToCard {
+        let mut spec = patch_spec.ok_or_else(|| {
+            err(
+                ErrorCode::InvalidPathReference,
+                "A patch specification is required for patch-on-sync intents.",
+            )
+        })?;
+        if spec.steps.is_empty() {
+            return Err(err(
+                ErrorCode::InvalidPathReference,
+                "Add at least one patch step before queuing patch-on-sync.",
+            ));
+        }
+        let base_src = clean_source.as_deref().unwrap_or("");
+        let base_bytes = fs::read(Path::new(base_src))?;
+        let base_name = Path::new(base_src)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("rom.bin");
+        let mut loaded: Vec<(Vec<u8>, String, patch::HeaderMode)> =
+            Vec::with_capacity(spec.steps.len());
+        for (idx, step) in spec.steps.iter_mut().enumerate() {
+            step.patch_path = step.patch_path.trim().to_string();
+            let p = Path::new(&step.patch_path);
+            if !p.is_file() {
+                return Err(err(
+                    ErrorCode::NotFound,
+                    format!("Patch file not found: {}", step.patch_path),
+                ));
+            }
+            if step.patch_name.trim().is_empty() {
+                step.patch_name = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| format!("patch_{}", idx + 1));
+            }
+            let p_bytes = fs::read(p)?;
+            step.patch_sha256 = Some(identity::compute_identity(&p_bytes, None).raw_sha256);
+            loaded.push((p_bytes, step.patch_name.clone(), step.header_mode));
+        }
+        let refs: Vec<(&[u8], &str, patch::HeaderMode)> = loaded
+            .iter()
+            .map(|(b, n, m)| (b.as_slice(), n.as_str(), *m))
+            .collect();
+        let (patched_bytes, _) =
+            patch::apply_patch_chain(&base_bytes, base_name, &refs).map_err(|e| err(ErrorCode::Io, e.0))?;
+        let out_id = identity::compute_identity(&patched_bytes, None);
+        spec.expected_output_crc32 = Some(out_id.raw_crc32);
+        spec.expected_output_sha256 = Some(out_id.raw_sha256);
+        spec.expected_output_bytes = Some(patched_bytes.len() as u64);
+        Some(spec)
+    } else {
+        None
     };
 
     let card_mounted = Path::new(&canon_card).is_dir();
@@ -234,6 +311,7 @@ pub fn offline_intent_queue(
         dest_rel_path: clean_dest,
         expected_source_sha256,
         expected_card_sha256,
+        patch_spec: normalized_patch_spec,
         status: IntentStatus::Queued,
         created_at: now,
         updated_at: now,
@@ -368,6 +446,53 @@ pub fn offline_intent_execute(
                         let copied_bytes = copy_verified(Path::new(src_path), &staged, host_sha)?;
                         copy_verified(&staged, &card_dest, host_sha)?;
                         bytes_written += copied_bytes;
+                    }
+                    IntentOpKind::PatchAndCopyToCard => {
+                        let Some(src_path) = item.intent.source_path.as_deref() else {
+                            skipped += 1;
+                            continue;
+                        };
+                        let Some(spec) = item.intent.patch_spec.as_ref() else {
+                            skipped += 1;
+                            continue;
+                        };
+                        let base_bytes = fs::read(Path::new(src_path))?;
+                        let base_name = Path::new(src_path)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("rom.bin");
+                        let mut loaded: Vec<(Vec<u8>, String, patch::HeaderMode)> =
+                            Vec::with_capacity(spec.steps.len());
+                        for step in &spec.steps {
+                            let p_bytes = fs::read(Path::new(&step.patch_path))?;
+                            loaded.push((p_bytes, step.patch_name.clone(), step.header_mode));
+                        }
+                        let refs: Vec<(&[u8], &str, patch::HeaderMode)> = loaded
+                            .iter()
+                            .map(|(b, n, m)| (b.as_slice(), n.as_str(), *m))
+                            .collect();
+                        let (patched_bytes, _) = patch::apply_patch_chain(&base_bytes, base_name, &refs)
+                            .map_err(|e| err(ErrorCode::Io, e.0))?;
+                        let actual_sha = identity::compute_identity(&patched_bytes, None).raw_sha256;
+                        if !include_conflicts
+                            && let Some(expected_out) = spec.expected_output_sha256.as_deref()
+                            && expected_out != actual_sha
+                        {
+                            return Err(err(
+                                ErrorCode::VerificationFailed,
+                                format!(
+                                    "Patched output SHA-256 drifted for {}; review before writing.",
+                                    item.intent.title
+                                ),
+                            ));
+                        }
+                        let staged = stage
+                            .resolve_rel(Path::new(&format!("patched-{idx}.bin")))
+                            .map_err(|e| err(ErrorCode::Io, e.to_string()))?;
+                        fs::write(&staged, &patched_bytes)?;
+                        fs::OpenOptions::new().write(true).open(&staged)?.sync_all()?;
+                        copy_verified(&staged, &card_dest, &actual_sha)?;
+                        bytes_written += patched_bytes.len() as u64;
                     }
                 }
                 let _ = state

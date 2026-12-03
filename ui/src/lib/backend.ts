@@ -65,6 +65,15 @@ export function onVaultScanProgress(handler: (event: VaultScanProgress) => void)
   return listen<VaultScanProgress>('tau://vault-scan-progress', (event) => handler(event.payload));
 }
 
+/** Subscribes to streaming auto-enricher progress events (`tau://vault-enrich-progress`). */
+export function onVaultEnrichProgress(
+  handler: (event: import('./generated').EnricherProgress) => void,
+) {
+  return listen<import('./generated').EnricherProgress>('tau://vault-enrich-progress', (event) =>
+    handler(event.payload),
+  );
+}
+
 /** Asks a running job to stop. It is cooperative: the engine checks between
  * units of work, so it may finish the current file before stopping. */
 export function cancelJob(jobId: string): Promise<void> {

@@ -140,6 +140,11 @@ fn make_vault_item(
         normalized_sha256: None,
         dat_verified,
         updated_at_unix: 1_700_000_000,
+        internal_id: None,
+        internal_title: None,
+        parent_rel_path: None,
+        mod_label: None,
+        is_recognized: true,
     }
 }
 

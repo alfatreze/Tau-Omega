@@ -93,8 +93,14 @@
           <strong>{it.intent.title}</strong>
           <small>
             <code>{it.intent.dest_rel_path}</code> · {it.reason}
+            {#if it.intent.op_kind === 'patch_and_copy_to_card' && it.intent.patch_spec?.steps?.length}
+              · Patches: {it.intent.patch_spec.steps.map((s) => s.patch_name).join(' + ')}
+            {/if}
           </small>
         </div>
+        {#if it.intent.op_kind === 'patch_and_copy_to_card'}
+          <Badge tone="info" size="sm">Patch on sync</Badge>
+        {/if}
         <Badge tone={TONE[it.verdict]} size="sm">{LABEL[it.verdict]}</Badge>
         <Button variant="ghost" size="xs" disabled={busy} on:click={() => dismiss(it.intent.id)}>
           Dismiss

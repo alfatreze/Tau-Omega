@@ -29,6 +29,12 @@
   import MarketplaceView from './lib/MarketplaceView.svelte';
   import LibraryView from './lib/LibraryView.svelte';
   import ActivityView from './lib/ActivityView.svelte';
+  import BitAvatar3D from './lib/BitAvatar3D.svelte';
+  import BitDrawer from './lib/BitDrawer.svelte';
+  import BitSettings from './lib/BitSettings.svelte';
+  import { activeVaultScan } from './lib/vaultScanStore';
+  import { activeVaultEnrich } from './lib/vaultEnrichStore';
+  import type { BitAvatarActivity, BitAvatarState } from './lib/bitAvatarChoreography';
   import FeedbackView from './lib/FeedbackView.svelte';
   import HelpView from './lib/HelpView.svelte';
   import AppToasts from './lib/AppToasts.svelte';
@@ -37,7 +43,6 @@
   import ManualAddSheet from './lib/ManualAddSheet.svelte';
   import CardSetupWizard from './lib/CardSetupWizard.svelte';
   import { manualAdd } from './lib/manualAddStore';
-  import { SHOW_LEGACY_TOOLS } from './lib/buildFlags';
   import { coreUpdateCount } from './lib/marketStore';
   import UpdatePlanView from './lib/UpdatePlanView.svelte';
   import SystemAlertsHost from './lib/SystemAlertsHost.svelte';
@@ -50,9 +55,10 @@
   import { refreshCoreFavoritesFromStorage } from './lib/coreFavoritesStore';
   import { refreshCoreNotesFromStorage } from './lib/coreNotesStore';
   import { refreshGameNotesFromStorage } from './lib/gameNotesStore';
+  import { refreshGameStatusFromStorage } from './lib/gameStatusStore';
   import type { CorePluginHost } from './lib/coreExtensions';
   import { get } from 'svelte/store';
-  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'marketplace' | 'library' | 'activity' | 'cores' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = '';
+  let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'marketplace' | 'library' | 'activity' | 'cores' | 'feedback' | 'help' = 'cards'; let libraryResetTick = 0; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = '';
   let backupSourcePath = ''; let backupDestPath = ''; let backupPlanResult: BackupPlan | null = null; let backupNotice = ''; let backupCapacity: CapacityCheck | null = null;
   let packageZipPath = ''; let packageCardPath = ''; let tauUpdateZip = ''; let packageManifest: PackageManifest | null = null; let packageInspectNotice = ''; let packagePlan: PackagePlan | null = null; let packagePlanNotice = ''; let packageReport: PackageReport | null = null; let packageConfirmNotice = '';
   async function inspectPackageZip() { packageManifest = null; packagePlan = null; packageReport = null; packagePlanNotice = ''; packageConfirmNotice = ''; try { packageManifest = await inspectPackage(packageZipPath); packageInspectNotice = `${packageManifest.entries.length} files found. Nothing was changed.`; } catch (error) { packageInspectNotice = `Could not read this package: ${errorMessage(error)}`; } }
@@ -72,6 +78,7 @@
       refreshCoreFavoritesFromStorage();
       refreshCoreNotesFromStorage();
       refreshGameNotesFromStorage();
+      refreshGameStatusFromStorage();
       refreshMusicFlagsFromStorage();
     });
     void feedbackInfo().then((i) => { feedbackOn = i.enabled; }, () => {});
@@ -100,8 +107,8 @@
     detectTimer = setInterval(detectChange, 3000);
   });
   // Rarely-used tools and settings live in a collapsible sidebar section; it
-  // stays open while one of its pages is showing and remembers the user's choice.
-  const moreItems = ['activity', 'compare', 'backup', 'package', 'problems', 'settings'];
+  // starts collapsed by default until the user toggles it open.
+  const moreItems = ['activity', 'settings'];
   const helpItems = ['help', 'feedback'];
   let moreOpen = false;
   function toggleMore() { moreOpen = !moreOpen; }
@@ -129,7 +136,13 @@
   $: { page; navOpen = false; }
   $: if (navOpen) tick().then(() => document.querySelector<HTMLElement>('#sidebar nav button')?.focus());
   function onWindowKey(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+      e.preventDefault();
+      bitOpen = !bitOpen;
+      return;
+    }
     if (e.key !== 'Escape') return;
+    if (bitOpen) { bitOpen = false; return; }
     if (showSwitcher) { showSwitcher = false; return; }
     if (tauUpdateZip) { tauUpdateZip = ''; return; }
     if (navOpen) { navOpen = false; navToggleEl?.focus(); }
@@ -363,7 +376,20 @@
   $: if (activeCore && !isMusicCoreAllowed(activeCore, $musicFeatures)) activeCore = audioCores[0] ?? null;
   $: if (!activeCore && audioCores.length) activeCore = audioCores[0];
   let cardTab: 'overview' | 'history' = 'overview';
-  let settingsTab: 'general' | 'appearance' | 'library' | 'sync' | 'artwork' = 'general';
+  let bitOpen = false;
+  $: sidebarBitState = (bitOpen ? 'listening' : 'idle') as BitAvatarState;
+  $: sidebarBitActivity = (
+    $activeVaultScan.running
+      ? 'scanning'
+      : $activeVaultEnrich.running
+        ? 'enriching'
+        : 'none'
+  ) as BitAvatarActivity;
+  let libraryNavPlatformId = '';
+  let libraryNavGroupKey = '';
+  let libraryNavTopTab: '' | 'platforms' | 'collections' | 'files' = '';
+  let libraryNavTick = 0;
+  let settingsTab: 'general' | 'appearance' | 'library' | 'sync' | 'artwork' | 'ai' = 'general';
   $: if (
     (page === 'workbench' && !$musicFeatures.music) ||
     (page === 'playlists' && !$musicFeatures.playlists) ||
@@ -402,7 +428,6 @@
     refreshedAt,
     refresh: forceRefresh,
     openSettings: (tab = 'sync') => {
-      moreOpen = true;
       settingsTab = tab;
       page = 'settings';
     },
@@ -459,13 +484,17 @@
       <span class="nav-label">Card</span>
     </button>
     <NavTree card={path} active={page === 'cores'} collapsed={railCollapsed} show={() => (page = 'cores')} />
-    <button class:active={page === 'library'} on:click={() => page = 'library'} title={railCollapsed ? 'Library' : undefined} aria-label="Library">
+    <button class:active={page === 'library'} on:click={() => { if (page === 'library') libraryResetTick += 1; else page = 'library'; }} title={railCollapsed ? 'Library' : undefined} aria-label="Library">
       <Icon name="squares-four" size={16} />
       <span class="nav-label">Library</span>
     </button>
     <button class:active={page === 'marketplace'} on:click={() => page = 'marketplace'} title={railCollapsed ? 'Marketplace' : undefined} aria-label="Marketplace">
       <Icon name="package" size={16} />
       <span class="nav-label">Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</span>
+    </button>
+    <button class:active={bitOpen} on:click={() => (bitOpen = !bitOpen)} title={railCollapsed ? 'Bit AI (Cmd+J)' : undefined} aria-label="Bit Assistant">
+      <BitAvatar3D size={28} state={sidebarBitState} activity={sidebarBitActivity} />
+      <span class="nav-label">Bit</span>
     </button>
     {#if railCollapsed}
       <button class:active={page === 'activity'} on:click={() => page = 'activity'} title="Activity" aria-label="Activity">
@@ -487,16 +516,10 @@
         </button>
       {/if}
     {:else}
-      <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen || moreItems.includes(page)} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen || moreItems.includes(page) ? 'open' : ''} /></button>
-      {#if moreOpen || moreItems.includes(page)}
+      <button class="nav-group" class:has-active={moreItems.includes(page)} aria-expanded={moreOpen} aria-controls="more-tools" on:click={toggleMore}><span>Tools &amp; settings</span><Icon name="caret-down" size={14} className={moreOpen ? 'open' : ''} /></button>
+      {#if moreOpen}
         <div class="nav-sub" id="more-tools">
           <button class:active={page === 'activity'} on:click={() => page = 'activity'}>Activity</button>
-          {#if SHOW_LEGACY_TOOLS}
-            <button class:active={page === 'compare'} on:click={() => page = 'compare'}>Compare cores</button>
-            <button class:active={page === 'backup'} on:click={() => page = 'backup'}>Backup</button>
-            <button class:active={page === 'package'} on:click={() => page = 'package'}>Packages</button>
-            <button class:active={page === 'problems'} on:click={() => page = 'problems'}>Problems</button>
-          {/if}
           <button class:active={page === 'settings'} on:click={() => page = 'settings'}>Settings</button>
         </div>
       {/if}
@@ -526,10 +549,10 @@
   />
   {#if page === 'cards'}
     <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
-      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { moreOpen = true; settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />
+      <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />
     </CardsView>
   {:else if page === 'workbench'}
-    <Workbench cores={cores.map((c) => ({ id: c.id, shortname: c.shortname, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable }))} cardPath={path} cardLabel={path ? cardName(path) : 'No card open'} coreLabel={activeCore ? (activeCore.shortname || activeCore.id) : ''} targets={audioCores.map((c) => ({ id: c.id, label: c.shortname || c.id, note: formatsOf(c) }))} otherTargets={otherTargets.map((c) => ({ id: c.id, label: c.shortname || c.id, note: '' }))} targetId={activeCore?.id ?? ''} chooseTarget={(id) => { const c = cores.find((x) => x.id === id); if (c) activeCore = c; }} mediaRoot={mediaRoot} playlist={activeCore?.playlist ?? null} revision={cardRevision} refreshedAt={refreshedAt} refresh={forceRefresh} openSettings={() => { moreOpen = true; settingsTab = 'sync'; page = 'settings'; }} connected={cardMounted} ejectedSafely={!!ejectedSafely && ejectedSafely === path} openHistory={openHistory} />
+    <Workbench cores={cores.map((c) => ({ id: c.id, shortname: c.shortname, platform: c.platform, media_platform: c.media_platform, library_capable: c.library_capable }))} cardPath={path} cardLabel={path ? cardName(path) : 'No card open'} coreLabel={activeCore ? (activeCore.shortname || activeCore.id) : ''} targets={audioCores.map((c) => ({ id: c.id, label: c.shortname || c.id, note: formatsOf(c) }))} otherTargets={otherTargets.map((c) => ({ id: c.id, label: c.shortname || c.id, note: '' }))} targetId={activeCore?.id ?? ''} chooseTarget={(id) => { const c = cores.find((x) => x.id === id); if (c) activeCore = c; }} mediaRoot={mediaRoot} playlist={activeCore?.playlist ?? null} revision={cardRevision} refreshedAt={refreshedAt} refresh={forceRefresh} openSettings={() => { settingsTab = 'sync'; page = 'settings'; }} connected={cardMounted} ejectedSafely={!!ejectedSafely && ejectedSafely === path} openHistory={openHistory} />
   {:else if page === 'compare'}
     <CompareView bind:leftCore bind:rightCore bind:copyReportPath {comparison} {compareNotice} {coreCopyPlan} {coreCopyCapacity} {size} {chooseFolder} {compareCores} {reviewCoreCopy} {runCoreCopy} />
   {:else if page === 'playlists'}
@@ -547,7 +570,14 @@
   {:else if page === 'marketplace'}
     <MarketplaceView card={path} {openCore} />
   {:else if page === 'library'}
-    <LibraryView openLibrarySettings={() => { moreOpen = true; settingsTab = 'library'; page = 'settings'; }} />
+    <LibraryView
+      resetTick={libraryResetTick}
+      initialPlatformId={libraryNavPlatformId}
+      initialGroupKey={libraryNavGroupKey}
+      initialTopTab={libraryNavTopTab}
+      navigateTick={libraryNavTick}
+      openLibrarySettings={() => { settingsTab = 'library'; page = 'settings'; }}
+    />
   {:else if page === 'activity'}
     <ActivityView {historyEntries} refreshHistory={loadHistory} openCards={() => (page = 'cards')} />
   {:else if page === 'feedback'}
@@ -569,11 +599,41 @@
       <div slot="library"><LibraryProvidersSettings /></div>
       <div slot="sync"><LibrarySettings openHistory={() => openHistory()} /><SyncSettings card={path} {mediaRoot} /></div>
       <div slot="artwork"><ArtworkSettings card={path} /></div>
+      <div slot="ai"><BitSettings /></div>
     </SettingsView>
   {/if}
   </div>
 </main>
 <AppToasts />
+
+<BitDrawer
+  open={bitOpen}
+  activeCard={path}
+  close={() => (bitOpen = false)}
+  openBitSettings={() => {
+    bitOpen = false;
+    settingsTab = 'ai';
+    page = 'settings';
+  }}
+  openGameInLibrary={(pid, gkey) => {
+    libraryNavTopTab = 'platforms';
+    libraryNavPlatformId = pid;
+    libraryNavGroupKey = gkey;
+    libraryNavTick += 1;
+    page = 'library';
+  }}
+  openLibraryTab={(tab) => {
+    libraryNavTopTab = tab;
+    libraryNavPlatformId = '';
+    libraryNavGroupKey = '';
+    libraryNavTick += 1;
+    page = 'library';
+  }}
+  openCardsPage={() => (page = 'cards')}
+  onCoresInstalled={async () => {
+    if (path) await openFolder();
+  }}
+/>
 
 {#if $manualAdd.open}{#key $manualAdd.initial}<ManualAddSheet card={path} initial={$manualAdd.initial} close={() => { manualAdd.set({ open: false, initial: '' }); void openFolder(); }} />{/key}{/if}
 <CardSetupWizard onConfirmed={() => { void openFolder(); }} />

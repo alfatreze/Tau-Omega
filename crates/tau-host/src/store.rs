@@ -13,6 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tau_engine::{
+    collections::{CollectionKind, LibraryCollectionRecord, SmartRule, SmartRuleMatch},
     device::DeviceKind,
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
@@ -21,11 +22,16 @@ use tau_engine::{
     library_source::{
         LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
     },
-    offline_intent::{IntentOpKind, IntentStatus, OfflineIntentRecord},
+    mod_meta::ModMetadataRecord,
+    offline_intent::{
+        IntentOpKind, IntentStatus, OfflineIntentRecord, SyncPatchRecipe, SyncPatchSpec,
+        SyncPatchStep,
+    },
     patch::{DerivationRecipe, PatchFormat},
     policy::{FieldProvenance, PolicyEntry, PolicyScope},
     save_sync::SaveSyncBaseline,
     target_pack::{CardBindingRecord, CardLayoutMode, InstalledPackRecord, PackKind},
+    trash::TrashQuarantineRecord,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -97,6 +103,46 @@ fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn migrate_mod_meta_rel(
+    tx: &rusqlite::Transaction<'_>,
+    source_id: &str,
+    old_rel: &str,
+    new_rel: &str,
+    now: i64,
+) -> Result<(), HostError> {
+    if old_rel == new_rel {
+        return Ok(());
+    }
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT metadata_json FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, old_rel],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(json) = existing {
+        let mut rec: ModMetadataRecord = serde_json::from_str(&json)?;
+        rec.rel_path = new_rel.to_string();
+        rec.updated_at_unix = now;
+        let updated_json = serde_json::to_string(&rec)?;
+        tx.execute(
+            "DELETE FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, old_rel],
+        )?;
+        tx.execute(
+            r#"
+            INSERT INTO mod_metadata (source_id, rel_path, metadata_json, updated_at)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(source_id, rel_path) DO UPDATE SET
+                metadata_json = excluded.metadata_json,
+                updated_at = excluded.updated_at
+            "#,
+            params![source_id, new_rel, updated_json, now],
+        )?;
+    }
+    Ok(())
 }
 
 impl HostStore {
@@ -368,6 +414,159 @@ impl HostStore {
             )?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 5 {
+            let has_vault_items: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='vault_items')",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap_or(0)
+                != 0;
+            if has_vault_items {
+                for (col, ddl) in [
+                    (
+                        "internal_id",
+                        "ALTER TABLE vault_items ADD COLUMN internal_id TEXT",
+                    ),
+                    (
+                        "internal_title",
+                        "ALTER TABLE vault_items ADD COLUMN internal_title TEXT",
+                    ),
+                    (
+                        "parent_rel_path",
+                        "ALTER TABLE vault_items ADD COLUMN parent_rel_path TEXT",
+                    ),
+                    (
+                        "mod_label",
+                        "ALTER TABLE vault_items ADD COLUMN mod_label TEXT",
+                    ),
+                    (
+                        "is_recognized",
+                        "ALTER TABLE vault_items ADD COLUMN is_recognized INTEGER NOT NULL DEFAULT 1",
+                    ),
+                ] {
+                    let exists: bool = conn
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('vault_items') WHERE name = ?1)",
+                            params![col],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .unwrap_or(0)
+                        != 0;
+                    if !exists {
+                        conn.execute_batch(ddl)?;
+                    }
+                }
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (5, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 6 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS mod_metadata (
+                    source_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (source_id, rel_path)
+                );
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (6, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 7 {
+            let has_intents_table: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='offline_intents')",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap_or(0)
+                != 0;
+            if has_intents_table {
+                let has_patch_spec: bool = conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('offline_intents') WHERE name = 'patch_spec_json')",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap_or(0)
+                    != 0;
+                if !has_patch_spec {
+                    conn.execute_batch(
+                        "ALTER TABLE offline_intents ADD COLUMN patch_spec_json TEXT",
+                    )?;
+                }
+            }
+
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS sync_patch_recipes (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    base_rel_path TEXT NOT NULL,
+                    platform_id TEXT,
+                    title TEXT NOT NULL,
+                    output_filename TEXT NOT NULL,
+                    steps_json TEXT NOT NULL,
+                    mod_label TEXT,
+                    version TEXT,
+                    expected_output_crc32 TEXT,
+                    expected_output_sha256 TEXT,
+                    expected_output_bytes INTEGER,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_sync_patch_recipes_base
+                    ON sync_patch_recipes (source_id, base_rel_path);
+
+                CREATE TABLE IF NOT EXISTS trash_quarantine (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    original_rel_path TEXT NOT NULL,
+                    trash_rel_path TEXT NOT NULL,
+                    platform_id TEXT,
+                    title TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    sha256 TEXT,
+                    reason TEXT NOT NULL,
+                    item_snapshot_json TEXT NOT NULL,
+                    mod_meta_snapshot_json TEXT,
+                    quarantined_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_trash_quarantined_at
+                    ON trash_quarantine (quarantined_at DESC);
+
+                CREATE TABLE IF NOT EXISTS library_collections (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT,
+                    icon TEXT,
+                    kind TEXT NOT NULL,
+                    is_builtin INTEGER NOT NULL DEFAULT 0,
+                    match_mode TEXT NOT NULL DEFAULT 'all',
+                    rules_json TEXT NOT NULL,
+                    item_keys_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (7, ?1)",
                 params![unix_now()],
             )?;
         }
@@ -777,6 +976,7 @@ impl HostStore {
     // Local Vault Cache & Non-Destructive Derivations (M2 · v0.8)
     // ---------------------------------------------------------------------
 
+    #[allow(clippy::type_complexity)]
     pub fn vault_replace_source_items(
         &self,
         source_id: &str,
@@ -784,6 +984,38 @@ impl HostStore {
     ) -> Result<(), HostError> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
+
+        // Preserve user mod links, manual platform overrides, and cached identity for unchanged rel_paths.
+        let mut preserved: std::collections::HashMap<
+            String,
+            (
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                bool,
+            ),
+        > = std::collections::HashMap::new();
+        {
+            let mut prev_stmt = tx.prepare(
+                "SELECT rel_path, platform_id, canonical_title, parent_rel_path, mod_label, is_recognized FROM vault_items WHERE source_id = ?1",
+            )?;
+            let prev_rows = prev_stmt.query_map(params![source_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)? != 0,
+                ))
+            })?;
+            for row in prev_rows.flatten() {
+                preserved.insert(row.0, (row.1, row.2, row.3, row.4, None, row.5));
+            }
+        }
+
         tx.execute(
             "DELETE FROM vault_items WHERE source_id = ?1",
             params![source_id],
@@ -794,11 +1026,31 @@ impl HostStore {
                 INSERT INTO vault_items (
                     source_id, rel_path, platform_id, title, canonical_title, region,
                     bytes, hash_method, raw_crc32, raw_sha256, normalized_crc32,
-                    normalized_sha256, dat_verified, updated_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                    normalized_sha256, dat_verified, updated_at,
+                    internal_id, internal_title, parent_rel_path, mod_label, is_recognized
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                 "#,
             )?;
             for item in items {
+                let prev = preserved.get(&item.rel_path);
+                let eff_plat = item
+                    .platform_id
+                    .as_deref()
+                    .or_else(|| prev.and_then(|p| p.0.as_deref()));
+                let eff_canon = item
+                    .canonical_title
+                    .as_deref()
+                    .or_else(|| prev.and_then(|p| p.1.as_deref()));
+                let eff_parent = item
+                    .parent_rel_path
+                    .as_deref()
+                    .or_else(|| prev.and_then(|p| p.2.as_deref()));
+                let eff_mod_label = item
+                    .mod_label
+                    .as_deref()
+                    .or_else(|| prev.and_then(|p| p.3.as_deref()));
+                let eff_recognized = item.is_recognized || prev.is_some_and(|p| p.5);
+
                 let hm = item
                     .hash_method
                     .map(|m| serde_json::to_string(&m))
@@ -806,9 +1058,9 @@ impl HostStore {
                 stmt.execute(params![
                     item.source_id,
                     item.rel_path,
-                    item.platform_id,
+                    eff_plat,
                     item.title,
-                    item.canonical_title,
+                    eff_canon,
                     item.region,
                     item.bytes as i64,
                     hm,
@@ -818,10 +1070,273 @@ impl HostStore {
                     item.normalized_sha256,
                     i64::from(item.dat_verified),
                     item.updated_at_unix,
+                    item.internal_id,
+                    item.internal_title,
+                    eff_parent,
+                    eff_mod_label,
+                    i64::from(eff_recognized),
                 ])?;
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn vault_upsert_item(&self, item: &VaultItemRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let hm = item
+            .hash_method
+            .map(|m| serde_json::to_string(&m))
+            .transpose()?;
+        conn.execute(
+            r#"
+            INSERT INTO vault_items (
+                source_id, rel_path, platform_id, title, canonical_title, region,
+                bytes, hash_method, raw_crc32, raw_sha256, normalized_crc32,
+                normalized_sha256, dat_verified, updated_at,
+                internal_id, internal_title, parent_rel_path, mod_label, is_recognized
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+            ON CONFLICT(source_id, rel_path) DO UPDATE SET
+                platform_id = COALESCE(excluded.platform_id, vault_items.platform_id),
+                title = excluded.title,
+                canonical_title = COALESCE(excluded.canonical_title, vault_items.canonical_title),
+                region = COALESCE(excluded.region, vault_items.region),
+                bytes = excluded.bytes,
+                hash_method = COALESCE(excluded.hash_method, vault_items.hash_method),
+                raw_crc32 = COALESCE(excluded.raw_crc32, vault_items.raw_crc32),
+                raw_sha256 = COALESCE(excluded.raw_sha256, vault_items.raw_sha256),
+                normalized_crc32 = COALESCE(excluded.normalized_crc32, vault_items.normalized_crc32),
+                normalized_sha256 = COALESCE(excluded.normalized_sha256, vault_items.normalized_sha256),
+                dat_verified = MAX(vault_items.dat_verified, excluded.dat_verified),
+                updated_at = excluded.updated_at,
+                internal_id = COALESCE(excluded.internal_id, vault_items.internal_id),
+                internal_title = COALESCE(excluded.internal_title, vault_items.internal_title),
+                parent_rel_path = COALESCE(excluded.parent_rel_path, vault_items.parent_rel_path),
+                mod_label = COALESCE(excluded.mod_label, vault_items.mod_label),
+                is_recognized = MAX(vault_items.is_recognized, excluded.is_recognized)
+            "#,
+            params![
+                item.source_id,
+                item.rel_path,
+                item.platform_id,
+                item.title,
+                item.canonical_title,
+                item.region,
+                item.bytes as i64,
+                hm,
+                item.raw_crc32,
+                item.raw_sha256,
+                item.normalized_crc32,
+                item.normalized_sha256,
+                i64::from(item.dat_verified),
+                item.updated_at_unix,
+                item.internal_id,
+                item.internal_title,
+                item.parent_rel_path,
+                item.mod_label,
+                i64::from(item.is_recognized),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn vault_rename_item(
+        &self,
+        source_id: &str,
+        old_rel: &str,
+        new_rel: &str,
+        new_title: &str,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        tx.execute(
+            "UPDATE vault_items SET rel_path = ?3, title = ?4, updated_at = ?5 WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, old_rel, new_rel, new_title, now],
+        )?;
+        tx.execute(
+            "UPDATE vault_items SET parent_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND parent_rel_path = ?2",
+            params![source_id, old_rel, new_rel, now],
+        )?;
+        tx.execute(
+            "UPDATE sync_patch_recipes SET base_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND base_rel_path = ?2",
+            params![source_id, old_rel, new_rel, now],
+        )?;
+        migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn vault_move_item(
+        &self,
+        source_id: &str,
+        old_rel: &str,
+        new_rel: &str,
+        new_platform_id: Option<&str>,
+        is_recognized: bool,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        tx.execute(
+            "UPDATE vault_items SET rel_path = ?3, platform_id = ?4, is_recognized = ?5, updated_at = ?6 WHERE source_id = ?1 AND rel_path = ?2",
+            params![
+                source_id,
+                old_rel,
+                new_rel,
+                new_platform_id,
+                i64::from(is_recognized),
+                now
+            ],
+        )?;
+        tx.execute(
+            "UPDATE vault_items SET parent_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND parent_rel_path = ?2",
+            params![source_id, old_rel, new_rel, now],
+        )?;
+        tx.execute(
+            "UPDATE sync_patch_recipes SET base_rel_path = ?3, platform_id = COALESCE(?4, platform_id), updated_at = ?5 WHERE source_id = ?1 AND base_rel_path = ?2",
+            params![source_id, old_rel, new_rel, new_platform_id, now],
+        )?;
+        migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn vault_delete_item_and_unlink_children(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+    ) -> Result<(Option<ModMetadataRecord>, usize), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        let meta_json: Option<String> = tx
+            .query_row(
+                "SELECT metadata_json FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+                params![source_id, rel_path],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mod_meta = meta_json
+            .map(|j| serde_json::from_str::<ModMetadataRecord>(&j))
+            .transpose()?;
+        tx.execute(
+            "DELETE FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, rel_path],
+        )?;
+        let unlinked = tx.execute(
+            "UPDATE vault_items SET parent_rel_path = NULL, updated_at = ?3 WHERE source_id = ?1 AND parent_rel_path = ?2",
+            params![source_id, rel_path, now],
+        )?;
+        tx.execute(
+            "DELETE FROM vault_items WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, rel_path],
+        )?;
+        tx.commit()?;
+        Ok((mod_meta, unlinked))
+    }
+
+    pub fn vault_set_mod_link(
+        &self,
+        source_id: &str,
+        mod_rel: &str,
+        parent_rel: Option<&str>,
+        mod_label: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let now = unix_now();
+        conn.execute(
+            "UPDATE vault_items SET parent_rel_path = ?3, mod_label = ?4, updated_at = ?5 WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, mod_rel, parent_rel, mod_label, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn vault_link_mods_batch(
+        &self,
+        source_id: &str,
+        links: &[(String, String, Option<String>)],
+    ) -> Result<usize, HostError> {
+        if links.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        let mut updated = 0usize;
+        {
+            let mut stmt = tx.prepare(
+                "UPDATE vault_items SET parent_rel_path = ?3, mod_label = ?4, updated_at = ?5 WHERE source_id = ?1 AND rel_path = ?2",
+            )?;
+            for (mod_rel, parent_rel, mod_label) in links {
+                if mod_rel == parent_rel {
+                    continue;
+                }
+                updated += stmt.execute(params![
+                    source_id,
+                    mod_rel,
+                    parent_rel,
+                    mod_label.as_deref(),
+                    now
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn vault_update_internal_meta(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+        platform_id: Option<&str>,
+        internal_id: Option<&str>,
+        internal_title: Option<&str>,
+        canonical_title: Option<&str>,
+        identity: Option<&ContentIdentity>,
+        dat_verified: bool,
+        is_recognized: bool,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let hm = identity
+            .map(|id| serde_json::to_string(&id.hash_method))
+            .transpose()?;
+        let now = unix_now();
+        conn.execute(
+            r#"
+            UPDATE vault_items SET
+                platform_id = COALESCE(?3, platform_id),
+                internal_id = COALESCE(?4, internal_id),
+                internal_title = COALESCE(?5, internal_title),
+                canonical_title = COALESCE(?6, canonical_title),
+                hash_method = COALESCE(?7, hash_method),
+                raw_crc32 = COALESCE(?8, raw_crc32),
+                raw_sha256 = COALESCE(?9, raw_sha256),
+                normalized_crc32 = COALESCE(?10, normalized_crc32),
+                normalized_sha256 = COALESCE(?11, normalized_sha256),
+                dat_verified = MAX(dat_verified, ?12),
+                is_recognized = MAX(is_recognized, ?13),
+                updated_at = ?14
+            WHERE source_id = ?1 AND rel_path = ?2
+            "#,
+            params![
+                source_id,
+                rel_path,
+                platform_id,
+                internal_id,
+                internal_title,
+                canonical_title,
+                hm,
+                identity.map(|id| id.raw_crc32.as_str()),
+                identity.map(|id| id.raw_sha256.as_str()),
+                identity.map(|id| id.normalized_crc32.as_str()),
+                identity.map(|id| id.normalized_sha256.as_str()),
+                i64::from(dat_verified),
+                i64::from(is_recognized),
+                now,
+            ],
+        )?;
         Ok(())
     }
 
@@ -880,49 +1395,70 @@ impl HostStore {
             r#"
             SELECT source_id, rel_path, platform_id, title, canonical_title, region,
                    bytes, hash_method, raw_crc32, raw_sha256, normalized_crc32,
-                   normalized_sha256, dat_verified, updated_at
+                   normalized_sha256, dat_verified, updated_at,
+                   internal_id, internal_title, parent_rel_path, mod_label, is_recognized
             FROM vault_items
             WHERE (?1 IS NULL OR platform_id = ?1)
               AND (?2 IS NULL OR lower(title) LIKE ?2 OR lower(rel_path) LIKE ?2
-                   OR lower(COALESCE(canonical_title, '')) LIKE ?2)
+                   OR lower(COALESCE(canonical_title, '')) LIKE ?2
+                   OR lower(COALESCE(internal_id, '')) LIKE ?2
+                   OR lower(COALESCE(internal_title, '')) LIKE ?2)
             ORDER BY title ASC, rel_path ASC
             "#,
         )?;
         let rows = stmt.query_map(params![platform_id, needle], |r| {
             Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, i64>(6)?,
-                r.get::<_, Option<String>>(7)?,
-                r.get::<_, Option<String>>(8)?,
-                r.get::<_, Option<String>>(9)?,
-                r.get::<_, Option<String>>(10)?,
-                r.get::<_, Option<String>>(11)?,
-                r.get::<_, i64>(12)? != 0,
-                r.get::<_, i64>(13)?,
+                (
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                ),
+                (
+                    r.get::<_, Option<String>>(10)?,
+                    r.get::<_, Option<String>>(11)?,
+                    r.get::<_, i64>(12)? != 0,
+                    r.get::<_, i64>(13)?,
+                    r.get::<_, Option<String>>(14)?,
+                    r.get::<_, Option<String>>(15)?,
+                    r.get::<_, Option<String>>(16)?,
+                    r.get::<_, Option<String>>(17)?,
+                    r.get::<_, i64>(18)? != 0,
+                ),
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
             let (
-                source_id,
-                rel_path,
-                plat,
-                title,
-                canonical_title,
-                region,
-                bytes,
-                hm_s,
-                raw_crc32,
-                raw_sha256,
-                normalized_crc32,
-                normalized_sha256,
-                dat_verified,
-                updated_at_unix,
+                (
+                    source_id,
+                    rel_path,
+                    plat,
+                    title,
+                    canonical_title,
+                    region,
+                    bytes,
+                    hm_s,
+                    raw_crc32,
+                    raw_sha256,
+                ),
+                (
+                    normalized_crc32,
+                    normalized_sha256,
+                    dat_verified,
+                    updated_at_unix,
+                    internal_id,
+                    internal_title,
+                    parent_rel_path,
+                    mod_label,
+                    is_recognized,
+                ),
             ) = row?;
             let hash_method: Option<HashMethod> =
                 hm_s.as_deref().map(serde_json::from_str).transpose()?;
@@ -941,6 +1477,11 @@ impl HostStore {
                 normalized_sha256,
                 dat_verified,
                 updated_at_unix,
+                internal_id,
+                internal_title,
+                parent_rel_path,
+                mod_label,
+                is_recognized,
             });
         }
         Ok(out)
@@ -1034,6 +1575,460 @@ impl HostStore {
             });
         }
         Ok(out)
+    }
+
+    // ---------------------------------------------------------------------
+    // Structured Mod Metadata & Patch Lineage
+    // ---------------------------------------------------------------------
+
+    pub fn mod_meta_get(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+    ) -> Result<Option<ModMetadataRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT metadata_json FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+                params![source_id, rel_path],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json) => Ok(Some(serde_json::from_str(&json)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn mod_meta_list(
+        &self,
+        source_id: Option<&str>,
+    ) -> Result<Vec<ModMetadataRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT metadata_json
+            FROM mod_metadata
+            WHERE (?1 IS NULL OR source_id = ?1)
+            ORDER BY updated_at DESC, source_id ASC, rel_path ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![source_id], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let json = row?;
+            out.push(serde_json::from_str(&json)?);
+        }
+        Ok(out)
+    }
+
+    pub fn mod_meta_upsert(&self, rec: &ModMetadataRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let mut normalized = rec.clone();
+        let now = unix_now();
+        normalized.updated_at_unix = now;
+        let json = serde_json::to_string(&normalized)?;
+        conn.execute(
+            r#"
+            INSERT INTO mod_metadata (source_id, rel_path, metadata_json, updated_at)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(source_id, rel_path) DO UPDATE SET
+                metadata_json = excluded.metadata_json,
+                updated_at = excluded.updated_at
+            "#,
+            params![normalized.source_id, normalized.rel_path, json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn mod_meta_delete(&self, source_id: &str, rel_path: &str) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM mod_metadata WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, rel_path],
+        )?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------------
+    // Virtual Patch-on-Sync Recipes, Safe Trash Quarantine & Collections
+    // ---------------------------------------------------------------------
+
+    pub fn sync_patch_recipe_upsert(&self, rec: &SyncPatchRecipe) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let steps_json = serde_json::to_string(&rec.steps)?;
+        conn.execute(
+            r#"
+            INSERT INTO sync_patch_recipes (
+                id, source_id, base_rel_path, platform_id, title, output_filename,
+                steps_json, mod_label, version, expected_output_crc32,
+                expected_output_sha256, expected_output_bytes, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            ON CONFLICT(id) DO UPDATE SET
+                source_id = excluded.source_id,
+                base_rel_path = excluded.base_rel_path,
+                platform_id = excluded.platform_id,
+                title = excluded.title,
+                output_filename = excluded.output_filename,
+                steps_json = excluded.steps_json,
+                mod_label = excluded.mod_label,
+                version = excluded.version,
+                expected_output_crc32 = excluded.expected_output_crc32,
+                expected_output_sha256 = excluded.expected_output_sha256,
+                expected_output_bytes = excluded.expected_output_bytes,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                rec.id,
+                rec.source_id,
+                rec.base_rel_path,
+                rec.platform_id,
+                rec.title,
+                rec.output_filename,
+                steps_json,
+                rec.mod_label,
+                rec.version,
+                rec.expected_output_crc32,
+                rec.expected_output_sha256,
+                rec.expected_output_bytes.map(|b| b as i64),
+                rec.created_at_unix,
+                rec.updated_at_unix,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn sync_patch_recipe_list(
+        &self,
+        source_id: Option<&str>,
+        base_rel_path: Option<&str>,
+    ) -> Result<Vec<SyncPatchRecipe>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, source_id, base_rel_path, platform_id, title, output_filename,
+                   steps_json, mod_label, version, expected_output_crc32,
+                   expected_output_sha256, expected_output_bytes, created_at, updated_at
+            FROM sync_patch_recipes
+            WHERE (?1 IS NULL OR source_id = ?1)
+              AND (?2 IS NULL OR base_rel_path = ?2)
+            ORDER BY updated_at DESC, id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![source_id, base_rel_path], |r| {
+            Ok((
+                (
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ),
+                (
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, Option<String>>(10)?,
+                    r.get::<_, Option<i64>>(11)?,
+                    r.get::<_, i64>(12)?,
+                    r.get::<_, i64>(13)?,
+                ),
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                (id, sid, base_rel_path, platform_id, title, output_filename, steps_json),
+                (mod_label, version, crc32, sha256, bytes_opt, created_at_unix, updated_at_unix),
+            ) = row?;
+            let steps: Vec<SyncPatchStep> = serde_json::from_str(&steps_json)?;
+            out.push(SyncPatchRecipe {
+                id,
+                source_id: sid,
+                base_rel_path,
+                platform_id,
+                title,
+                output_filename,
+                steps,
+                mod_label,
+                version,
+                expected_output_crc32: crc32,
+                expected_output_sha256: sha256,
+                expected_output_bytes: bytes_opt.map(|b| b.max(0) as u64),
+                created_at_unix,
+                updated_at_unix,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn sync_patch_recipe_get(&self, id: &str) -> Result<Option<SyncPatchRecipe>, HostError> {
+        let mut all = self.sync_patch_recipe_list(None, None)?;
+        Ok(all.drain(..).find(|r| r.id == id))
+    }
+
+    pub fn sync_patch_recipe_delete(&self, id: &str) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute("DELETE FROM sync_patch_recipes WHERE id = ?1", params![id])?;
+        Ok(changed > 0)
+    }
+
+    pub fn trash_insert(
+        &self,
+        record: &TrashQuarantineRecord,
+        item_snapshot_json: &str,
+        mod_meta_snapshot_json: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            r#"
+            INSERT INTO trash_quarantine (
+                id, source_id, original_rel_path, trash_rel_path, platform_id, title,
+                bytes, sha256, reason, item_snapshot_json, mod_meta_snapshot_json, quarantined_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            ON CONFLICT(id) DO UPDATE SET
+                trash_rel_path = excluded.trash_rel_path,
+                reason = excluded.reason,
+                quarantined_at = excluded.quarantined_at
+            "#,
+            params![
+                record.id,
+                record.source_id,
+                record.original_rel_path,
+                record.trash_rel_path,
+                record.platform_id,
+                record.title,
+                record.bytes as i64,
+                record.sha256,
+                record.reason,
+                item_snapshot_json,
+                mod_meta_snapshot_json,
+                record.quarantined_at_unix,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn trash_list(
+        &self,
+        source_id: Option<&str>,
+    ) -> Result<Vec<TrashQuarantineRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, source_id, original_rel_path, trash_rel_path, platform_id, title,
+                   bytes, sha256, reason, quarantined_at
+            FROM trash_quarantine
+            WHERE (?1 IS NULL OR source_id = ?1)
+            ORDER BY quarantined_at DESC, id DESC
+            "#,
+        )?;
+        let rows = stmt.query_map(params![source_id], |r| {
+            Ok(TrashQuarantineRecord {
+                id: r.get(0)?,
+                source_id: r.get(1)?,
+                original_rel_path: r.get(2)?,
+                trash_rel_path: r.get(3)?,
+                platform_id: r.get(4)?,
+                title: r.get(5)?,
+                bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                sha256: r.get(7)?,
+                reason: r.get(8)?,
+                quarantined_at_unix: r.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn trash_get_full(
+        &self,
+        id: &str,
+    ) -> Result<Option<(TrashQuarantineRecord, String, Option<String>)>, HostError> {
+        let conn = self.lock_conn()?;
+        let row = conn
+            .query_row(
+                r#"
+                SELECT id, source_id, original_rel_path, trash_rel_path, platform_id, title,
+                       bytes, sha256, reason, quarantined_at, item_snapshot_json, mod_meta_snapshot_json
+                FROM trash_quarantine
+                WHERE id = ?1
+                "#,
+                params![id],
+                |r| {
+                    Ok((
+                        TrashQuarantineRecord {
+                            id: r.get(0)?,
+                            source_id: r.get(1)?,
+                            original_rel_path: r.get(2)?,
+                            trash_rel_path: r.get(3)?,
+                            platform_id: r.get(4)?,
+                            title: r.get(5)?,
+                            bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                            sha256: r.get(7)?,
+                            reason: r.get(8)?,
+                            quarantined_at_unix: r.get(9)?,
+                        },
+                        r.get::<_, String>(10)?,
+                        r.get::<_, Option<String>>(11)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn trash_delete(&self, id: &str) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute("DELETE FROM trash_quarantine WHERE id = ?1", params![id])?;
+        Ok(changed > 0)
+    }
+
+    pub fn collection_list(&self) -> Result<Vec<LibraryCollectionRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, name, description, icon, kind, is_builtin, match_mode,
+                   rules_json, item_keys_json, created_at, updated_at
+            FROM library_collections
+            ORDER BY is_builtin DESC, name ASC, id ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)? != 0,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, i64>(9)?,
+                r.get::<_, i64>(10)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                id,
+                name,
+                description,
+                icon,
+                kind_s,
+                is_builtin,
+                match_s,
+                rules_json,
+                keys_json,
+                created_at_unix,
+                updated_at_unix,
+            ) = row?;
+            let kind = match kind_s.trim_matches('"') {
+                "smart" => CollectionKind::Smart,
+                _ => CollectionKind::Manual,
+            };
+            let match_mode = match match_s.trim_matches('"') {
+                "any" => SmartRuleMatch::Any,
+                _ => SmartRuleMatch::All,
+            };
+            let rules: Vec<SmartRule> = serde_json::from_str(&rules_json)?;
+            let item_keys: Vec<String> = serde_json::from_str(&keys_json)?;
+            out.push(LibraryCollectionRecord {
+                id,
+                name,
+                description,
+                icon,
+                kind,
+                is_builtin,
+                match_mode,
+                rules,
+                item_keys,
+                created_at_unix,
+                updated_at_unix,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn collection_upsert(&self, rec: &LibraryCollectionRecord) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let kind_s = match rec.kind {
+            CollectionKind::Manual => "manual",
+            CollectionKind::Smart => "smart",
+        };
+        let match_s = match rec.match_mode {
+            SmartRuleMatch::All => "all",
+            SmartRuleMatch::Any => "any",
+        };
+        let rules_json = serde_json::to_string(&rec.rules)?;
+        let keys_json = serde_json::to_string(&rec.item_keys)?;
+        conn.execute(
+            r#"
+            INSERT INTO library_collections (
+                id, name, description, icon, kind, is_builtin, match_mode,
+                rules_json, item_keys_json, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                description = excluded.description,
+                icon = excluded.icon,
+                kind = excluded.kind,
+                is_builtin = excluded.is_builtin,
+                match_mode = excluded.match_mode,
+                rules_json = excluded.rules_json,
+                item_keys_json = excluded.item_keys_json,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                rec.id,
+                rec.name,
+                rec.description,
+                rec.icon,
+                kind_s,
+                i64::from(rec.is_builtin),
+                match_s,
+                rules_json,
+                keys_json,
+                rec.created_at_unix,
+                rec.updated_at_unix,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn collection_delete(&self, id: &str) -> Result<bool, HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute(
+            "DELETE FROM library_collections WHERE id = ?1 AND is_builtin = 0",
+            params![id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn collection_set_members(
+        &self,
+        id: &str,
+        item_keys: &[String],
+    ) -> Result<Option<LibraryCollectionRecord>, HostError> {
+        let now = unix_now();
+        let keys_json = serde_json::to_string(item_keys)?;
+        {
+            let conn = self.lock_conn()?;
+            let changed = conn.execute(
+                "UPDATE library_collections SET item_keys_json = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, keys_json, now],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+        }
+        Ok(self.collection_list()?.into_iter().find(|c| c.id == id))
     }
 
     // ---------------------------------------------------------------------
@@ -1378,6 +2373,7 @@ impl HostStore {
         let conn = self.lock_conn()?;
         let op_s = match intent.op_kind {
             IntentOpKind::CopyToCard => "copy_to_card",
+            IntentOpKind::PatchAndCopyToCard => "patch_and_copy_to_card",
             IntentOpKind::RemoveFromCard => "remove_from_card",
             IntentOpKind::SyncSave => "sync_save",
         };
@@ -1386,13 +2382,18 @@ impl HostStore {
             IntentStatus::Applied => "applied",
             IntentStatus::Dismissed => "dismissed",
         };
+        let patch_spec_json = intent
+            .patch_spec
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         conn.execute(
             r#"
             INSERT INTO offline_intents (
                 id, card_key, card_label, target_id, op_kind, title, source_path,
-                dest_rel_path, expected_source_sha256, expected_card_sha256, status,
-                created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                dest_rel_path, expected_source_sha256, expected_card_sha256, patch_spec_json,
+                status, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
             ON CONFLICT(id) DO UPDATE SET
                 card_key = excluded.card_key,
                 card_label = excluded.card_label,
@@ -1403,6 +2404,7 @@ impl HostStore {
                 dest_rel_path = excluded.dest_rel_path,
                 expected_source_sha256 = excluded.expected_source_sha256,
                 expected_card_sha256 = excluded.expected_card_sha256,
+                patch_spec_json = excluded.patch_spec_json,
                 status = excluded.status,
                 updated_at = excluded.updated_at
             "#,
@@ -1417,6 +2419,7 @@ impl HostStore {
                 intent.dest_rel_path,
                 intent.expected_source_sha256,
                 intent.expected_card_sha256,
+                patch_spec_json,
                 status_s,
                 intent.created_at,
                 intent.updated_at,
@@ -1439,8 +2442,8 @@ impl HostStore {
         let mut stmt = conn.prepare(
             r#"
             SELECT id, card_key, card_label, target_id, op_kind, title, source_path,
-                   dest_rel_path, expected_source_sha256, expected_card_sha256, status,
-                   created_at, updated_at
+                   dest_rel_path, expected_source_sha256, expected_card_sha256,
+                   patch_spec_json, status, created_at, updated_at
             FROM offline_intents
             WHERE (?1 IS NULL OR card_key = ?1)
               AND (?2 IS NULL OR status = ?2)
@@ -1449,7 +2452,7 @@ impl HostStore {
         )?;
         let rows = stmt.query_map(params![card_key, status_filter], |r| {
             let op_s: String = r.get(4)?;
-            let status_s: String = r.get(10)?;
+            let status_s: String = r.get(11)?;
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -1461,9 +2464,10 @@ impl HostStore {
                 r.get::<_, String>(7)?,
                 r.get::<_, Option<String>>(8)?,
                 r.get::<_, Option<String>>(9)?,
+                r.get::<_, Option<String>>(10)?,
                 status_s,
-                r.get::<_, i64>(11)?,
                 r.get::<_, i64>(12)?,
+                r.get::<_, i64>(13)?,
             ))
         })?;
 
@@ -1480,10 +2484,15 @@ impl HostStore {
                 dest_rel_path,
                 expected_source_sha256,
                 expected_card_sha256,
+                patch_spec_json,
                 status_s,
                 created_at,
                 updated_at,
             ) = row?;
+            let patch_spec: Option<SyncPatchSpec> = patch_spec_json
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?;
             out.push(OfflineIntentRecord {
                 id,
                 card_key,
@@ -1495,6 +2504,7 @@ impl HostStore {
                 dest_rel_path,
                 expected_source_sha256,
                 expected_card_sha256,
+                patch_spec,
                 status: parse_intent_status(&status_s)?,
                 created_at,
                 updated_at,
@@ -1531,6 +2541,7 @@ impl HostStore {
 fn parse_intent_op(s: &str) -> Result<IntentOpKind, HostError> {
     match s.trim_matches('"') {
         "copy_to_card" => Ok(IntentOpKind::CopyToCard),
+        "patch_and_copy_to_card" => Ok(IntentOpKind::PatchAndCopyToCard),
         "remove_from_card" => Ok(IntentOpKind::RemoveFromCard),
         "sync_save" => Ok(IntentOpKind::SyncSave),
         other => Err(HostError::InvalidState(format!(
@@ -1774,6 +2785,11 @@ mod tests {
                     normalized_sha256: Some("abc".into()),
                     dat_verified: true,
                     updated_at_unix: 1000,
+                    internal_id: None,
+                    internal_title: None,
+                    parent_rel_path: None,
+                    mod_label: None,
+                    is_recognized: true,
                 }],
             )
             .unwrap();

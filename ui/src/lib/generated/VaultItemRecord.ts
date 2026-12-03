@@ -4,4 +4,4 @@ import type { HashMethod } from "./HashMethod";
 /**
  * Cached cross-device library vault item persisted in SQLite (`M2 · v0.8`).
  */
-export type VaultItemRecord = { source_id: string, rel_path: string, platform_id: string | null, title: string, canonical_title: string | null, region: string | null, bytes: number, hash_method: HashMethod | null, raw_crc32: string | null, raw_sha256: string | null, normalized_crc32: string | null, normalized_sha256: string | null, dat_verified: boolean, updated_at_unix: number, };
+export type VaultItemRecord = { source_id: string, rel_path: string, platform_id: string | null, title: string, canonical_title: string | null, region: string | null, bytes: number, hash_method: HashMethod | null, raw_crc32: string | null, raw_sha256: string | null, normalized_crc32: string | null, normalized_sha256: string | null, dat_verified: boolean, updated_at_unix: number, internal_id: string | null, internal_title: string | null, parent_rel_path: string | null, mod_label: string | null, is_recognized: boolean, };

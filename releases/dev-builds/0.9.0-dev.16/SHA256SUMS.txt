@@ -1,0 +1,1 @@
+f17edfc2301c5e25a7e52e5b38722d6c75b28d31b36400fe0167829038c9a109  Tau Omega.app/Contents/MacOS/tau-omega
