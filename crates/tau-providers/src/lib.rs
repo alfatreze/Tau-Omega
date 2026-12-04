@@ -3,10 +3,11 @@
 pub mod lookup;
 pub mod metadata;
 
+pub mod intake;
 pub mod transfer;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::Path,
@@ -301,6 +302,8 @@ pub struct ScanRules {
     pub choices: Choices,
     /// What game databases have said about files of this source, by path (D-041).
     pub matches: BTreeMap<String, Recorded>,
+    /// Files an import left out of a linked folder (D-042).
+    pub kept_out: BTreeSet<String>,
 }
 
 impl Default for ScanRules {
@@ -310,6 +313,7 @@ impl Default for ScanRules {
             catalog: tau_modules::catalog(),
             choices: Choices::default(),
             matches: BTreeMap::new(),
+            kept_out: BTreeSet::new(),
         }
     }
 }
@@ -386,40 +390,19 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        // Documents, pictures, saves and loose audio are not worth opening.
-        if !self.rules.may_list(&rel) {
+        if self.rules.kept_out.contains(&rel) || !self.rules.may_list(&rel) {
             self.emit_throttled();
             return Ok(());
         }
         self.progress.current_file = Some(rel.clone());
 
-        let header_hint = self.rules.catalog.header_hint(&rel);
-
-        // Read up to 64 KiB header slice to identify internal codes/titles and ambiguous binary dumps.
-        let header_info = fs::File::open(path).ok().and_then(|mut f| {
-            let mut buf = vec![0u8; (len as usize).min(65536)];
-            if buf.is_empty() {
-                return None;
-            }
-            let n = f.read(&mut buf).ok()?;
-            rom_header::inspect_rom_header(&buf[..n], header_hint.as_deref())
-        });
-
-        let inside = filetypes::archive_names(path);
-        let evidence = Evidence {
-            database: self.rules.known(&rel, path).map(|m| m.system.as_str()),
-            header: header_info.as_ref().and_then(|h| h.platform_id.as_deref()),
-            inside: inside.as_deref(),
-        };
-        let verdict = self
-            .rules
-            .catalog
-            .resolve_with(&rel, &evidence, &self.rules.choices);
-        if !self
-            .rules
-            .catalog
-            .is_listed(&rel, &verdict, inside.as_deref())
-        {
+        let Evaluation {
+            verdict,
+            header: header_info,
+            left_out,
+            ..
+        } = evaluate(self.rules, &rel, path, len);
+        if left_out.is_some() {
             self.emit_throttled();
             return Ok(());
         }
@@ -445,6 +428,57 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         });
         self.emit_throttled();
         Ok(())
+    }
+}
+
+/// What reading a file says about it: the one step a library scan and an import share.
+#[derive(Debug, Clone)]
+pub struct Evaluation {
+    pub verdict: filetypes::Verdict,
+    pub header: Option<rom_header::RomHeaderInfo>,
+    /// The names inside a ZIP.
+    pub inside: Option<Vec<String>>,
+    /// Why it is no game to list.
+    pub left_out: Option<filetypes::LeftOut>,
+}
+
+/// Judges the file at `path`, known to the rules as `rel`.
+pub fn evaluate(rules: &ScanRules, rel: &str, path: &Path, len: u64) -> Evaluation {
+    let by_name = rules.catalog.resolve(rel, None, &rules.choices);
+    // Documents, pictures, saves and loose audio are not worth opening.
+    if !rules.may_list(rel) {
+        return Evaluation {
+            left_out: rules.catalog.left_out(rel, &by_name, None),
+            verdict: by_name,
+            header: None,
+            inside: None,
+        };
+    }
+    let hint = rules.catalog.header_hint(rel);
+    // Up to 64 KiB identify internal codes and titles, and files their name cannot settle.
+    let header = fs::File::open(path).ok().and_then(|mut f| {
+        let mut buf = vec![0u8; (len as usize).min(65536)];
+        if buf.is_empty() {
+            return None;
+        }
+        let n = f.read(&mut buf).ok()?;
+        rom_header::inspect_rom_header(&buf[..n], hint.as_deref())
+    });
+    let inside = filetypes::archive_names(path);
+    let verdict = rules.catalog.resolve_with(
+        rel,
+        &Evidence {
+            database: rules.known(rel, path).map(|m| m.system.as_str()),
+            header: header.as_ref().and_then(|h| h.platform_id.as_deref()),
+            inside: inside.as_deref(),
+        },
+        &rules.choices,
+    );
+    Evaluation {
+        left_out: rules.catalog.left_out(rel, &verdict, inside.as_deref()),
+        verdict,
+        header,
+        inside,
     }
 }
 

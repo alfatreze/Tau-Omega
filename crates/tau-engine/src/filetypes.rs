@@ -176,6 +176,18 @@ impl Choices {
     }
 }
 
+/// Why a file is no game to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftOut {
+    /// A document, picture, save, patch or playlist.
+    Document,
+    /// Audio nothing puts in a system.
+    Audio,
+    /// A type no system or core uses.
+    Unused,
+    NoGameInZip,
+}
+
 /// Why a file was filed where it was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Basis {
@@ -439,17 +451,33 @@ impl Catalog {
     /// Whether a file belongs in a list of games, once everything about it is known: its type is one a system or core
     /// uses (or something else filed it), and a ZIP holds something that could be a game. `inside` as in [`Evidence`].
     pub fn is_listed(&self, rel_path: &str, verdict: &Verdict, inside: Option<&[String]>) -> bool {
+        self.left_out(rel_path, verdict, inside).is_none()
+    }
+
+    /// Why a file stays out of a list of games, when it does.
+    pub fn left_out(
+        &self,
+        rel_path: &str,
+        verdict: &Verdict,
+        inside: Option<&[String]>,
+    ) -> Option<LeftOut> {
+        let ext = extension_of(rel_path);
         if !self.may_be_game(rel_path, verdict) {
-            return false;
+            return Some(if AUDIO.contains(&ext.as_str()) {
+                LeftOut::Audio
+            } else {
+                LeftOut::Document
+            });
         }
         if matches!(verdict.basis, Some(Basis::Choice | Basis::Database)) {
-            return true;
+            return None;
         }
-        let ext = extension_of(rel_path);
         if CONTAINERS.contains(&ext.as_str()) {
-            return inside.is_none_or(|names| self.holds_game(names, verdict.system.as_deref()));
+            return inside
+                .filter(|names| !self.holds_game(names, verdict.system.as_deref()))
+                .map(|_| LeftOut::NoGameInZip);
         }
-        verdict.system.is_some() || !self.claimants(&ext).is_empty()
+        (verdict.system.is_none() && self.claimants(&ext).is_empty()).then_some(LeftOut::Unused)
     }
 
     /// False only when every file in an archive is plainly something else. Unfamiliar names count as possible games:

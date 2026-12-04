@@ -78,6 +78,7 @@ pub fn rules(state: &HostState, source_id: &str) -> Result<ScanRules, TauError> 
         catalog: catalog(state)?,
         choices: Choices(state.store.file_system_choices(source_id).map_err(io)?),
         matches: state.store.database_matches(source_id).map_err(io)?,
+        kept_out: Default::default(),
     })
 }
 
