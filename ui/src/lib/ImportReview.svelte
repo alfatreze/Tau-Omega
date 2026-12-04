@@ -13,7 +13,7 @@
 
   /** Files already dropped or picked; without them the first step asks. */
   export let paths: string[] = [];
-  /** A system the user had picked before opening the import. */
+  /** A system the user had picked before opening the import, for the files that need one. */
   export let preferSystem = '';
   /** Opens with a new library folder as the destination. */
   export let startNewLibrary = false;
@@ -118,7 +118,8 @@
       const scan = await importScan(session, paths);
       found = scan.found;
       systems = {};
-      if (preferSystem) for (const f of found) if (selectable(f) && f.group !== 'other' && f.group !== 'system_file') systems[f.id] = preferSystem;
+      // A system picked beforehand answers for the files with none of their own; what the evidence says stands.
+      if (preferSystem) for (const f of found) if (f.group === 'needs_you') systems[f.id] = preferSystem;
       ticked = new Set(found.filter((f) => f.group === 'certain' || f.group === 'likely' || (preferSystem && f.group === 'needs_you')).map((f) => f.id));
       openGroups = new Set<Group>(['needs_you']);
       openClusters = new Set();
