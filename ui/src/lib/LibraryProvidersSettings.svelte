@@ -2,7 +2,8 @@
   // Settings -> Library: manage configured local folders, remote RomM server, and future providers.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { Badge, Button, Icon, ToggleSwitch } from '@ui';
+  import { Badge, Button, Icon, Select, ToggleSwitch } from '@ui';
+  import { readImportDefaults, saveImportDefaults, type ImportDefaults } from './importDefaults';
   import { errorMessage } from './backend';
   import {
     librarySourcesDelete,
@@ -41,6 +42,18 @@
     prefetch_artwork: false,
   };
   let enrichNotice = '';
+  let importDefaults: ImportDefaults = { handling: 'ask', library: '' };
+  let importNotice = '';
+
+  async function setImportDefault(change: Partial<ImportDefaults>) {
+    importDefaults = { ...importDefaults, ...change };
+    try {
+      await saveImportDefaults(importDefaults);
+      importNotice = 'Import choice saved.';
+    } catch (err) {
+      importNotice = `Could not save: ${errorMessage(err)}`;
+    }
+  }
 
   let rommName = 'Home RomM';
   let rommUrl = '';
@@ -111,6 +124,7 @@
   }
 
   onMount(() => {
+    void readImportDefaults().then((saved) => (importDefaults = saved));
     void loadSources();
   });
 
@@ -281,6 +295,34 @@
     {/if}
   </section>
 
+  <section class="lps-card" aria-labelledby="lps-import-title" data-testid="lps-import">
+    <div class="lps-head">
+      <div>
+        <h2 id="lps-import-title">When importing</h2>
+        <p class="lps-sub">What an import suggests for your original files. You can still change it each time, and nothing happens before you confirm.</p>
+      </div>
+    </div>
+    <div class="lps-import">
+      <label>
+        <span>Original files</span>
+        <Select ariaLabel="Original files when importing" value={importDefaults.handling} on:change={(e) => setImportDefault({ handling: e.currentTarget.value as ImportDefaults['handling'] })}>
+          <option value="ask">Ask every time</option>
+          <option value="copy">Copy into the library</option>
+          <option value="move">Move into the library</option>
+          <option value="link">Leave in place</option>
+        </Select>
+      </label>
+      <label>
+        <span>Library folder</span>
+        <Select ariaLabel="Default library folder for imports" value={importDefaults.library} on:change={(e) => setImportDefault({ library: e.currentTarget.value })}>
+          <option value="">The first one</option>
+          {#each sources.filter((s) => s.kind === 'local_vault') as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+        </Select>
+      </label>
+    </div>
+    {#if importNotice}<p class="lps-notice" role="status">{importNotice}</p>{/if}
+  </section>
+
   <section class="lps-card" aria-labelledby="lps-remote-title">
     <div class="lps-head">
       <div>
@@ -424,6 +466,8 @@
 </div>
 
 <style>
+  .lps-import { display: flex; gap: 16px; flex-wrap: wrap; }
+  .lps-import label { display: grid; gap: 4px; font-size: 12px; }
   .lps { display: grid; gap: 14px; max-width: 820px; }
   .lps-card {
     padding: 20px 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card);

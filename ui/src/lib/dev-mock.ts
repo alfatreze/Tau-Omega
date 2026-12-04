@@ -848,6 +848,63 @@ function inspectMockTarget(card: string, binding: import('./generated').CardBind
   };
 }
 
+/** Import review (D-042): a mixed folder when a folder is chosen, loose files otherwise. */
+let mockFoundFiles: import('./generated').Found[] = [];
+let mockImported: { source: string; rel: string }[] = [];
+
+function mockFound(paths: string[]): import('./generated').Found[] {
+  type F = import('./generated').Found;
+  const make = (id: number, path: string, rel: string, root: string | null, group: F['group'], why: F['why'], system: string | null, more: Partial<F> = {}): F =>
+    ({ id, path, rel, root, bytes: 524_288, modified: 1, system, group, why, detail: null, with: null, ...more });
+  if (paths.every((p) => p.startsWith('/mock/'))) {
+    mockFoundFiles = paths.map((p, id) => {
+      const name = p.slice('/mock/'.length);
+      const known = /\.(gba|gb|gbc|nds|nes|sfc)$/i.exec(name)?.[1].toLowerCase() ?? null;
+      return make(id, p, name, null, known ? 'likely' : 'needs_you', known ? 'ending' : 'no_system', known === 'sfc' ? 'snes' : known);
+    });
+    return mockFoundFiles;
+  }
+  const root = paths[0];
+  const at = (id: number, rel: string, group: F['group'], why: F['why'], system: string | null, more: Partial<F> = {}) =>
+    make(id, `${root}/${rel}`, `Mixed/${rel}`, root, group, why, system, more);
+  mockFoundFiles = [
+    at(0, 'gba/Alpha.gba', 'certain', 'contents', 'gba'),
+    at(1, 'gba/Beta.gba', 'certain', 'contents', 'gba'),
+    at(2, 'loose/Gamma.nds', 'likely', 'ending', 'nds'),
+    at(3, 'loose/Gamma.sav', 'likely', 'companion', 'nds', { with: 2 }),
+    at(4, 'dump/one.bin', 'needs_you', 'no_system', null),
+    at(5, 'dump/two.bin', 'needs_you', 'no_system', null),
+    at(6, 'old/Delta.gba', 'already_have', 'duplicate', 'gba', { detail: 'Local ROMs: gba/Delta.gba' }),
+    at(7, 'bios/gba_bios.bin', 'system_file', 'system_file', 'gba'),
+    at(8, 'cd/Disc.cue', 'disc', 'disc_set', 'psx'),
+    at(9, 'cd/Disc.bin', 'disc', 'disc_set', 'psx', { with: 8 }),
+    at(10, 'readme.txt', 'other', 'document', null),
+  ];
+  return mockFoundFiles;
+}
+
+function mockImportPlan(a: any): import('./generated').ImportPlan {
+  const decisions = a.decisions as import('./generated').Decision[];
+  const destination = a.destination as import('./generated').Destination | null;
+  const folder = destination?.kind === 'new_folder' ? destination.value : destination ? (mockLibrarySources.find((x) => x.id === destination.value)?.location ?? null) : null;
+  const steps: import('./generated').Step[] = [];
+  const refused: import('./generated').Refusal[] = [];
+  const taken = new Map(decisions.map((d) => [d.id, d]));
+  for (const f of mockFoundFiles) if (f.with !== null && taken.has(f.with)) taken.set(f.id, { ...taken.get(f.with)!, id: f.id });
+  for (const d of taken.values()) {
+    const f = mockFoundFiles.find((x) => x.id === d.id)!;
+    const system = d.system ?? f.system ?? (f.group === 'system_file' ? 'bios' : null);
+    const refuse = (reason: string) => refused.push({ id: f.id, path: f.path, reason });
+    if (d.handling === 'link' && !f.root) { refuse('Single files cannot be left in place.'); continue; }
+    if (!system) { refuse('Choose a system first.'); continue; }
+    const name = f.rel.split('/').pop()!;
+    steps.push({ id: f.id, from: f.path, handling: d.handling, system, to: d.handling === 'link' ? f.rel : `${system}/${name}`, root: d.handling === 'link' ? f.root : null, bytes: f.bytes, renamed: false, already: false, remember: !!d.system });
+  }
+  const linking = steps.some((s) => s.handling === 'link');
+  const kept_out = linking ? mockFoundFiles.filter((f) => f.root && !steps.some((s) => s.id === f.id && s.handling === 'link')).map((f) => ({ root: f.root!, rel_path: f.rel.replace(/^Mixed\//, '') })) : [];
+  return { token: JSON.stringify([decisions, destination]), destination, folder, steps, refused, kept_out, bytes_to_write: steps.filter((s) => s.handling !== 'link').reduce((n, s) => n + s.bytes, 0) };
+}
+
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
   get_recent_cards: () => {
@@ -2124,6 +2181,40 @@ const handlers: Record<string, (args: any) => unknown> = {
       added.push(rec);
     }
     return added;
+  },
+  import_scan: (a) => {
+    const paths = Array.isArray(a.paths) ? a.paths.map(String) : [];
+    return { session: String(a.session), found: mockFound(paths) };
+  },
+  import_cancel: () => null,
+  import_plan: (a) => mockImportPlan(a),
+  import_execute: (a) => {
+    const plan = mockImportPlan(a);
+    if (String(a.token) !== plan.token) throw { code: 'E_PLAN', message: 'The files changed since the plan was made.' };
+    const report = { job: 'mock-import-1', copied: 0, moved: 0, linked: 0, already: 0, failed: [] as string[], sources: [] as string[] };
+    const wanted = a.destination as import('./generated').Destination | null;
+    let library = wanted?.kind === 'library' ? wanted.value : '';
+    if (wanted?.kind === 'new_folder') {
+      library = `local-import-${mockLibrarySources.length + 1}`;
+      mockLibrarySources = [...mockLibrarySources, { ...mockLibrarySources[0], id: library, kind: 'local_vault', name: wanted.value.split('/').pop() ?? 'Library', location: wanted.value, enabled: true }];
+    }
+    mockImported = [];
+    for (const s of plan.steps) {
+      if (s.handling === 'link') report.linked++;
+      else if (s.handling === 'move') report.moved++;
+      else report.copied++;
+      const sid = s.handling === 'link' ? 'local-default' : library;
+      if (!report.sources.includes(sid)) report.sources.push(sid);
+      const [rec] = handlers.vault_import_files({ sourceId: sid, sourcePaths: [s.from], targetPlatformId: s.system }) as import('./generated').VaultItemRecord[];
+      mockImported.push({ source: sid, rel: rec.rel_path });
+    }
+    return report;
+  },
+  import_undo: () => {
+    const removed = mockImported.length;
+    mockVaultItems = mockVaultItems.filter((x) => !mockImported.some((m) => m.source === x.source_id && m.rel === x.rel_path));
+    mockImported = [];
+    return { removed, restored: 0, unlinked: 0, left: [] };
   },
   vault_link_mod: (a) => {
     const sid = String(a.sourceId);

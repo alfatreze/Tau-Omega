@@ -34,6 +34,7 @@
   import LibraryPlatformDetail from './LibraryPlatformDetail.svelte';
   import LibraryCollectionsView from './LibraryCollectionsView.svelte';
   import LibraryFilesView from './LibraryFilesView.svelte';
+  import ImportReview from './ImportReview.svelte';
   import {
     ALL_CATALOG_PLATFORMS,
     normalizePlatformIdForCoreMatch,
@@ -130,6 +131,8 @@
   }
 
   let showRommForm = false;
+  /** Open from first-time setup; kept outside it, since a first import ends the setup screen. */
+  let importOpen = false;
   let rommName = 'Home RomM';
   let rommUrl = '';
   let rommUser = '';
@@ -656,6 +659,17 @@
           </div>
         </article>
 
+        <article class="setup-card" data-testid="setup-import-card">
+          <div class="setup-card-icon"><Icon name="download-simple" size={22} /></div>
+          <div class="setup-card-body">
+            <h2>Import into a new library</h2>
+            <p>For a mixed folder: see what Omega finds, choose what comes in, then copy, move or leave the files in place.</p>
+          </div>
+          <div class="setup-card-actions">
+            <Button variant="secondary" size="md" on:click={() => (importOpen = true)}>Import files…</Button>
+          </div>
+        </article>
+
         <article class="setup-card" data-testid="setup-romm-card">
           <div class="setup-card-icon"><Icon name="desktop-tower" size={22} /></div>
           <div class="setup-card-body">
@@ -1005,6 +1019,10 @@
     {/if}
   {/if}
 </section>
+
+{#if importOpen}
+  <ImportReview startNewLibrary onChanged={loadAll} onClose={() => (importOpen = false)} />
+{/if}
 
 <style>
   .libv { display: flex; flex-direction: column; gap: 18px; }

@@ -953,3 +953,16 @@ export const bitQueueToCard = (args: {
   targetDevice: string;
   groupKeys: string[];
 }) => invoke<number>('bit_queue_to_card', args);
+
+/* ---------------- Import review (D-042) ---------------- */
+
+export interface ImportScan { session: string; found: import('./generated').Found[] }
+export interface ImportReport { job: string; copied: number; moved: number; linked: number; already: number; failed: string[]; sources: string[] }
+export interface UndoReport { removed: number; restored: number; unlinked: number; left: string[] }
+export const importScan = (session: string, paths: string[]) => invoke<ImportScan>('import_scan', { session, paths });
+export const importCancel = (session: string) => invoke<void>('import_cancel', { session });
+export const importPlan = (session: string, decisions: import('./generated').Decision[], destination: import('./generated').Destination | null) =>
+  invoke<import('./generated').ImportPlan>('import_plan', { session, decisions, destination });
+export const importExecute = (session: string, decisions: import('./generated').Decision[], destination: import('./generated').Destination | null, token: string) =>
+  invoke<ImportReport>('import_execute', { session, decisions, destination, token });
+export const importUndo = (job: string) => invoke<UndoReport>('import_undo', { job });

@@ -3,6 +3,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import LibraryDatabaseCheck from './LibraryDatabaseCheck.svelte';
   import LibrarySystemRow from './LibrarySystemRow.svelte';
+  import ImportReview from './ImportReview.svelte';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
@@ -14,7 +15,6 @@
   import {
     vaultExecuteReorganize,
     vaultIdentifyInternal,
-    vaultImportFiles,
     vaultLinkMod,
     vaultMoveToPlatform,
     vaultSetSystem,
@@ -207,32 +207,12 @@
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
-  async function importFromPicker() {
-    if (!activeSourceId) {
-      onNotice('Add a Local ROM folder source first before importing files.');
-      return;
-    }
-    try {
-      const picked = await open({
-        multiple: true,
-        directory: false,
-        title: 'Import ROMs or files into Library',
-      });
-      if (!picked) return;
-      const paths = Array.isArray(picked) ? picked : [picked];
-      if (!paths.length) return;
-      busy = true;
-      const added = await vaultImportFiles(activeSourceId, paths, importPlat || null);
-      await onChanged();
-      onNotice(`Imported ${added.length} ${added.length === 1 ? 'file' : 'files'} into your library.`);
-      if (enricherConfig?.run_after_import) {
-        void startVaultEnrich({ sourceId: activeSourceId, onComplete: onChanged });
-      }
-    } catch (err) {
-      onNotice(`Import failed: ${errorMessage(err)}`);
-    } finally {
-      busy = false;
-    }
+  /** The files an open import review starts from; null while it is closed. */
+  let importing: string[] | null = null;
+
+  async function enrichImported(ids: string[]) {
+    if (!enricherConfig?.run_after_import) return;
+    for (const sourceId of ids) await startVaultEnrich({ sourceId, onComplete: onChanged });
   }
 
   const offDrop = onFileDrop((e) => {
@@ -246,18 +226,8 @@
     }
     if (e.type === 'drop') {
       dragging = false;
-      if (!activeSourceId || !e.paths.length) return;
-      busy = true;
-      void vaultImportFiles(activeSourceId, e.paths, importPlat || null)
-        .then(async (added) => {
-          await onChanged();
-          onNotice(`Imported ${added.length} dropped ${added.length === 1 ? 'file' : 'files'}.`);
-          if (enricherConfig?.run_after_import) {
-            void startVaultEnrich({ sourceId: activeSourceId, onComplete: onChanged });
-          }
-        })
-        .catch((err) => onNotice(`Drop import failed: ${errorMessage(err)}`))
-        .finally(() => (busy = false));
+      if (importing || !e.paths.length) return;
+      importing = e.paths;
     }
   });
   onDestroy(offDrop);
@@ -594,8 +564,8 @@
     <div class="lfv-drop-copy">
       <Icon name="download-simple" size={20} className="lfv-drop-ic" />
       <div>
-        <strong>Drop ROMs here or import files</strong>
-        <small> tau inspects internal ROM headers &amp; file extensions automatically, flags unrecognized files, and lets you move or reorganize folders safely.</small>
+        <strong>Drop files or folders here, or import them</strong>
+        <small>You see what Omega found, and what it will do, before anything changes.</small>
       </div>
     </div>
     <div class="lfv-drop-ctrls">
@@ -608,9 +578,9 @@
           {/each}
         </Select>
       </label>
-      <Button variant="primary" size="sm" disabled={busy || !activeSourceId} on:click={importFromPicker}>
+      <Button variant="primary" size="sm" disabled={busy} on:click={() => (importing = [])}>
         <Icon name="plus" size={13} />
-        Import files…
+        Import…
       </Button>
       <Button variant="secondary" size="sm" disabled={busy || !activeSourceId} on:click={() => (databaseCheckOpen = true)}>
         <Icon name="check" size={13} />
@@ -1141,6 +1111,10 @@
       </Button>
     </svelte:fragment>
   </Modal>
+{/if}
+
+{#if importing}
+  <ImportReview paths={importing} preferSystem={importPlat} {onChanged} onImported={enrichImported} onClose={() => (importing = null)} />
 {/if}
 
 {#if databaseCheckOpen}
