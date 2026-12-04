@@ -6,7 +6,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt, fs,
     path::Path,
     sync::Mutex,
@@ -711,6 +711,28 @@ impl HostStore {
             )?;
             tx.commit()?;
         }
+
+        if current.unwrap_or(0) < 12 {
+            // Imports (D-042): files kept out of a linked folder's list, and the record each import can be undone from.
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS kept_out (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                );
+                CREATE TABLE IF NOT EXISTS import_jobs (
+                    id TEXT PRIMARY KEY,
+                    created_at INTEGER NOT NULL,
+                    job_json TEXT NOT NULL
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (12, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -1329,8 +1351,52 @@ impl HostStore {
             "DELETE FROM database_matches WHERE source_id = ?1",
             params![id],
         )?;
+        tx.execute("DELETE FROM kept_out WHERE source_id = ?1", params![id])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Files of one source an import kept out of its list.
+    pub fn kept_out(&self, source_id: &str) -> Result<BTreeSet<String>, HostError> {
+        let conn = self.lock_conn()?;
+        let paths = conn
+            .prepare("SELECT path FROM kept_out WHERE source_id = ?1")?
+            .query_map(params![source_id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(paths)
+    }
+
+    pub fn kept_out_set(&self, source_id: &str, path: &str, out: bool) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let sql = if out {
+            "INSERT OR IGNORE INTO kept_out (source_id, path) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM kept_out WHERE source_id = ?1 AND path = ?2"
+        };
+        conn.execute(sql, params![source_id, path])?;
+        Ok(())
+    }
+
+    /// Writes the record of one import, replacing it as the import goes on.
+    pub fn import_job_save(&self, id: &str, job_json: &str) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO import_jobs (id, created_at, job_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET job_json = excluded.job_json",
+            params![id, unix_now(), job_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn import_job(&self, id: &str) -> Result<Option<String>, HostError> {
+        let conn = self.lock_conn()?;
+        Ok(conn
+            .query_row(
+                "SELECT job_json FROM import_jobs WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     /// What game databases have said about files of one source, by path.

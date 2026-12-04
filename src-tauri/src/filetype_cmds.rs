@@ -62,7 +62,7 @@ pub fn learn_cores(state: &HostState, card: &Path, tree: &[PlatformNode]) {
     }
 }
 
-fn catalog(state: &HostState) -> Result<Catalog, TauError> {
+pub fn catalog(state: &HostState) -> Result<Catalog, TauError> {
     let mut catalog = tau_modules::catalog();
     for json in state.store.kv_list(CORES).map_err(io)?.values() {
         if let Ok(seen) = serde_json::from_str::<Observed>(json) {
@@ -78,7 +78,7 @@ pub fn rules(state: &HostState, source_id: &str) -> Result<ScanRules, TauError> 
         catalog: catalog(state)?,
         choices: Choices(state.store.file_system_choices(source_id).map_err(io)?),
         matches: state.store.database_matches(source_id).map_err(io)?,
-        kept_out: Default::default(),
+        kept_out: state.store.kept_out(source_id).map_err(io)?,
     })
 }
 
