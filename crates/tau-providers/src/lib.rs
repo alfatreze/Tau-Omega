@@ -3,6 +3,8 @@
 pub mod lookup;
 pub mod metadata;
 
+pub mod transfer;
+
 use std::{
     collections::BTreeMap,
     fs,

@@ -2414,21 +2414,23 @@ pub fn vault_import_files(
                 .system
         });
         let folder = resolved_plat.as_deref().unwrap_or("unrecognized");
-        let rel_path = format!("{folder}/{fname}");
-        let dest_abs = root.join(validate_rel_path(&rel_path)?);
-        if let Some(parent) = dest_abs.parent() {
-            fs::create_dir_all(parent).map_err(|e| TauError {
-                code: ErrorCode::Io,
-                message: e.to_string(),
-            })?;
-        }
-        if src_path != dest_abs {
-            fs::copy(src_path, &dest_abs).map_err(|e| TauError {
+        // Never over another file: a different one of the same name gets a number.
+        let dest_dir = root.join(validate_rel_path(folder)?);
+        let placed = tau_providers::transfer::copy_into(src_path, &dest_dir, &fname).map_err(|e| {
+            TauError {
                 code: ErrorCode::Io,
                 message: format!("Failed importing {fname}: {e}"),
-            })?;
+            }
+        })?;
+        let rel_path = format!("{folder}/{}", placed.name);
+        if !placed.written
+            && let Ok(there) = find_vault_item(&state, &src.id, &rel_path)
+        {
+            imported.push(there);
+            continue;
         }
-        let bytes = fs::metadata(&dest_abs).map(|m| m.len()).unwrap_or(0);
+        let bytes = placed.bytes;
+        let fname = placed.name;
         let title = Path::new(&fname)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
