@@ -193,6 +193,14 @@ pub fn builtin_providers() -> Vec<ProviderDescriptor> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LocalVaultAdapter;
 
+/// A file a scan saw and did not list, so nothing disappears without a word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unlisted {
+    pub rel_path: String,
+    /// None when an import kept it out of the list.
+    pub left_out: Option<filetypes::LeftOut>,
+}
+
 impl LocalVaultAdapter {
     /// Streams live folder/file progress and supports cooperative Pause / Resume / Cancel.
     pub fn list_items_with_progress<F>(
@@ -200,8 +208,23 @@ impl LocalVaultAdapter {
         config: &LibrarySourceConfig,
         control: Option<&VaultScanControl>,
         rules: &ScanRules,
-        mut on_progress: F,
+        on_progress: F,
     ) -> Result<Vec<LibraryItemSummary>, String>
+    where
+        F: FnMut(&LocalVaultWalkProgress),
+    {
+        self.walk_source(config, control, rules, on_progress)
+            .map(|(items, _)| items)
+    }
+
+    /// The same scan, also giving the files it did not list.
+    pub fn walk_source<F>(
+        &self,
+        config: &LibrarySourceConfig,
+        control: Option<&VaultScanControl>,
+        rules: &ScanRules,
+        mut on_progress: F,
+    ) -> Result<(Vec<LibraryItemSummary>, Vec<Unlisted>), String>
     where
         F: FnMut(&LocalVaultWalkProgress),
     {
@@ -256,6 +279,7 @@ impl LocalVaultAdapter {
                 ..LocalVaultWalkProgress::default()
             },
             out: Vec::new(),
+            unlisted: Vec::new(),
             last_emit: Instant::now(),
             on_progress: &mut on_progress,
         };
@@ -272,7 +296,8 @@ impl LocalVaultAdapter {
         }
 
         walk.out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        Ok(walk.out)
+        walk.unlisted.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+        Ok((walk.out, walk.unlisted))
     }
 }
 
@@ -352,6 +377,7 @@ struct WalkState<'a, F: FnMut(&LocalVaultWalkProgress)> {
     control: Option<&'a VaultScanControl>,
     progress: LocalVaultWalkProgress,
     out: Vec<LibraryItemSummary>,
+    unlisted: Vec<Unlisted>,
     last_emit: Instant,
     on_progress: &'a mut F,
 }
@@ -372,6 +398,11 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         }
     }
 
+    fn leave(&mut self, rel_path: String, left_out: Option<filetypes::LeftOut>) {
+        self.unlisted.push(Unlisted { rel_path, left_out });
+        self.emit_throttled();
+    }
+
     fn emit_force(&mut self) {
         self.last_emit = Instant::now();
         (self.on_progress)(&self.progress);
@@ -390,8 +421,14 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        if self.rules.kept_out.contains(&rel) || !self.rules.may_list(&rel) {
-            self.emit_throttled();
+        if self.rules.kept_out.contains(&rel) {
+            self.leave(rel, None);
+            return Ok(());
+        }
+        if !self.rules.may_list(&rel) {
+            let by_name = self.rules.catalog.resolve(&rel, None, &self.rules.choices);
+            let why = self.rules.catalog.left_out(&rel, &by_name, None);
+            self.leave(rel, Some(why.unwrap_or(filetypes::LeftOut::Unused)));
             return Ok(());
         }
         self.progress.current_file = Some(rel.clone());
@@ -403,7 +440,7 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             ..
         } = evaluate(self.rules, &rel, path, len);
         if left_out.is_some() {
-            self.emit_throttled();
+            self.leave(rel, left_out);
             return Ok(());
         }
         let resolved_plat = verdict.system;

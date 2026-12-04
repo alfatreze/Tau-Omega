@@ -851,6 +851,7 @@ function inspectMockTarget(card: string, binding: import('./generated').CardBind
 /** Import review (D-042): a mixed folder when a folder is chosen, loose files otherwise. */
 let mockFoundFiles: import('./generated').Found[] = [];
 let mockImported: { source: string; rel: string }[] = [];
+let mockUnlisted = queryEmptyLibrary() ? [] : [{ rel_path: 'snes/Left out.sfc', why: 'kept_out' }, { rel_path: 'gba/manual.pdf', why: 'document' }];
 
 function mockFound(paths: string[]): import('./generated').Found[] {
   type F = import('./generated').Found;
@@ -2181,6 +2182,11 @@ const handlers: Record<string, (args: any) => unknown> = {
       added.push(rec);
     }
     return added;
+  },
+  vault_unlisted: () => (mockUnlisted.length ? [{ source_id: 'local-default', total: mockUnlisted.length, files: mockUnlisted }] : []),
+  vault_bring_back: (a) => {
+    mockUnlisted = mockUnlisted.filter((f) => f.rel_path !== String(a.relPath));
+    return null;
   },
   import_scan: (a) => {
     const paths = Array.isArray(a.paths) ? a.paths.map(String) : [];

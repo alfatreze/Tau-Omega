@@ -4,6 +4,7 @@
   import LibraryDatabaseCheck from './LibraryDatabaseCheck.svelte';
   import LibrarySystemRow from './LibrarySystemRow.svelte';
   import ImportReview from './ImportReview.svelte';
+  import LibraryUnlisted from './LibraryUnlisted.svelte';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
@@ -600,6 +601,8 @@
       </Button>
     </div>
   </div>
+
+  <LibraryUnlisted {sources} {items} {onChanged} />
 
   <div class="lfv-bar">
     <div class="lfv-seg" role="group" aria-label="File view">

@@ -92,6 +92,17 @@ const ok = (msg) => {
   await review.waitFor({ state: 'hidden' });
   ok('an import reports what it did and can be undone');
 
+  const unlisted = p.locator('[data-testid="library-unlisted-count"]');
+  assert.match(await unlisted.innerText(), /2 other files not listed\./);
+  await unlisted.getByRole('button', { name: 'Show why' }).click();
+  const list = p.locator('[data-testid="library-unlisted"]');
+  assert.match(await list.innerText(), /manual\.pdf\s+Document, picture, save or playlist/);
+  await list.getByRole('button', { name: 'Bring back snes/Left out.sfc' }).click();
+  await list.getByText('snes/Left out.sfc').waitFor({ state: 'hidden' });
+  await button('Done').click();
+  assert.match(await unlisted.innerText(), /1 other file not listed\./);
+  ok('files a scan did not list are counted, explained and, if left out by an import, brought back');
+
   // A dropped file opens the same review; a single file cannot be left in place.
   await p.evaluate(() => {
     const data = new DataTransfer();

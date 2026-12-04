@@ -278,8 +278,8 @@ pub fn vault_scan_source(
 
     let rules = filetype_cmds::rules(&state, &source.id)?;
     let mut latest_walk = tau_providers::LocalVaultWalkProgress::default();
-    let items = LocalVaultAdapter
-        .list_items_with_progress(&source, Some(&control), &rules, |wp| {
+    let (items, unlisted) = LocalVaultAdapter
+        .walk_source(&source, Some(&control), &rules, |wp| {
             latest_walk = wp.clone();
             let (active_ms, _) = active_elapsed_and_pause_for(&scan_key);
             let eta_seconds = if wp.top_dirs_done >= 1
@@ -510,6 +510,8 @@ pub fn vault_scan_source(
             code: ErrorCode::Io,
             message: e.to_string(),
         })?;
+
+    filetype_cmds::unlisted_save(&state, &source.id, &unlisted)?;
 
     // Auto-link high-confidence mods/hacks/translations while respecting prior manual links.
     if let Ok(saved) = state.store.vault_list_items(None, None) {

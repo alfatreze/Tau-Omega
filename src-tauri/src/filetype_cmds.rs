@@ -12,10 +12,30 @@ use tau_engine::{
     plugin::MatchSubject,
     rom_header::{self, RomHeaderInfo},
 };
-use tau_providers::ScanRules;
+use tau_providers::{ScanRules, Unlisted};
 
 /// Cores seen on any card, by core id, so filing does not depend on which card is in.
 const CORES: &str = "filetypes.cores";
+
+/// What the last scan of each library folder saw and did not list.
+const UNLISTED: &str = "vault.unlisted";
+/// Most names kept per folder; the count is of all of them.
+const MAX_UNLISTED: usize = 5_000;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct UnlistedFile {
+    pub rel_path: String,
+    /// `kept_out`, `document`, `audio`, `unused` or `zip_no_game`.
+    pub why: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct UnlistedFiles {
+    #[serde(default)]
+    pub source_id: String,
+    pub total: u32,
+    pub files: Vec<UnlistedFile>,
+}
 
 fn io(e: impl std::fmt::Display) -> TauError {
     TauError {
@@ -244,6 +264,77 @@ pub fn suggest(state: &HostState, source_id: &str) -> Result<Vec<Suggestion>, Ta
     ))
 }
 
+pub fn unlisted_save(
+    state: &HostState,
+    source_id: &str,
+    unlisted: &[Unlisted],
+) -> Result<(), TauError> {
+    let mut files: Vec<UnlistedFile> = unlisted
+        .iter()
+        .map(|u| UnlistedFile {
+            rel_path: u.rel_path.clone(),
+            why: match u.left_out {
+                None => "kept_out",
+                Some(filetypes::LeftOut::Document) => "document",
+                Some(filetypes::LeftOut::Audio) => "audio",
+                Some(filetypes::LeftOut::Unused) => "unused",
+                Some(filetypes::LeftOut::NoGameInZip) => "zip_no_game",
+            }
+            .into(),
+        })
+        .collect();
+    // What the user left out comes first, so a long list never hides it.
+    files.sort_by_key(|f| f.why != "kept_out");
+    let total = files.len() as u32;
+    files.truncate(MAX_UNLISTED);
+    let kept = UnlistedFiles {
+        source_id: source_id.to_string(),
+        total,
+        files,
+    };
+    let json = serde_json::to_string(&kept).map_err(io)?;
+    state.store.kv_set(UNLISTED, source_id, &json).map_err(io)
+}
+
+/// What the last scan of each library folder on this computer did not list.
+pub fn unlisted(state: &HostState) -> Result<Vec<UnlistedFiles>, TauError> {
+    let sources = state.store.library_source_list().map_err(io)?;
+    let mut out = Vec::new();
+    for source in sources {
+        let Some(json) = state.store.kv_get(UNLISTED, &source.id).map_err(io)? else {
+            continue;
+        };
+        if let Ok(kept) = serde_json::from_str::<UnlistedFiles>(&json)
+            && kept.total > 0
+        {
+            out.push(kept);
+        }
+    }
+    Ok(out)
+}
+
+/// Lets a file an import left out be listed again from the next scan.
+pub fn bring_back(state: &HostState, source_id: &str, rel_path: &str) -> Result<(), TauError> {
+    state
+        .store
+        .kept_out_set(source_id, rel_path, false)
+        .map_err(io)
+}
+
+#[tauri::command(async)]
+pub fn vault_unlisted(state: tauri::State<'_, HostState>) -> Result<Vec<UnlistedFiles>, TauError> {
+    unlisted(&state)
+}
+
+#[tauri::command(async)]
+pub fn vault_bring_back(
+    state: tauri::State<'_, HostState>,
+    source_id: String,
+    rel_path: String,
+) -> Result<(), TauError> {
+    bring_back(&state, &source_id, &rel_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +473,45 @@ mod tests {
         set_system(&state, "s", "tapes/a.tap", None).unwrap();
         let got = crate::vault_cmds::identify_internal(&state, None, "s", "tapes/a.tap").unwrap();
         assert_eq!(got.item.platform_id.as_deref(), Some("zxspectrum"));
+    }
+
+    #[test]
+    fn a_scan_says_what_it_did_not_list_and_a_kept_out_file_can_come_back() {
+        let root = ApprovedTempRoot::new_in_system_temp("unlisted").unwrap();
+        put(root.path(), "gb/Mario.gb", "mario");
+        put(root.path(), "gb/Left.gb", "left");
+        put(root.path(), "gb/manual.pdf", "words");
+        let state = HostState::new(HostStore::open_in_memory().unwrap());
+        let source: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v",
+            "location": root.path().to_string_lossy(), "enabled": true,
+            "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        state.store.library_source_upsert(&source).unwrap();
+        state.store.kept_out_set("s", "gb/Left.gb", true).unwrap();
+        let scan = || {
+            let rules = rules(&state, "s").unwrap();
+            let (items, skipped) = tau_providers::LocalVaultAdapter
+                .walk_source(&source, None, &rules, |_| {})
+                .unwrap();
+            unlisted_save(&state, "s", &skipped).unwrap();
+            items.len()
+        };
+        assert_eq!(scan(), 1);
+        let kept = unlisted(&state).unwrap().remove(0);
+        let said: Vec<(&str, &str)> = kept
+            .files
+            .iter()
+            .map(|f| (f.rel_path.as_str(), f.why.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [("gb/Left.gb", "kept_out"), ("gb/manual.pdf", "document")]
+        );
+        bring_back(&state, "s", "gb/Left.gb").unwrap();
+        assert_eq!(scan(), 2);
+        assert_eq!(unlisted(&state).unwrap()[0].total, 1);
     }
 }

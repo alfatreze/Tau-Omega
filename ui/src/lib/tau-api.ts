@@ -970,3 +970,8 @@ export const importDatabasePlan = (session: string) => invoke<DatabasePlan>('imp
 /** Matches a review's files against game databases; gives the files as they are grouped afterwards. */
 export const importDatabaseCheck = (session: string, refresh: boolean) =>
   invoke<{ report: DatabaseReport; found: import('./generated').Found[] }>('import_database_check', { session, refresh });
+
+export interface UnlistedFiles { source_id: string; total: number; files: { rel_path: string; why: string }[] }
+/** What the last scan of each library folder saw and did not list. */
+export const vaultUnlisted = () => invoke<UnlistedFiles[]>('vault_unlisted');
+export const vaultBringBack = (sourceId: string, relPath: string) => invoke<void>('vault_bring_back', { sourceId, relPath });
