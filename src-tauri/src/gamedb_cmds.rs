@@ -67,10 +67,17 @@ pub struct DatabaseReport {
     pub failed: Vec<String>,
 }
 
+/// A file to be matched, and the systems it could belong to.
+pub struct Subject {
+    pub path: PathBuf,
+    pub systems: BTreeSet<String>,
+    /// The system it is filed under now.
+    pub current: Option<String>,
+}
+
 struct Candidate {
     item: VaultItemRecord,
-    path: PathBuf,
-    systems: BTreeSet<String>,
+    subject: Subject,
 }
 
 struct Work {
@@ -81,24 +88,32 @@ struct Work {
 }
 
 impl Work {
-    fn files(&self) -> BTreeSet<&'static DbFile> {
-        self.candidates
-            .iter()
-            .flat_map(|c| &c.systems)
-            .flat_map(|s| gamedb::files_for(s))
-            .collect()
+    fn subjects(&self) -> impl Iterator<Item = &Subject> + Clone {
+        self.candidates.iter().map(|c| &c.subject)
     }
+}
+
+fn lists<'a>(subjects: impl Iterator<Item = &'a Subject>) -> BTreeSet<&'static DbFile> {
+    subjects
+        .flat_map(|c| &c.systems)
+        .flat_map(|s| gamedb::files_for(s))
+        .collect()
 }
 
 /// The systems a file could belong to: the one it is filed under and those that claim its type (for a ZIP, the types
 /// inside it).
-fn could_be(rules: &ScanRules, item: &VaultItemRecord, path: &Path) -> BTreeSet<String> {
-    let names = filetypes::archive_names(path).unwrap_or_else(|| vec![item.rel_path.clone()]);
+pub fn could_be(
+    rules: &ScanRules,
+    rel: &str,
+    current: Option<&str>,
+    path: &Path,
+) -> BTreeSet<String> {
+    let names = filetypes::archive_names(path).unwrap_or_else(|| vec![rel.to_string()]);
     names
         .iter()
         .flat_map(|name| rules.catalog.claimants(&filetypes::extension_of(name)))
         .map(str::to_string)
-        .chain(item.platform_id.as_deref().map(platforms::canonical_id))
+        .chain(current.map(platforms::canonical_id))
         .filter(|s| gamedb::files_for(s).next().is_some())
         .collect()
 }
@@ -126,15 +141,17 @@ fn gather(state: &HostState, source_id: &str) -> Result<Work, TauError> {
         if !path.is_file() || rules.known(&item.rel_path, &path).is_some() {
             continue;
         }
-        let systems = could_be(&rules, &item, &path);
+        let current = item.platform_id.clone();
+        let systems = could_be(&rules, &item.rel_path, current.as_deref(), &path);
         if systems.is_empty() {
             without_database += 1;
         } else {
-            candidates.push(Candidate {
-                item,
+            let subject = Subject {
                 path,
                 systems,
-            });
+                current,
+            };
+            candidates.push(Candidate { item, subject });
         }
     }
     Ok(Work {
@@ -145,14 +162,18 @@ fn gather(state: &HostState, source_id: &str) -> Result<Work, TauError> {
     })
 }
 
-pub fn plan(state: &HostState, cache: &Path, source_id: &str) -> Result<DatabasePlan, TauError> {
-    let work = gather(state, source_id)?;
-    Ok(DatabasePlan {
+/// What checking these files would use.
+pub fn needs<'a>(
+    state: &HostState,
+    cache: &Path,
+    subjects: impl Iterator<Item = &'a Subject> + Clone,
+    without_database: u32,
+) -> DatabasePlan {
+    DatabasePlan {
         enabled: database_consent(state).is_some(),
-        files: work.candidates.len() as u32,
-        without_database: work.without_database,
-        databases: work
-            .files()
+        files: subjects.clone().count() as u32,
+        without_database,
+        databases: lists(subjects)
             .into_iter()
             .map(|f| DatabaseNeed {
                 platform_id: f.system.into(),
@@ -162,7 +183,12 @@ pub fn plan(state: &HostState, cache: &Path, source_id: &str) -> Result<Database
                 downloaded: cache_path(cache, f).is_file(),
             })
             .collect(),
-    })
+    }
+}
+
+pub fn plan(state: &HostState, cache: &Path, source_id: &str) -> Result<DatabasePlan, TauError> {
+    let work = gather(state, source_id)?;
+    Ok(needs(state, cache, work.subjects(), work.without_database))
 }
 
 fn database_consent(state: &HostState) -> Option<DatabaseConsent> {
@@ -187,22 +213,21 @@ fn prints(path: &Path) -> Vec<Fingerprint> {
     identity::fingerprints(file).unwrap_or_default()
 }
 
-/// Downloads the lists that are missing (all of them again with `refresh`) and checks the files against them.
-pub fn run(
+/// Downloads the lists that are missing (all of them again with `refresh`) and matches the files against them on this
+/// computer. Gives, for each file, what the lists said; the counts go into `report`.
+pub fn check(
     state: &HostState,
     cache: &Path,
-    source_id: &str,
+    subjects: &[&Subject],
     refresh: bool,
     fetch: impl Fn(DatabaseConsent, &Path, &DbFile) -> Result<PathBuf, TauError>,
-) -> Result<DatabaseReport, TauError> {
+    report: &mut DatabaseReport,
+) -> Result<Vec<Option<Recorded>>, TauError> {
     let consent = database_consent(state).ok_or_else(|| TauError {
         code: ErrorCode::InvalidPathReference,
         message: "Turn on game databases first.".into(),
     })?;
-    let work = gather(state, source_id)?;
-    let mut report = DatabaseReport::default();
-    let hashed: Vec<(Vec<Fingerprint>, (u64, i64))> = work
-        .candidates
+    let hashed: Vec<(Vec<Fingerprint>, (u64, i64))> = subjects
         .iter()
         .map(|c| {
             let seen = fs::metadata(&c.path)
@@ -216,7 +241,7 @@ pub fn run(
 
     // The hits of every list, with the list they came from. No-Intro sorts first, so its titles win.
     let mut hits: BTreeMap<Fingerprint, Vec<(&'static DbFile, gamedb::Hit)>> = BTreeMap::new();
-    let mut files: Vec<&DbFile> = work.files().into_iter().collect();
+    let mut files: Vec<&DbFile> = lists(subjects.iter().copied()).into_iter().collect();
     files.sort_by_key(|f| (f.set, f.name));
     for file in files {
         let mut path = cache_path(cache, file);
@@ -242,41 +267,60 @@ pub fn run(
         }
     }
 
-    for (candidate, (prints, (bytes, modified))) in work.candidates.into_iter().zip(hashed) {
-        let found: Vec<&(&DbFile, gamedb::Hit)> = prints
-            .iter()
-            .filter_map(|p| hits.get(p))
-            .flatten()
-            .filter(|(f, _)| candidate.systems.contains(f.system))
-            .collect();
-        if found.is_empty() {
-            continue;
+    Ok(subjects
+        .iter()
+        .zip(hashed)
+        .map(|(subject, (prints, (bytes, modified)))| {
+            let found: Vec<&(&DbFile, gamedb::Hit)> = prints
+                .iter()
+                .filter_map(|p| hits.get(p))
+                .flatten()
+                .filter(|(f, _)| subject.systems.contains(f.system))
+                .collect();
+            if found.is_empty() {
+                return None;
+            }
+            let systems: BTreeSet<&str> = found.iter().map(|(f, _)| f.system).collect();
+            let Some(system) = gamedb::decide(&systems, subject.current.as_deref()) else {
+                report.unsure += 1;
+                return None;
+            };
+            let (file, hit) = found.iter().find(|(f, _)| f.system == system)?;
+            Some(Recorded {
+                system: system.to_string(),
+                title: hit.title.clone(),
+                rom_name: hit.rom_name.clone(),
+                set: file.set.label().to_string(),
+                bytes,
+                modified,
+            })
+        })
+        .collect())
+}
+
+/// Checks the files of a library folder and files and names those found.
+pub fn run(
+    state: &HostState,
+    cache: &Path,
+    source_id: &str,
+    refresh: bool,
+    fetch: impl Fn(DatabaseConsent, &Path, &DbFile) -> Result<PathBuf, TauError>,
+) -> Result<DatabaseReport, TauError> {
+    let work = gather(state, source_id)?;
+    let mut report = DatabaseReport::default();
+    let subjects: Vec<&Subject> = work.subjects().collect();
+    let results = check(state, cache, &subjects, refresh, fetch, &mut report)?;
+    for (candidate, found) in work.candidates.into_iter().zip(results) {
+        if let Some(found) = found {
+            record(
+                state,
+                &work.source,
+                &work.rules,
+                candidate.item,
+                found,
+                &mut report,
+            )?;
         }
-        let systems: BTreeSet<&str> = found.iter().map(|(f, _)| f.system).collect();
-        let current = candidate.item.platform_id.as_deref();
-        let Some(system) = gamedb::decide(&systems, current) else {
-            report.unsure += 1;
-            continue;
-        };
-        let Some((file, hit)) = found.iter().find(|(f, _)| f.system == system) else {
-            continue;
-        };
-        let recorded = Recorded {
-            system: system.to_string(),
-            title: hit.title.clone(),
-            rom_name: hit.rom_name.clone(),
-            set: file.set.label().to_string(),
-            bytes,
-            modified,
-        };
-        record(
-            state,
-            &work.source,
-            &work.rules,
-            candidate.item,
-            recorded,
-            &mut report,
-        )?;
     }
     Ok(report)
 }
@@ -325,7 +369,7 @@ fn record(
     Ok(())
 }
 
-fn cache_root(app: &tauri::AppHandle) -> Result<PathBuf, TauError> {
+pub fn cache_root(app: &tauri::AppHandle) -> Result<PathBuf, TauError> {
     use tauri::Manager as _;
     app.path().app_cache_dir().map_err(io)
 }

@@ -2187,6 +2187,18 @@ const handlers: Record<string, (args: any) => unknown> = {
     return { session: String(a.session), found: mockFound(paths) };
   },
   import_cancel: () => null,
+  import_database_plan: () => {
+    const plan = handlers.game_database_plan({ sourceId: '' }) as object;
+    return { ...plan, files: mockFoundFiles.filter((f) => f.group === 'likely' || f.group === 'needs_you').length };
+  },
+  import_database_check: () => {
+    if (!mockEnricherConfig.use_game_databases) throw new Error('Turn on game databases first.');
+    const hit = mockFoundFiles.find((f) => f.group === 'needs_you');
+    if (!hit) return { report: { matches: [], checked: 0, matched: 0, refiled: 0, unsure: 0, downloaded: 0, failed: [] }, found: mockFoundFiles };
+    mockFoundFiles = mockFoundFiles.map((f) => (f.id === hit.id ? { ...f, group: 'certain', why: 'database', system: 'snes', detail: 'One (World)' } : f));
+    const matches = [{ rel_path: hit.rel, title: 'One (World)', platform_id: 'snes', set: 'No-Intro' }];
+    return { report: { matches, checked: 3, matched: 1, refiled: 1, unsure: 0, downloaded: 1, failed: [] }, found: mockFoundFiles };
+  },
   import_plan: (a) => mockImportPlan(a),
   import_execute: (a) => {
     const plan = mockImportPlan(a);

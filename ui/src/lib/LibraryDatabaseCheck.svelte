@@ -13,7 +13,11 @@
     type DatabaseReport,
   } from './tau-api';
 
-  export let sourceId: string;
+  export let sourceId = '';
+  /** What is checked: a library folder, unless told otherwise (an import review checks its own files). */
+  export let loadPlan: () => Promise<DatabasePlan> = () => gameDatabasePlan(sourceId);
+  export let runCheck: (refresh: boolean) => Promise<DatabaseReport> = (refresh) => gameDatabaseCheck(sourceId, refresh);
+  export let nothing = 'There is nothing new to check in this folder.';
   export let onClose: () => void;
   export let onChanged: () => Promise<void> | void = async () => {};
 
@@ -42,7 +46,7 @@
   }
 
   const load = async () => {
-    plan = await gameDatabasePlan(sourceId);
+    plan = await loadPlan();
   };
 
   const turnOn = () =>
@@ -53,7 +57,7 @@
 
   const check = () =>
     work(async () => {
-      report = await gameDatabaseCheck(sourceId, refresh);
+      report = await runCheck(refresh);
       await onChanged();
     });
 
@@ -93,7 +97,7 @@
       </p>
       <p class="ldc-note">Only exact copies match. Hacks, translations and your own conversions usually will not.</p>
       {#if !plan.files}
-        <p role="status">There is nothing new to check in this folder.</p>
+        <p role="status">{nothing}</p>
       {:else}
         <p>
           {files(plan.files)} to check{#if plan.without_database}; {files(plan.without_database)} of a kind no list covers{/if}.

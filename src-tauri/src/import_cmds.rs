@@ -1,7 +1,11 @@
 //! Taking in mixed folders (D-042): look, plan, carry out, undo. Looking and planning only read. Carrying out needs the
 //! plan's token (D-004), never replaces a file, and keeps a record as it goes (D-006) so it can be undone.
 
-use crate::{ErrorCode, TauError, filetype_cmds, host_cmds::HostState};
+use crate::{
+    ErrorCode, TauError, filetype_cmds,
+    gamedb_cmds::{self, DatabasePlan, DatabaseReport, Subject},
+    host_cmds::HostState,
+};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -13,8 +17,10 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tau_engine::{
+    enricher::DatabaseConsent,
     filetypes,
-    intake::{Decision, Destination, Found, Handling, ImportPlan, Why},
+    gamedb::{DbFile, Recorded},
+    intake::{Decision, Destination, Found, Group, Handling, ImportPlan, Why},
     library_source::{
         LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
     },
@@ -369,6 +375,110 @@ fn record(
     }
 }
 
+/// The files of a review a game database could place or name, with their places in it.
+fn subjects(state: &HostState, found: &[Found]) -> Result<(Vec<(u32, Subject)>, u32), TauError> {
+    let rules = filetype_cmds::rules(state, "")?;
+    let mut out = Vec::new();
+    let mut without = 0;
+    for f in found.iter().filter(|f| {
+        matches!(f.group, Group::Certain | Group::Likely | Group::NeedsYou)
+            // What the user said, or a database already did, stays.
+            && !matches!(f.why, Why::Chosen | Why::Database)
+    }) {
+        let path = PathBuf::from(&f.path);
+        if !path.is_file() {
+            continue;
+        }
+        let systems = gamedb_cmds::could_be(&rules, &f.rel, f.system.as_deref(), &path);
+        if systems.is_empty() {
+            without += 1;
+        } else {
+            let current = f.system.clone();
+            out.push((
+                f.id,
+                Subject {
+                    path,
+                    systems,
+                    current,
+                },
+            ));
+        }
+    }
+    Ok((out, without))
+}
+
+pub fn database_plan(
+    state: &HostState,
+    cache: &Path,
+    found: &[Found],
+) -> Result<DatabasePlan, TauError> {
+    let (subjects, without) = subjects(state, found)?;
+    Ok(gamedb_cmds::needs(
+        state,
+        cache,
+        subjects.iter().map(|(_, s)| s),
+        without,
+    ))
+}
+
+/// Matches the files of a review and puts each match in the Certain group. Gives what was matched, by file.
+pub fn database_check(
+    state: &HostState,
+    cache: &Path,
+    found: &mut [Found],
+    refresh: bool,
+    fetch: impl Fn(DatabaseConsent, &Path, &DbFile) -> Result<PathBuf, TauError>,
+) -> Result<(DatabaseReport, BTreeMap<u32, Recorded>), TauError> {
+    let (subjects, _) = subjects(state, found)?;
+    let mut report = DatabaseReport::default();
+    let only: Vec<&Subject> = subjects.iter().map(|(_, s)| s).collect();
+    let results = gamedb_cmds::check(state, cache, &only, refresh, fetch, &mut report)?;
+    let mut matched = BTreeMap::new();
+    for ((id, _), result) in subjects.iter().zip(results) {
+        let (Some(result), Some(f)) = (result, found.iter_mut().find(|f| f.id == *id)) else {
+            continue;
+        };
+        if f.system.as_deref() != Some(result.system.as_str()) {
+            report.refiled += 1;
+        }
+        f.system = Some(result.system.clone());
+        f.group = Group::Certain;
+        f.why = Why::Database;
+        f.detail = Some(result.title.clone());
+        report.matched += 1;
+        report.matches.push(gamedb_cmds::DatabaseMatch {
+            rel_path: f.rel.clone(),
+            title: result.title.clone(),
+            platform_id: result.system.clone(),
+            set: result.set.clone(),
+        });
+        matched.insert(*id, result);
+    }
+    Ok((report, matched))
+}
+
+/// Keeps a database's word with the file where it now lies.
+fn keep_match(
+    state: &HostState,
+    source_id: &str,
+    rel: &str,
+    path: &Path,
+    mut found: Recorded,
+) -> Result<(), TauError> {
+    if let Ok(meta) = fs::metadata(path) {
+        found.bytes = meta.len();
+        found.modified = modified_unix(&meta);
+    }
+    state
+        .store
+        .database_match_set(source_id, rel, &found)
+        .map_err(io)?;
+    state
+        .store
+        .vault_update_internal_meta(source_id, rel, None, None, Some(&found.title), None, true)
+        .map_err(io)
+}
+
 fn has_item(state: &HostState, source_id: &str, rel: &str) -> Result<bool, TauError> {
     Ok(state
         .store
@@ -385,6 +495,7 @@ pub fn execute(
     decisions: &[Decision],
     destination: Option<&Destination>,
     token: &str,
+    matched: &BTreeMap<u32, Recorded>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<ImportReport, TauError> {
     let plan = make_plan(state, found, decisions, destination)?;
@@ -530,7 +641,12 @@ pub fn execute(
         };
         // Saves and pictures travel with a game but are not games themselves.
         if f.why != Why::Companion && !has_item(state, &source_id, &rel)? {
+            // A database's word is kept as that, not as something the user said.
+            let database = matched
+                .get(&step.id)
+                .filter(|m| step.system.as_deref() == Some(m.system.as_str()));
             if step.remember
+                && database.is_none()
                 && let Some(system) = &step.system
             {
                 state
@@ -551,6 +667,9 @@ pub fn execute(
                 ))
                 .map_err(io)?;
             entry.record = true;
+            if let Some(found) = database {
+                keep_match(state, &source_id, &rel, &path, found.clone())?;
+            }
         }
         match step.handling {
             Handling::Link => report.linked += 1,
@@ -677,7 +796,14 @@ pub fn undo(state: &HostState, id: &str) -> Result<UndoReport, TauError> {
     Ok(report)
 }
 
-type Looks = Mutex<HashMap<String, Arc<Vec<Found>>>>;
+/// One review: what was found, and what game databases said about it.
+#[derive(Clone, Default)]
+struct Look {
+    found: Arc<Vec<Found>>,
+    matched: Arc<BTreeMap<u32, Recorded>>,
+}
+
+type Looks = Mutex<HashMap<String, Look>>;
 
 fn looks() -> &'static Looks {
     static LOOKS: OnceLock<Looks> = OnceLock::new();
@@ -689,7 +815,7 @@ fn cancels() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
     CANCELS.get_or_init(Default::default)
 }
 
-fn found_of(session: &str) -> Result<Arc<Vec<Found>>, TauError> {
+fn look_of(session: &str) -> Result<Look, TauError> {
     looks()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -748,7 +874,11 @@ pub fn import_scan(
     let mut kept = looks().lock().unwrap_or_else(|e| e.into_inner());
     // One review is open at a time.
     kept.clear();
-    kept.insert(session.clone(), Arc::new(found.clone()));
+    let look = Look {
+        found: Arc::new(found.clone()),
+        ..Look::default()
+    };
+    kept.insert(session.clone(), look);
     Ok(ImportScan { session, found })
 }
 
@@ -772,7 +902,7 @@ pub fn import_plan(
 ) -> Result<ImportPlan, TauError> {
     make_plan(
         &state,
-        &found_of(&session)?,
+        &look_of(&session)?.found,
         &decisions,
         destination.as_ref(),
     )
@@ -787,15 +917,64 @@ pub fn import_execute(
     destination: Option<Destination>,
     token: String,
 ) -> Result<ImportReport, TauError> {
-    let found = found_of(&session)?;
+    let look = look_of(&session)?;
     execute(
         &state,
-        &found,
+        &look.found,
         &decisions,
         destination.as_ref(),
         &token,
+        &look.matched,
         &mut reporter(&app, &session),
     )
+}
+
+#[tauri::command(async)]
+pub fn import_database_plan(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    session: String,
+) -> Result<DatabasePlan, TauError> {
+    database_plan(
+        &state,
+        &gamedb_cmds::cache_root(&app)?,
+        &look_of(&session)?.found,
+    )
+}
+
+#[derive(serde::Serialize)]
+pub struct ImportCheck {
+    pub report: DatabaseReport,
+    pub found: Vec<Found>,
+}
+
+#[tauri::command(async)]
+pub fn import_database_check(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    session: String,
+    refresh: bool,
+) -> Result<ImportCheck, TauError> {
+    let look = look_of(&session)?;
+    let mut found = look.found.to_vec();
+    let (report, matched) = database_check(
+        &state,
+        &gamedb_cmds::cache_root(&app)?,
+        &mut found,
+        refresh,
+        tau_net::gamedb::download,
+    )?;
+    let mut all = (*look.matched).clone();
+    all.extend(matched);
+    let next = Look {
+        found: Arc::new(found.clone()),
+        matched: Arc::new(all),
+    };
+    looks()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(session, next);
+    Ok(ImportCheck { report, found })
 }
 
 #[tauri::command(async)]
@@ -850,6 +1029,7 @@ mod tests {
             decisions,
             destination,
             &plan.token,
+            &BTreeMap::new(),
             &mut |_, _| {},
         )
         .unwrap()
@@ -1008,6 +1188,7 @@ mod tests {
             &decisions,
             Some(&destination),
             &plan.token,
+            &BTreeMap::new(),
             &mut |_, _| {},
         );
         assert!(refused.is_err());
@@ -1034,5 +1215,64 @@ mod tests {
         let full = Destination::NewFolder(slashed(&root.path().join("full")));
         assert!(make_plan(&state, &found, &copy, Some(&full)).is_err());
         assert!(make_plan(&state, &found, &copy, None).is_err());
+    }
+
+    #[test]
+    fn a_database_match_in_a_review_files_and_names_the_import_without_becoming_a_choice() {
+        let root = ApprovedTempRoot::new_in_system_temp("import-database").unwrap();
+        let (inbox, library) = (root.path().join("inbox"), root.path().join("library"));
+        let cache = root.path().join("cache");
+        put(&inbox, "loose/a.dsk", "first game");
+        let state = state();
+        let config = tau_engine::enricher::EnricherConfig {
+            use_game_databases: true,
+            ..Default::default()
+        };
+        let config = serde_json::to_string(&config).unwrap();
+        state
+            .store
+            .kv_set("library", "enricher_config", &config)
+            .unwrap();
+        let mut found = scan(&state, &[&inbox]);
+        assert_eq!(found[0].group, Group::NeedsYou);
+        assert_eq!(database_plan(&state, &cache, &found).unwrap().files, 1);
+        let print = tau_engine::identity::fingerprints("first game".as_bytes()).unwrap()[0];
+        let list = format!(
+            "clrmamepro (\n)\ngame (\n name \"First\"\n rom ( name \"First.dsk\" size {} crc {:08X} )\n)\n",
+            print.bytes, print.crc32
+        );
+        let fetch = |_: DatabaseConsent, dir: &Path, file: &DbFile| {
+            let text = if file.name == "Amstrad - CPC" {
+                list.as_str()
+            } else {
+                "clrmamepro (\n)\n"
+            };
+            tau_net::gamedb::keep(dir, file, text.as_bytes())
+        };
+        let (report, matched) = database_check(&state, &cache, &mut found, false, fetch).unwrap();
+        assert_eq!((report.matched, report.refiled), (1, 1));
+        assert_eq!(
+            (found[0].group, found[0].why),
+            (Group::Certain, Why::Database)
+        );
+        let decisions = [take(&found, "a.dsk", Handling::Copy, None)];
+        let destination = Destination::NewFolder(slashed(&library));
+        let plan = make_plan(&state, &found, &decisions, Some(&destination)).unwrap();
+        let report = execute(
+            &state,
+            &found,
+            &decisions,
+            Some(&destination),
+            &plan.token,
+            &matched,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        let source = &report.sources[0];
+        let item = state.store.vault_list_items(None, None).unwrap().remove(0);
+        assert_eq!(item.platform_id.as_deref(), Some("amstrad"));
+        assert_eq!(item.canonical_title.as_deref(), Some("First"));
+        assert!(state.store.file_system_choices(source).unwrap().is_empty());
+        assert_eq!(state.store.database_matches(source).unwrap().len(), 1);
     }
 }

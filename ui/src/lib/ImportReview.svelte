@@ -5,7 +5,8 @@
   import { Badge, Button, Icon, Modal, Select } from '@ui';
   import { errorMessage } from './backend';
   import { ALL_CATALOG_PLATFORMS, resolvePlatformMeta } from './platformCatalog';
-  import { importCancel, importExecute, importPlan, importScan, importUndo, librarySourcesList, type ImportReport, type UndoReport } from './tau-api';
+  import { importCancel, importDatabaseCheck, importDatabasePlan, importExecute, importPlan, importScan, importUndo, librarySourcesList, type ImportReport, type UndoReport } from './tau-api';
+  import LibraryDatabaseCheck from './LibraryDatabaseCheck.svelte';
   import { readImportDefaults, saveImportDefaults } from './importDefaults';
   import { GROUPS, baseName, clusters, reason, type Cluster } from './importReview';
   import type { Decision, Destination, Found, Group, Handling, ImportPlan, LibrarySourceConfig } from './generated';
@@ -43,6 +44,7 @@
   let report: ImportReport | null = null;
   let undone: UndoReport | null = null;
   let progress = { done: 0, total: 0 };
+  let checking = false;
   let unlisten: (() => void) | undefined;
 
   const files = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`;
@@ -125,6 +127,21 @@
       failure = errorMessage(err);
       step = 'choose';
     }
+  }
+
+  /** Matched files move to Certain and are ticked; what the user ticked or chose stays. */
+  async function checkDatabases(refresh: boolean) {
+    const result = await importDatabaseCheck(session, refresh);
+    const matched = result.found.filter((f) => f.why === 'database' && byId.get(f.id)?.why !== 'database');
+    found = result.found;
+    for (const f of matched) {
+      delete systems[f.id];
+      ticked.add(f.id);
+      for (const x of found) if (x.with === f.id) ticked.add(x.id);
+    }
+    systems = systems;
+    ticked = ticked;
+    return result.report;
   }
 
   async function chooseNewFolder() {
@@ -268,6 +285,7 @@
                           </label>
                           <small>
                             {size(f.bytes)}{systemOf(f) ? ` · ${systemName(systemOf(f))}` : ''}
+                            {#if f.why === 'database' && f.detail} · {f.detail}{/if}
                             {#if f.why === 'disagrees' && f.detail} · contents say {systemName(f.detail)}{/if}
                             {#if f.why === 'duplicate' && f.detail} · {f.detail}{/if}
                             {#each found.filter((x) => x.why === 'companion' && x.with === f.id) as x (x.id)} · with {baseName(x.rel)}{/each}
@@ -283,6 +301,9 @@
           {/if}
         </div>
       {/each}
+      <div class="imp-actions">
+        <Button variant="secondary" size="sm" on:click={() => (checking = true)}><Icon name="check" size={13} />Check databases…</Button>
+      </div>
       {#if unplaced.length}<p class="imp-warn" role="note">{files(unplaced.length)} ticked without a system. Choose one, or untick.</p>{/if}
     {:else if step === 'how'}
       <fieldset>
@@ -372,6 +393,10 @@
     {/if}
   </svelte:fragment>
 </Modal>
+
+{#if checking}
+  <LibraryDatabaseCheck loadPlan={() => importDatabasePlan(session)} runCheck={checkDatabases} nothing="There is nothing here a database could add to." onClose={() => (checking = false)} />
+{/if}
 
 <style>
   .imp { display: grid; gap: 10px; align-content: start; }

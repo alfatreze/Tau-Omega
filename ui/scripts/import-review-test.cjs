@@ -44,6 +44,17 @@ const ok = (msg) => {
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
   ok('every file lands in a group; only the sure ones are ticked');
 
+  await button('Check databases…').last().click();
+  const check = p.locator('[data-testid="library-database-check"]');
+  await button('Turn on game databases').click();
+  await button(/and check|^Check files/).click();
+  await check.locator('[data-testid="ldc-matches"]').waitFor({ state: 'visible' });
+  await button('Done').click();
+  await check.waitFor({ state: 'hidden' });
+  await button('Continue with 5 files').waitFor();
+  assert.match(await summary.innerText(), /Certain: 3 · Likely: 2 · Needs you: 1 /);
+  ok('a database check inside the review moves a match to Certain');
+
   await review.getByLabel('System for .bin in Mixed/dump').selectOption('snes');
   await button('Continue with 6 files').waitFor();
   const other = review.locator('[data-testid="imp-group-other"]');

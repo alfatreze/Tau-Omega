@@ -966,3 +966,7 @@ export const importPlan = (session: string, decisions: import('./generated').Dec
 export const importExecute = (session: string, decisions: import('./generated').Decision[], destination: import('./generated').Destination | null, token: string) =>
   invoke<ImportReport>('import_execute', { session, decisions, destination, token });
 export const importUndo = (job: string) => invoke<UndoReport>('import_undo', { job });
+export const importDatabasePlan = (session: string) => invoke<DatabasePlan>('import_database_plan', { session });
+/** Matches a review's files against game databases; gives the files as they are grouped afterwards. */
+export const importDatabaseCheck = (session: string, refresh: boolean) =>
+  invoke<{ report: DatabaseReport; found: import('./generated').Found[] }>('import_database_check', { session, refresh });
