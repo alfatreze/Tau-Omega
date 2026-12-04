@@ -1,6 +1,23 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-03): fewer wrong files in mixed folders
+## LATEST (2026-12-04): import review (D-042)
+
+Planned with the owner and built on `explore/core-plugins` (nothing pushed).
+
+- **Import…** (Files & Imports, drop, first-time setup): groups with reasons, one answer for a folder of the same type,
+  copy / move / leave in place (default in Settings, Library), exact plan, undo. Code: `tau-engine/src/intake.rs`,
+  `tau-providers/src/{intake,transfer}.rs`, `src-tauri/src/import_cmds.rs`, `ui/src/lib/ImportReview.svelte`.
+- **Fixed on the way:** importing could replace a different library file with the same name. Found by reading the code;
+  whether released versions have it was not checked. The fix is not on `main`.
+- **Files not listed:** after a scan, the Files screen counts them and says why; ones an import left out can be brought back.
+- Database v12 (`kept_out`, `import_jobs`).
+- Tested with temporary folders and the browser mock. **Not tried:** the screens inside the packaged app, or any of the
+  owner's own folders.
+- **Not built:** grouping discs into one game (so discs can only be left in place), choosing a system for a file a scan
+  did not list (import it instead), a list of past imports to undo later (undo is offered on the report only), BIOS
+  checklist, 7z.
+
+## 2026-12-03: fewer wrong files in mixed folders
 
 Asked by the owner after a mixed-folder test (made-up files, current rules). Rules in
 `docs/FILE_TYPES_AND_CAPABILITIES.md`.

@@ -69,6 +69,18 @@ system, are not part of folder suggestions and do not appear among a platform's 
 Stored by itself (`file_system_choices`), never inferred from a previous scan result. A rescan applies the current
 rules plus the choices, so a corrected rule takes effect and a choice is never lost.
 
+## Importing
+
+An import (D-042) judges each file with the same step as a scan (`tau_providers::evaluate`), then groups it by how sure
+the verdict is (`tau-engine/src/intake.rs`): the user's earlier choice, a database match or the contents are
+**certain**; agreeing folder, type or ZIP contents are **likely**; a missing or disputed system **needs you**. Disc
+sets, BIOS and boot files, files already in the library and everything else are groups of their own, so the counts add
+up to every file looked at. Saves and pictures with a game's name go where the game goes. A system the user picks in the
+review is stored as their choice only where the file's new place would not say it.
+
+A library scan records what it saw and did not list (kept out by an import, document, audio, unused type, ZIP with no
+game); the Files screen shows the count and the reasons.
+
 ## Fingerprints and the network
 
 Sending a file's fingerprint online needs the user's setting (D-037). In code, the lookup takes a `HashLookupConsent`
