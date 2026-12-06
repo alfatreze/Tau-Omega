@@ -1,40 +1,28 @@
-# Draft note to SpectrumDeck (not sent)
+# SpectrumDeck Interop Notes (`sd-catalog-contract.v1.json`)
 
-This is a draft for the owner to read. Nothing has been sent or written into the SpectrumDeck project.
-Read against SpectrumDeck commit `f8d6afa`. The differences listed below come from reading source and documents and
-have not been reproduced on a Pocket.
+Status: **Aligned with SpectrumDeck commit `21108d4`** (`contractVersion: 1.0.0`, verified core `0.5.0-m4` at `f8d6afa`).
 
-## What Tau Omega does
+The vendored runtime contract sits alongside this note at
+[`sd-catalog-contract.v1.json`](sd-catalog-contract.v1.json), and [`crates/tau-spectrum/tests/contract.rs`](../../crates/tau-spectrum/tests/contract.rs) verifies Tau Omega's encoders, path checks, `game_id` derivation, launchable formats, and TZX block normalization directly against it.
 
-Omega writes the layout the core reads today: `index.bin` (version 1.1) and `artwork.bin` (version 1.1) in
-`Assets/spectrumdeck/alfatreze.SpectrumDeck/`, and media under `Assets/spectrumdeck/common/Games/`. It merges with
-what the card already has, keeps existing game IDs, paths and cover places, and never writes `controls.sav`,
-`boot.rom` or the fonts.
+## Contract Resolution Summary
 
-On 2026-12-03 a library written this way (five TZX tapes added to nine games already on the card) was tried on a
-Pocket and worked; the earlier saved controls were unchanged. Converted files have not been tried.
+1. **Live SD layout formalized (`Assets/spectrumdeck/alfatreze.SpectrumDeck/` + `common/Games/`):**
+   - Omega writes `index.bin` (`SDEKIDX1` v1.1 with `NAV1` trailer) and optional `artwork.bin` (`SDEKART1` v1.1) into `Assets/spectrumdeck/alfatreze.SpectrumDeck/` and media under `Assets/spectrumdeck/common/Games/`.
+   - Legacy `Assets/spectrumdeck/common/library/` staging directory is officially deprecated (`readByCore: false`).
+   - Protected files (`controls.sav`, `boot.rom`, `tamzen-*.bin`) are never written or overwritten.
 
-## Differences we found
+2. **Media path bounds (`227` / `234` bytes):**
+   - Stored `common`-relative paths (`Games/...`) are capped at `227` ASCII/CP437 bytes (`catalog::MAX_DEVICE_PATH`).
+   - Legacy `common/`- or `alfatreze.SpectrumDeck/`-prefixed paths preserved from existing cards are accepted up to `234` bytes (`catalog::MAX_LEGACY_PREFIXED_PATH`).
 
-1. **Two layouts.** The desktop companion and the Pocket Sync plugin publish to
-   `Assets/spectrumdeck/common/library/` with generations. `docs/specs/POCKET_SYNC_INTEGRATION.md` calls this a
-   staging place that the core is not claimed to read. A card filled that way shows nothing new in the core.
-2. **Index version.** `integrations/pocketsync/src/library.rs` accepts only index minor version 0.
-   `tools/catalog.py` compiles minor version 1 by default.
-3. **Path length.** The catalog tools and reader allow paths of 255 bytes. `fw_open_release_slot` in
-   `src/firmware/main.c` puts `/Assets/spectrumdeck/common/` in front and holds 255 bytes in all, which leaves 227.
-4. **Tape player.** `src/fpga/core/tzxplayer.vhd` does nothing for blocks `18`, `19`, `23`, `26`, `27`, `28` and
-   `2B`, and does not read past their contents, so it would take the contents for the next block. Empty text and
-   group blocks look likely to do the same. Omega rewrites such tapes before sending them.
-5. **Formats from the library.** Only TAP, TZX, Z80 and SNA start from the library. Omega copies disk images but
-   leaves them out of the index.
-6. **Covers.** The importers make no `artwork.bin`.
-7. **Two path forms.** Indexes made by `tools/` name media as `common/games/...`; the core also accepts a path from
-   inside `common/`. Omega reads both as `fw_open_release_slot` does.
+3. **`game_id` immutability & UUIDv5 namespace (`7f3b9a20-4c18-5d42-9c10-500000000001`):**
+   - Existing 16-byte `game_id`s in `index.bin` are always preserved across merges, title updates, path moves, and cover edits so `controls.sav` (`SDEKSAV1`) bindings stay intact.
+   - New games derive deterministic UUIDv5 IDs under SpectrumDeck's published namespace `7f3b9a20-4c18-5d42-9c10-500000000001` (`ids::NAMESPACE`).
 
-## What would help
+4. **Zero SD cache clearing on library sync:**
+   - SpectrumDeck keeps no persistent catalog/cover cache on the SD card (only a 3-slot volatile FPGA SRAM cover cache cleared automatically on core reload).
+   - Pocket OS menu caches (`System/*_cache.bin`, `*_viewby_*.bin`) are cleared only when `Cores/` or `Platforms/` metadata changes, never on library syncs.
 
-- A small machine-readable description of the layout the core reads: folders, file names, index and artwork
-  versions, path limit and launchable formats. Omega would check against it instead of copying these facts.
-- A written rule for game IDs (what they are derived from, and that they never change, since saved controls use them).
-- A written rule for when the core's caches must be cleared after the library changes.
+5. **Known `tzxplayer.vhd` tape caveats (`docs/issues/006`):**
+   - `tzx-flatten` in `crates/tau-spectrum/src/convert/flatten.rs` rewrites/strips all tracked unhandled desync blocks (`0x18`, `0x19`, `0x23`, `0x26`, `0x28`, `0x2B`), `0x27`, and zero-length underflow blocks (`0x13`, `0x21`, `0x30`, `0x31`, `0x32`, `0x33`, `0x35`) before sending TZX tapes to the card.

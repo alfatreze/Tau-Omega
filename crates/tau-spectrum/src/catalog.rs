@@ -15,8 +15,10 @@ const NONE: u32 = u32::MAX;
 const MAX_GAMES: usize = 100_000;
 const MAX_TEXT: usize = 4096;
 const MAX_TITLE: usize = 255;
-/// What the version 1.1 reader on the device can hold; longer paths are refused rather than cut.
+/// What the version 1.1 reader on the device can hold for `common`-relative paths (`Games/...`).
 pub const MAX_DEVICE_PATH: usize = 227;
+/// Legacy `common/` or `alfatreze.SpectrumDeck/` prefixed paths accepted by `fw_open_release_slot`.
+pub const MAX_LEGACY_PREFIXED_PATH: usize = 234;
 /// Longest path a catalog from elsewhere may carry.
 const MAX_PATH: usize = 255;
 pub const MAX_COLLECTIONS: u8 = 32;
@@ -205,13 +207,21 @@ fn safe_path(path: &str, longest: usize) -> Result<()> {
     require(!path.chars().any(char::is_control), "unsafe path")
 }
 
-/// Checks a path that Omega is about to write for the device: ASCII and short enough for its reader.
+fn max_device_path_for(path: &str) -> usize {
+    if path.starts_with("common/") || path.starts_with("alfatreze.SpectrumDeck/") {
+        MAX_LEGACY_PREFIXED_PATH
+    } else {
+        MAX_DEVICE_PATH
+    }
+}
+
+/// Checks a path that Omega is about to write for the device: ASCII/CP437 and short enough for its reader.
 pub fn device_path(path: &str) -> Result<()> {
     require(
         path.is_ascii(),
         "path has characters the device cannot read",
     )?;
-    safe_path(path, MAX_DEVICE_PATH)
+    safe_path(path, max_device_path_for(path))
 }
 
 #[derive(Default)]

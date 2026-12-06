@@ -105,6 +105,7 @@ fn troubles(block: &Block<'_>) -> bool {
         0x16..=0x19 | 0x23 | 0x26..=0x28 | 0x2b | 0x34 | 0x40 => true,
         0x13 | 0x21 | 0x30 | 0x33 => b[0] == 0,
         0x31 => b[1] == 0,
+        0x32 => word(b, 0) == 0 || b.get(2).copied().unwrap_or(0) == 0,
         0x14 => triple(b, 7) == 0,
         0x35 => dword(b, 16) == 0,
         _ => false,

@@ -1,9 +1,10 @@
-//! Game identifiers (D-038). The core files saved controls under them, so Omega derives a new one the way
-//! SpectrumDeck's own importer does: a name-based UUID (version 5) of the original file's SHA-256.
+//! Game identifiers (D-038). The core files saved controls under them, so Omega preserves any existing ID on
+//! merge and derives new ones using SpectrumDeck's `sd-catalog-contract.v1.json` UUIDv5 namespace.
 
-/// SpectrumDeck's namespace (`tools/pack_ingest.py`), `ce3176ca-78d2-464e-a07e-9e08b728a44e`.
-const NAMESPACE: [u8; 16] = [
-    0xce, 0x31, 0x76, 0xca, 0x78, 0xd2, 0x46, 0x4e, 0xa0, 0x7e, 0x9e, 0x08, 0xb7, 0x28, 0xa4, 0x4e,
+/// SpectrumDeck's published UUIDv5 namespace (`sd-catalog-contract.v1.json`),
+/// `7f3b9a20-4c18-5d42-9c10-500000000001`.
+pub const NAMESPACE: [u8; 16] = [
+    0x7f, 0x3b, 0x9a, 0x20, 0x4c, 0x18, 0x5d, 0x42, 0x9c, 0x10, 0x50, 0x00, 0x00, 0x00, 0x00, 0x01,
 ];
 
 /// The identifier for a game first seen as the file with this SHA-256 (lower-case hex).
@@ -101,10 +102,10 @@ mod tests {
 
     #[test]
     fn derives_the_same_ids_as_python() {
-        // `uuid.uuid5` in Python, for SpectrumDeck's namespace and for the standard DNS one.
+        // `uuid.uuid5` in Python, for SpectrumDeck's contracted namespace and for the standard DNS one.
         assert_eq!(
             format_id(&game_id(&"A".repeat(64))),
-            "9c29f71a-7b83-5769-a994-a3d8ce730a36"
+            "caedbb06-e182-56b1-b0a2-c31f9924a42c"
         );
         let dns = parse_id("6ba7b810-9dad-11d1-80b4-00c04fd430c8").unwrap();
         assert_eq!(
