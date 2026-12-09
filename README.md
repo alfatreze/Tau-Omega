@@ -7,13 +7,26 @@
 It starts with the **Analogue Pocket** (and the **Tau** music player core, which it was born for) and is being built to grow past
 both: more devices, more kinds of library, and a plugin-friendly engine that other developers can build on.
 
-> **Status: v0.6.1, in the middle of a reorganisation.** The app began as a companion for the Tau core and is being widened into a
-> general device manager. Everything it did before is kept and is still supported in full; the layout, naming and some screens are
-> moving while that happens, and the Tau-specific parts are being separated from the general ones. Expect screens to change between
-> releases. Nothing that touches a card changes meaning without a reviewed plan.
+> **Status: v0.6.4 Stable · 0.9.0 Experimental.** The app is now a multi-device handheld and library manager built around
+> **reviewed, non-destructive card updates**. Expect screens to continue evolving on the Experimental channel; nothing that touches a card
+> changes files without a reviewed plan.
 
 macOS, Windows and Linux. Free and open source (MIT OR Apache-2.0). Releases: <https://github.com/alfatreze/Tau-Omega/releases>
 (installers, signed in-app updates, `SHA256SUMS.txt`). The installers are not yet code-signed, so macOS and Windows warn on first run.
+
+## Experimental channel
+
+Want the newest features before the next Stable release? Try the rolling [Experimental channel](https://github.com/alfatreze/Tau-Omega/releases/tag/experimental-channel), or switch directly inside **Settings → General → Tau Omega updates** (use **View history** anytime to see what changed since Stable).
+
+Experimental builds wear a **red app icon** and a subtle in-app **Experimental** badge so they are easy to tell apart from Stable, while sharing your library, settings, and overrides cleanly so you can switch back to Stable whenever you like.
+
+**Highlights in Experimental**
+- **Unified game library & Smart Collections:** Browse all your systems in one place, group duplicate ROM dumps automatically, and organize collections without moving files.
+- **More handhelds:** Alongside Analogue Pocket, manage **Game Bub** and **DSpico** cards, cores, and firmware.
+- **Offline sync queue:** Pick games to add even when your SD card isn't plugged in — Tau Omega syncs them when you reconnect.
+- **Mods & ROM patching:** Detect hacks and translations, apply IPS/BPS/UPS patches cleanly, and keep original ROMs untouched.
+- **Bit assistant:** Ask in plain language to search your library, build collections, or prepare games and cores for a handheld.
+- **Automatic artwork & Safe Trash:** Fill in missing boxart and game details, with a quarantine bin so accidental deletes can be undone.
 
 ## What it does today
 
@@ -23,7 +36,7 @@ macOS, Windows and Linux. Free and open source (MIT OR Apache-2.0). Releases: <h
 - **Marketplace:** browse the community openFPGA Library, install a core through a reviewed plan, and see which installed cores have
   updates (one at a time, with downgrade and undo).
 - **Add a core manually** from a zip, a folder or a GitHub address, with a preview and a strict trust check before anything is written.
-- **Install and update Tau itself** (first install, update from GitHub or a zip, channel-aware: Stable, Preview, Dev), with
+- **Install and update Tau itself** (first install, update from GitHub or a zip, channel-aware: Stable, Experimental, Dev), with
   firmware/bitstream pairing checks, a post-install check, settings migration and an uninstall that keeps your music.
 - **Disable** cores the Pocket should not list (moved to `Disabled Cores/`, reversible), suggested by a core health check.
 - **Files and saves per core:** drag ROMs, BIOS files and media onto a core; browse saves, save states and screenshots (attributed to the
@@ -103,7 +116,7 @@ Release steps: `docs/RELEASING.md`. Contributor and agent rules: `CLAUDE.md`.
 | `docs/FIRMWARE_SYNC.md` | What is read from the Tau Alpha repository and how it is checked. |
 | `docs/interop/`, `vendor/tau-lab/README.md` | Messages with Tau Alpha, what is open, and the pinned lab drops (how the app uses the lab). |
 | `docs/REAL_CARD_PRESETS_TEST.md`, `docs/REAL_CARD_NAMES_TEST.md` | The real-card tests for meter presets and for card names, with what the owner saw on a Pocket. |
-| `docs/RELEASE_NOTES_0.6.0.md` | What is new in 0.6.0: features, fixes, technical improvements, known limits. |
+| `docs/RELEASE_NOTES_0.6.4.md` | What is new in 0.6.4 (newest Stable release notes; earlier notes alongside it in `docs/`). |
 | `docs/RELEASING.md` | Installers, channels, the in-app updater, publishing. |
 | `TEST_PLAN.md`, `docs/REAL_CARD_PASS.md` | Tests and the real-card checklist. |
 
