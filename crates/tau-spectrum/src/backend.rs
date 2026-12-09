@@ -15,7 +15,7 @@ use crate::{
     MAX_BYTES, Result,
     artwork::{self, Artwork, FIRST_COLOUR, TILE_PALETTE, Tile},
     catalog::{self, Catalog, Model},
-    convert, cover, ids, publish, screen,
+    controls, convert, cover, curated, ids, publish, screen,
 };
 
 const INDEX: &str = "index.bin";
@@ -100,27 +100,46 @@ fn unpack(cover: &Cover) -> Option<Tile> {
     (tile.pixels.len() == usize::from(tile.width) * usize::from(tile.height)).then_some(tile)
 }
 
-fn incoming(game: &SendGame) -> Option<publish::Incoming> {
-    Some(publish::Incoming {
-        id: ids::parse_id(&game.game_id)?,
+fn incoming(game: &SendGame) -> Result<publish::Incoming> {
+    let id = ids::parse_id(&game.game_id)
+        .ok_or_else(|| crate::Error(format!("invalid game ID: {}", game.game_id)))?;
+    let sha256 = hex32(&game.sha256)
+        .ok_or_else(|| crate::Error(format!("invalid sha256 for {}", game.game_id)))?;
+    let controls = game
+        .controls_json
+        .as_deref()
+        .map(controls::parse_json)
+        .transpose()
+        .map_err(crate::Error)?;
+    Ok(publish::Incoming {
+        id,
         title: game.title.clone(),
         details: game.details.clone(),
         model: Model::from_name(&game.model).unwrap_or(Model::Spectrum48k),
-        sha256: hex32(&game.sha256)?,
+        sha256,
         bytes: game.bytes,
         extension: game.extension.clone(),
         label: game.label.clone(),
         launchable: game.launchable,
+        is_default: game.is_default,
+        part_order: game.part_order,
         cover: game.cover.as_ref().and_then(unpack),
+        replace_cover: game.replace_cover,
+        controls,
     })
 }
 
 fn merged(old: &CardFiles, games: &[SendGame], media_dir: &str) -> Result<Merge> {
+    let old_was_pre_v12 = old
+        .get(INDEX)
+        .is_some_and(|b| b.len() >= 12 && u16::from_le_bytes([b[10], b[11]]) < 2);
     let old = parse(old)?;
-    let games: Vec<_> = games.iter().filter_map(incoming).collect();
+    let games: Vec<_> = games.iter().map(incoming).collect::<Result<Vec<_>>>()?;
     let merged = publish::merge(old.clone(), &games)?;
     let index_changes = match &old {
-        Some((catalog, _)) => *catalog != merged.catalog,
+        Some((catalog, _)) => {
+            *catalog != merged.catalog || (old_was_pre_v12 && !merged.catalog.games.is_empty())
+        }
         None => !merged.catalog.games.is_empty(),
     };
     let art_changes = merged.artwork.is_some()
@@ -132,7 +151,10 @@ fn merged(old: &CardFiles, games: &[SendGame], media_dir: &str) -> Result<Merge>
         files.push((ARTWORK.to_string(), artwork::encode(art)?));
     }
     if index_changes {
-        files.push((INDEX.to_string(), catalog::encode(&merged.catalog, tiles)?));
+        files.push((
+            INDEX.to_string(),
+            catalog::encode_v12(&merged.catalog, tiles)?,
+        ));
     }
     // The media folder is the shared one inside the platform's folder, which a card's own paths may name.
     let platform = media_dir.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -160,6 +182,7 @@ fn merged(old: &CardFiles, games: &[SendGame], media_dir: &str) -> Result<Merge>
         added: merged.added,
         updated: merged.updated,
         covers_added: merged.covers_added,
+        controls_count: merged.controls_count,
         notes,
     })
 }
@@ -167,6 +190,18 @@ fn merged(old: &CardFiles, games: &[SendGame], media_dir: &str) -> Result<Merge>
 impl LibraryBackend for SpectrumLibrary {
     fn new_game_id(&self, sha256: &str) -> String {
         ids::format_id(&ids::game_id(sha256))
+    }
+
+    fn new_game_id_for_title(&self, base_title: &str, sha256: &str) -> String {
+        if base_title.trim().is_empty() {
+            self.new_game_id(sha256)
+        } else {
+            ids::format_id(&ids::game_id_for_title(base_title))
+        }
+    }
+
+    fn default_details(&self, title: &str) -> Option<String> {
+        curated::lookup(title).map(|c| c.details.to_string())
     }
 
     fn library_files(&self) -> &'static [&'static str] {
@@ -184,15 +219,25 @@ impl LibraryBackend for SpectrumLibrary {
     fn read_index(&self, index: &[u8]) -> std::result::Result<CardIndex, String> {
         let library = catalog::decode(index).map_err(|e| e.to_string())?;
         let mut files = BTreeMap::new();
+        let mut controls_map = BTreeMap::new();
         for game in &library.games {
+            let gid = ids::format_id(&game.id);
+            if let Some(ctl) = &game.controls {
+                controls_map.insert(gid.clone(), ctl.to_canonical_json()?);
+            }
             for (at, release) in game.releases.iter().enumerate() {
                 files.insert(
                     hex(&release.sha256),
                     CardEntry {
-                        game_id: ids::format_id(&game.id),
+                        game_id: gid.clone(),
                         title: game.title.clone(),
                         model: release.model.name().to_string(),
                         is_default: at == usize::from(game.default_release),
+                        details: game.details.clone(),
+                        card_rel_path: catalog::in_platform_folder(&release.path),
+                        format: release.format.name().to_string(),
+                        label: release.label.clone(),
+                        bytes: u64::from(release.bytes),
                     },
                 );
             }
@@ -200,6 +245,7 @@ impl LibraryBackend for SpectrumLibrary {
         Ok(CardIndex {
             games: library.games.len() as u32,
             files,
+            controls: controls_map,
         })
     }
 
@@ -283,5 +329,9 @@ impl LibraryBackend for SpectrumLibrary {
             })),
             Err(e) => Err(e.to_string()),
         })
+    }
+
+    fn validate_controls(&self, json: &str) -> std::result::Result<String, String> {
+        controls::parse_json(json)?.to_canonical_json()
     }
 }

@@ -32,7 +32,11 @@ fn incoming(n: u8, title: &str, extension: &str) -> Incoming {
         extension: extension.into(),
         label: "Mine".into(),
         launchable: matches!(extension, "tap" | "tzx" | "z80" | "sna"),
+        is_default: true,
+        part_order: None,
         cover: Some(tile_from_rgb(4, 4, &[n; 48]).unwrap()),
+        replace_cover: false,
+        controls: None,
     }
 }
 
@@ -153,4 +157,106 @@ fn media_names_are_safe() {
         "Games/Game [abababab].tap"
     );
     assert!(media_path(&"é".repeat(300), &[0; 32], "tzx").len() <= 227);
+}
+
+#[test]
+fn replace_cover_updates_existing_tile_when_requested() {
+    let first = Incoming {
+        cover: Some(tile_from_rgb(4, 4, &[10; 48]).unwrap()),
+        ..incoming(1, "Miner", "tap")
+    };
+    let m1 = merge(None, &[first]).unwrap();
+    assert_eq!(m1.covers_added, 1);
+
+    let replacement_tile = tile_from_rgb(4, 4, &[240; 48]).unwrap();
+    let keep = Incoming {
+        cover: Some(replacement_tile.clone()),
+        replace_cover: false,
+        ..incoming(1, "Miner", "tap")
+    };
+    let m_keep = merge(Some((m1.catalog.clone(), m1.artwork.clone())), &[keep]).unwrap();
+    assert_eq!(m_keep.covers_added, 0);
+    assert_ne!(m_keep.artwork.as_ref().unwrap().tiles[0], replacement_tile);
+
+    let replace = Incoming {
+        cover: Some(replacement_tile.clone()),
+        replace_cover: true,
+        ..incoming(1, "Miner", "tap")
+    };
+    let m_rep = merge(Some((m1.catalog, m1.artwork)), &[replace]).unwrap();
+    assert_eq!(m_rep.covers_added, 1);
+    assert_eq!(m_rep.artwork.as_ref().unwrap().tiles[0], replacement_tile);
+}
+
+#[test]
+fn consolidates_split_card_parts_and_populates_curated_details_and_controls() {
+    let mut s2 = incoming(2, "Dynamite Dan", "tzx");
+    s2.id = [1; 16];
+    s2.label = "Side 2 (TZX)".into();
+    s2.is_default = false;
+    s2.part_order = Some(2);
+    s2.cover = None;
+
+    let mut s1 = incoming(1, "Dynamite Dan", "tzx");
+    s1.id = [1; 16];
+    s1.label = "Side 1 (TZX)".into();
+    s1.is_default = true;
+    s1.part_order = Some(1);
+
+    // Pre-existing split card (like generation 4 on Pocket) with Side 1 & Side 2 separate.
+    let split_card = catalog::Catalog {
+        generation: 4,
+        games: vec![
+            catalog::Game {
+                id: [1; 16],
+                title: "Dynamite Dan - Side 1".into(),
+                sort: "dynamite dan - side 1".into(),
+                details: String::new(),
+                releases: vec![catalog::Release {
+                    sha256: [1; 32],
+                    path: "Games/Dynamite Dan - Side 1 [01010101].tzx".into(),
+                    bytes: 100,
+                    format: catalog::Format::Tzx,
+                    model: Model::Spectrum48k,
+                    label: "TZX".into(),
+                }],
+                default_release: 0,
+                collection_mask: 0,
+                cover: None,
+                controls: None,
+            },
+            catalog::Game {
+                id: [2; 16],
+                title: "Dynamite Dan - Side 2".into(),
+                sort: "dynamite dan - side 2".into(),
+                details: String::new(),
+                releases: vec![catalog::Release {
+                    sha256: [2; 32],
+                    path: "Games/Dynamite Dan - Side 2 [02020202].tzx".into(),
+                    bytes: 100,
+                    format: catalog::Format::Tzx,
+                    model: Model::Spectrum48k,
+                    label: "TZX".into(),
+                }],
+                default_release: 0,
+                collection_mask: 0,
+                cover: None,
+                controls: None,
+            },
+        ],
+        collections: Default::default(),
+    };
+
+    let m = merge(Some((split_card, None)), &[s2, s1]).unwrap();
+    assert_eq!(m.catalog.games.len(), 1);
+    let dan = &m.catalog.games[0];
+    assert_eq!(dan.id, [1; 16]);
+    assert_eq!(dan.title, "Dynamite Dan");
+    assert_eq!(dan.releases.len(), 2);
+    assert_eq!(dan.default_release, 0);
+    assert_eq!(dan.releases[0].label, "Side 1 (TZX)");
+    assert_eq!(dan.releases[1].label, "Side 2 (TZX)");
+    assert!(dan.details.contains("Mirrorsoft"));
+    assert!(dan.controls.is_some());
+    written(&m);
 }

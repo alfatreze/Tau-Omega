@@ -9,6 +9,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { platformFallbackArt } from './platformArt';
 import corePlugins from './generated/corePlugins.json';
+import type { CompareRow, CoreFacts, FactState, FactValue } from './types';
 
 const CARD = '/Volumes/Pocket';
 const MEDIA = `${CARD}/Assets/tau/common`;
@@ -38,7 +39,13 @@ const marketCores = [
   mc('agg23.SNES', 'SNES', 'agg23', 'openfpga-SNES', 'Console', 'Nintendo', 1990, '1.4.0', '2026-09-02', false, { firmware_required: '2.0' }),
   mc('agg23.Arduboy', 'Arduboy', 'agg23', 'openfpga-arduboy', 'Handheld', 'Arduboy', 2016, '0.9.0', '2022-09-03', false, { history: [{ version: '0.9.0', release_date: '2022-09-03', download_url: '' }] }),
   mc('Alius.ChisKit', 'ChisKit', 'gpzi994', 'ChisKit', 'Utility', 'Alius', 2026, '0.01b', '2026-10-11', false, { declares_ai: ['Claude'] }),
-  mc('jotego.jtcps1', 'Capcom CPS1', 'jotego', 'jtcores', 'Arcade', 'Capcom', 1988, 'c68f02e', '2026-10-11', true),
+  mc('jotego.jtcps1', 'Capcom CPS1', 'jotego', 'jtcores', 'Arcade', 'Capcom', 1988, 'c68f02e', '2026-10-11', true, { raw_name: 'jtcps1', games: ['Final Fight', "Ghouls'n Ghosts", 'Street Fighter II', 'Strider'] }),
+  mc('jotego.jtbiocom', 'Bionic Commando', 'jotego', 'jtcores', 'Arcade', 'Capcom', 1987, 'c68f02e', '2026-09-20', false, { raw_name: 'jtbiocom', platform_id: 'jtbiocom', games: ['Bionic Commando', 'Section Z', 'Legendary Wings'] }),
+  mc('jotego.jtkicker', 'Kicker', 'jotego', 'jtcores', 'Arcade', 'Konami', 1985, 'c68f02e', '2026-08-30', false, { raw_name: 'jtkicker', platform_id: 'jtkicker', games: ["Shao-Lin's Road", 'Kicker'] }),
+  mc('Spiritualized.GBA', 'Game Boy Advance', 'Spiritualized', 'GBA', 'Handheld', 'Nintendo', 2001, '1.2.0', '2026-10-05', false, { platform_id: 'gba', firmware_required: '2.2' }),
+  mc('mincer_ray.GBA', 'GBA (mincer_ray)', 'mincer_ray', 'openfpga-GBA', 'Handheld', 'Nintendo', 2001, '0.9.4', '2026-07-12', false, { platform_id: 'gba', firmware_required: '2.1' }),
+  mc('BitBird.GBA', 'GBA (BitBird)', 'BitBird', 'pocket-gba', 'Handheld', 'Nintendo', 2001, '2.0.1', '2026-04-18', false, { platform_id: 'gba', firmware_required: '2.2' }),
+  mc('K3V.GBA', 'GBA (K3V)', 'K3V', 'gba-pocket', 'Handheld', 'Nintendo', 2001, '0.4.0', '2025-11-02', false, { platform_id: 'gba', firmware_required: '2.1' }),
   mc('coc.bublbobl', 'Bubble Bobble', 'coc', 'bublbobl', 'Arcade', 'Taito', 1986, '1.0.0', '2026-09-26', true),
   mc('spiritualized.GB', 'Game Boy', 'spiritualized', 'gb', 'Handheld', 'Nintendo', 1989, '1.2.1', '2026-08-14', false, { dock_supported: false }),
   mc('Mazamars312.PCE', 'PC Engine', 'Mazamars312', 'pce', 'Console', 'NEC', 1987, '2.0.3', '2025-12-01'),
@@ -46,6 +53,44 @@ const marketCores = [
   ...['Amiga', 'C64', 'ZX Spectrum', 'NES', 'Genesis', 'Neo Geo', 'Atari 2600', 'Intellivision', 'Vectrex', 'MSX', 'CPC', 'Apple II'].map((n, i) =>
     mc(`pack.${n.replace(/\W/g, '')}`, n, 'pack', n.toLowerCase().replace(/\W/g, ''), i % 3 ? 'Computer' : 'Console', 'Various', 1977 + i * 2, `1.${i}.0`, `2025-0${1 + (i % 9)}-1${i % 9}`)),
 ];
+// ---- Core comparison mock: realistic per-core facts for the GBA cores, derived defaults for the rest ------------------------------
+const fv = (state: FactState, detail: string, source: string): FactValue => ({ state, detail, source });
+const GBA_FACTS: Record<string, Partial<CoreFacts>> = {
+  'Spiritualized.GBA': { last_release: '2026-10-05', releases_last_12m: 7, bios: fv('partial', 'Optional: gba_bios.bin gives best compatibility', 'data.json'), rtc: fv('yes', 'Real-time clock for Pokémon and Boktai', 'data.json'), display_modes: fv('yes', '8 display modes (integer scale, LCD ghosting)', 'video.json'), menu_features: ['Fast Forward', 'Turbo A/B', 'Sleep'], readme_quotes: [{ topic: 'BIOS', text: 'A GBA BIOS is optional. Without it the core uses a high-level replacement.', source: 'README @ v1.2.0' }, { topic: 'Save states', text: 'Save states and sleep are fully supported.', source: 'README @ v1.2.0' }] },
+  'mincer_ray.GBA': { last_release: '2026-07-12', releases_last_12m: 4, bios: fv('no', 'No BIOS file needed', 'data.json'), rtc: fv('not_stated', 'Not mentioned by the author', 'data.json'), display_modes: fv('partial', '3 display modes', 'video.json'), menu_features: ['Fast Forward'], readme_quotes: [{ topic: 'Compatibility', text: 'Most commercial games boot; a few need the cartridge-save patch.', source: 'README @ v0.9.4' }] },
+  'BitBird.GBA': { last_release: '2026-04-18', releases_last_12m: 3, bios: fv('yes', 'Required: gba_bios.bin (16 KB)', 'data.json'), rtc: fv('no', 'No real-time clock', 'data.json'), display_modes: fv('yes', '8 display modes (integer scale, LCD ghosting)', 'video.json'), menu_features: ['Fast Forward', 'Turbo A/B'], readme_quotes: [{ topic: 'BIOS', text: 'You must supply your own gba_bios.bin in Assets/gba/common.', source: 'README @ v2.0.1' }] },
+  'K3V.GBA': { last_release: '2025-11-02', releases_last_12m: 1, bios: fv('no', 'No BIOS file needed', 'data.json'), rtc: fv('not_stated', 'Not mentioned by the author', 'data.json'), display_modes: fv('no', 'Single fixed display mode', 'video.json'), menu_features: [], readme_quotes: [] },
+};
+const mockCoreFacts = (id: string): CoreFacts => {
+  const c = marketCores.find((m) => m.id === id) as unknown as { id: string; name: string; author: string; version: string; release_date: string; download_url: string; requires_license: boolean; license_filename: string; firmware_required: string; dock_supported: boolean | null; link_port: boolean | null } | undefined;
+  const o = GBA_FACTS[id] ?? {};
+  return {
+    core_id: id, display_name: c?.name ?? id, author: c?.author ?? id.split('.')[0], version: c?.version ?? '', download_url: c?.download_url ?? '', facts_hash: `mock-${id}`,
+    last_release: c?.release_date ?? '', releases_last_12m: 2, min_firmware: c?.firmware_required ?? '', requires_license: !!c?.requires_license, license_filename: c?.license_filename ?? '',
+    save_states: fv('yes', 'Save states supported', 'core.json'), dock: fv(c?.dock_supported === false ? 'no' : 'yes', c?.dock_supported === false ? 'No dock output' : 'Docked video output', 'interact.json'),
+    link_port: fv(c?.link_port ? 'yes' : 'no', c?.link_port ? 'Link cable supported' : 'No link cable support', 'data.json'), bios: fv('no', 'No BIOS file needed', 'data.json'), rtc: fv('not_stated', 'Not mentioned by the author', 'data.json'),
+    display_modes: fv('yes', '4 display modes', 'video.json'), open_source: fv('yes', 'Source on GitHub', 'core.json'), menu_features: ['Fast Forward'], readme_quotes: [],
+    extracted_from_zip: id !== 'K3V.GBA', release_tag: id === 'K3V.GBA' ? '' : `v${c?.version ?? ''}`, ...o,
+  };
+};
+const mockCompare = (ids: string[]) => {
+  const cores = ids.map(mockCoreFacts);
+  const row = (rid: string, label: string, pick: (f: CoreFacts) => FactValue): CompareRow => {
+    const values = cores.map(pick); const key = (v: FactValue) => `${v.state}|${v.detail}`;
+    return { id: rid, label, values, differs: new Set(values.map(key)).size > 1 };
+  };
+  const rows: CompareRow[] = [
+    row('last_release', 'Last release', (f) => (f.last_release ? fv('yes', `${f.last_release} (${f.version})`, f.extracted_from_zip ? 'core.json' : 'catalog') : fv('not_stated', 'Unknown', 'catalog'))),
+    row('activity', 'Activity (12m)', (f) => fv(f.releases_last_12m ? 'yes' : 'no', `${f.releases_last_12m} ${f.releases_last_12m === 1 ? 'release' : 'releases'} in last 12m`, 'catalog')),
+    row('min_firmware', 'Min firmware', (f) => (f.min_firmware ? fv('yes', `Pocket OS ${f.min_firmware}`, f.extracted_from_zip ? 'core.json' : 'catalog') : fv('not_stated', 'Not stated', 'catalog'))),
+    row('license', 'License', (f) => (f.requires_license ? fv('partial', `Requires ${f.license_filename || 'license key'}`, 'catalog') : fv('yes', 'Free (no key)', 'catalog'))),
+    row('save_states', 'Save states', (f) => f.save_states), row('bios', 'BIOS', (f) => f.bios), row('rtc', 'Real-time clock (RTC)', (f) => f.rtc), row('display_modes', 'Display modes', (f) => f.display_modes),
+    row('menu_features', 'Core menu options', (f) => (f.menu_features.length ? fv('yes', f.menu_features.join(', '), 'interact.json') : fv('no', 'None', 'interact.json'))),
+    row('dock', 'Analogue Dock', (f) => f.dock), row('link_port', 'Link port', (f) => f.link_port),
+    row('sleep', 'Sleep', () => fv('yes', 'Sleep and wake supported', 'core.json')), row('open_source', 'Open source', (f) => f.open_source),
+  ];
+  return { cores, rows };
+};
 // Placeholder pictures for the dev mock: a square "icon" and a wide "banner" drawn from the id, none for one core.
 const svgUrl = (w: number, h: number, id: string) => {
   let hue = 0; for (const c of id) hue = (hue * 31 + c.charCodeAt(0)) % 360;
@@ -68,24 +113,72 @@ const mockRemovedCores = new Set<string>();
 // The Spectrum library: set window.__spectrum = 'empty' | 'unreadable' for those states.
 let mockLooked = false;
 let mockSpectrumChoice: { gameId: string; sha256: string } | null = null;
+const mockSpectrumControls: Record<string, string> = {};
+const mockSpectrumPulledIds = new Set<string>();
+const mockSpectrumCardOnlyCatalog: import('./generated').CardOnlyGame[] = [
+  {
+    game_id: 'g-card-chase',
+    title: 'Chase H.Q.',
+    model: '128k',
+    details: 'Ocean Software / Taito (1989). High-speed 128K arcade pursuit racer.',
+    has_controls: true,
+    controls_json: '{"defaultScheme":0,"schemes":[{"name":"Kempston","bindings":[[2,0,3,0],[2,0,2,0],[2,0,1,0],[2,0,0,0],[2,0,4,0],[2,0,5,0],[1,0,20,0],[1,0,36,0],[4,0,0,0],[1,0,35,0]]}],"layerBinds":[[1,0,15,0],[1,0,16,0],[1,0,20,0],[1,0,30,0]],"macro":[],"radial":[]}',
+    cover_data_url: null,
+    total_bytes: 162719,
+    releases: [
+      { sha256: 'card-chase-s1', card_rel_path: 'common/games/chase-h-q-side1.tzx', file_name: 'chase-h-q-side1.tzx', format: 'tzx', label: 'Side 1 (TZX)', bytes: 121153, is_default: true, present_on_card: true },
+      { sha256: 'card-chase-s2', card_rel_path: 'common/games/chase-h-q-side2.tzx', file_name: 'chase-h-q-side2.tzx', format: 'tzx', label: 'Side 2 (TZX)', bytes: 41566, is_default: false, present_on_card: true },
+    ],
+  },
+  {
+    game_id: 'g-card-macadam',
+    title: 'Macadam Bumper',
+    model: '48k',
+    details: 'ERE Informatique (1985). Classic 48K pinball table with customizable bumpers.',
+    has_controls: true,
+    controls_json: '{"defaultScheme":0,"schemes":[{"name":"Pinball","bindings":[[1,0,3,0],[1,0,38,0],[1,0,0,0],[1,0,35,0],[1,0,35,0],[1,0,0,0],[1,0,3,0],[1,0,38,0],[4,0,0,0],[1,0,35,0]]}],"layerBinds":[[1,0,3,0],[1,0,38,0],[1,0,30,0],[1,0,25,0]],"macro":[],"radial":[]}',
+    cover_data_url: null,
+    total_bytes: 113096,
+    releases: [
+      { sha256: 'card-macadam-1', card_rel_path: 'common/games/Macadam Bumper.tzx', file_name: 'Macadam Bumper.tzx', format: 'tzx', label: 'Players', bytes: 113096, is_default: true, present_on_card: true },
+    ],
+  },
+];
 const mockSpectrumLibrary = (card: string, providers: string[] = []): import('./generated').LibraryView => {
   const mode = (window as unknown as { __spectrum?: string }).__spectrum;
   const file = (sha: string, game: string, rel: string, format: string, label: string, extra: Partial<import('./generated').ReleaseView> = {}): import('./generated').ReleaseView => ({
     release: { sha256: sha, game_id: game, source_id: 'vault', rel_path: rel, format, label, bytes: 49152 },
     launchable: true, present: true, on_card: false, preferred: false, converted_from: null, untested: false, ...extra,
   });
-  const games: import('./generated').GameView[] = [
-    { game_id: 'g1', title: 'Atic Atac', model: '48k', details: providers.length && mockLooked ? '1983, Ultimate, Arcade' : '', on_card: false, chosen: false, releases: [file('a', 'g1', 'ZX Spectrum/Atic Atac.trd', 'trd', 'TRD', { launchable: false, preferred: true })] },
-    { game_id: 'g2', title: 'Manic Miner', model: '48k', details: '', on_card: !!card, chosen: false, releases: [file('b', 'g2', 'ZX Spectrum/Manic Miner (1983).tzx', 'tzx', '1983', { preferred: true, on_card: !!card }), file('c', 'g2', 'ZX Spectrum/Manic Miner (1983)[a].z80', 'z80', '1983, a', { present: false }), file('d', 'g2', 'abc/Manic Miner.tzx', 'tzx', 'Converted from PZX', { converted_from: 'e', untested: true })] },
+  const baseGames: import('./generated').GameView[] = [
+    { game_id: 'g1', title: 'Atic Atac', model: '48k', details: providers.length && mockLooked ? '1983, Ultimate, Arcade' : '', on_card: false, chosen: false, controls_json: mockSpectrumControls.g1 ?? null, card_controls_json: null, releases: [file('a', 'g1', 'ZX Spectrum/Atic Atac.trd', 'trd', 'TRD', { launchable: false, preferred: true })] },
+    { game_id: 'g2', title: 'Manic Miner', model: '48k', details: '', on_card: !!card, chosen: false, controls_json: mockSpectrumControls.g2 ?? null, card_controls_json: null, releases: [file('b', 'g2', 'ZX Spectrum/Manic Miner (1983).tzx', 'tzx', '1983', { preferred: true, on_card: !!card }), file('c', 'g2', 'ZX Spectrum/Manic Miner (1983)[a].z80', 'z80', '1983, a', { present: false }), file('d', 'g2', 'abc/Manic Miner.tzx', 'tzx', 'Converted from PZX', { converted_from: 'e', untested: true })] },
   ];
+  const pulledGames: import('./generated').GameView[] = mockSpectrumCardOnlyCatalog
+    .filter((cg) => mockSpectrumPulledIds.has(cg.game_id))
+    .map((cg) => ({
+      game_id: cg.game_id,
+      title: cg.title,
+      model: cg.model,
+      details: cg.details,
+      on_card: true,
+      chosen: false,
+      controls_json: cg.controls_json,
+      card_controls_json: cg.controls_json,
+      releases: cg.releases.map((r, idx) => file(r.sha256, cg.game_id, `ZX Spectrum/${r.file_name}`, r.format, r.label, { preferred: idx === 0, on_card: true })),
+    }));
+  const games = [...baseGames, ...pulledGames];
   const chosen = mockSpectrumChoice;
   if (chosen) {
-    const game = games.find((g) => g.game_id === chosen.gameId)!;
-    game.chosen = true;
-    game.releases.forEach((r) => (r.preferred = r.release.sha256 === chosen.sha256));
-    game.releases.sort((a, b) => Number(b.preferred) - Number(a.preferred));
+    const game = games.find((g) => g.game_id === chosen.gameId);
+    if (game) {
+      game.chosen = true;
+      game.releases.forEach((r) => (r.preferred = r.release.sha256 === chosen.sha256));
+      game.releases.sort((a, b) => Number(b.preferred) - Number(a.preferred));
+    }
   }
-  const state: import('./generated').CardLibrary = !card ? { state: 'no_card' } : mode === 'unreadable' ? { state: 'unreadable', problem: 'catalog checksum mismatch' } : mode === 'empty' ? { state: 'empty' } : { state: 'present', games: 3, files: 4, only_on_card: 2 };
+  const remainingOnlyOnCard = mockSpectrumCardOnlyCatalog.filter((cg) => !mockSpectrumPulledIds.has(cg.game_id)).length;
+  const state: import('./generated').CardLibrary = !card ? { state: 'no_card' } : mode === 'unreadable' ? { state: 'unreadable', problem: 'catalog checksum mismatch' } : mode === 'empty' ? { state: 'empty' } : { state: 'present', games: 3, files: 4, only_on_card: remainingOnlyOnCard };
   return { games: mode === 'empty' ? [] : games, unidentified: mode === 'empty' ? 0 : 1, card: state, conversion_problems: mode === 'empty' ? [] : ['ZX Spectrum/Broken.csw: not a CSW file'] };
 };
 const mockSpectrumPlan = (options: import('./generated').PublishOptions): import('./generated').PublishPlan => {
@@ -93,8 +186,9 @@ const mockSpectrumPlan = (options: import('./generated').PublishOptions): import
   const unreadable = mode === 'unreadable';
   const blocked = unreadable && !options.replace_unreadable;
   return {
-    plan_id: `plan-${options.covers}-${options.replace_unreadable}`,
+    plan_id: `plan-${options.covers}-${options.replace_unreadable}${options.replace_covers ? '-replace' : ''}`,
     games_added: 1, games_updated: 1, covers_added: options.covers ? 2 : 0,
+    controls_count: Object.keys(mockSpectrumControls).length,
     files: [
       { rel_path: 'Assets/spectrumdeck/common/Games/Manic Miner [0badcafe].tzx', title: 'Manic Miner', bytes: 49152, copy_only: false },
       { rel_path: 'Assets/spectrumdeck/common/Games/Atic Atac [1badcafe].trd', title: 'Atic Atac', bytes: 655360, copy_only: true },
@@ -214,7 +308,7 @@ let cardAlbums: Album[] = ['Kind of Blue', 'Blue Train', 'Time Out', 'Maiden Voy
 });
 let mounted = true;
 let connection: 'direct_usb' | 'card_reader' | 'unknown' = 'direct_usb';
-let prefs = { history_keep_last: 100, history_keep_days: 365, remove_mode: 'backup', backup_dir: null as string | null, remove_explained: false, slow_alert_suppressed: false, check_updates: true, update_notice_shown: true, card_marker: 'ask', core_disable: (() => { try { return localStorage.getItem('tau.mock.coreDisable') ?? 'never'; } catch { return 'never'; } })(), core_keep: {} as Record<string, string[]>, speeds: {} as Record<string, number>, connections: {} as Record<string, string>, omega_channel: 'auto', marketplace_default_source: 'openfpga-library', enabled_image_packs: ['spiritualized1997/openFPGA-Platform-Art-Set', 'dyreschlock/pocket-platform-images#home'], trim: { enabled: true, threshold_db10: -600, lead_margin_ms: 200, tail_margin_ms: 500, min_ms: 2000 }, convert: { enabled: true, mode: 'auto', max_rate: 48000, flac_bits: 24, reduce_playable: false, mp3: { vbr: 0 }, lame_path: null as string | null, lame_dir: null as string | null, analysis_cache: null as string | null, replaygain: 'add_missing' } };
+let prefs = { history_keep_last: 100, history_keep_days: 365, remove_mode: 'backup', backup_dir: null as string | null, remove_explained: false, slow_alert_suppressed: false, check_updates: true, update_notice_shown: true, card_marker: 'ask', manage_jotego_names: false, core_disable: (() => { try { return localStorage.getItem('tau.mock.coreDisable') ?? 'never'; } catch { return 'never'; } })(), core_keep: {} as Record<string, string[]>, speeds: {} as Record<string, number>, connections: {} as Record<string, string>, omega_channel: 'auto', marketplace_default_source: 'openfpga-library', enabled_image_packs: ['spiritualized1997/openFPGA-Platform-Art-Set', 'dyreschlock/pocket-platform-images#home'], trim: { enabled: true, threshold_db10: -600, lead_margin_ms: 200, tail_margin_ms: 500, min_ms: 2000 }, convert: { enabled: true, mode: 'auto', max_rate: 48000, flac_bits: 24, reduce_playable: false, mp3: { vbr: 0 }, lame_path: null as string | null, lame_dir: null as string | null, analysis_cache: null as string | null, replaygain: 'add_missing' } };
 const mockImagePacks = [
   { id: 'spiritualized1997/openFPGA-Platform-Art-Set', owner: 'spiritualized1997', repository: 'openFPGA-Platform-Art-Set', variant: null, name: 'spiritualized1997 · openFPGA Platform Art Set', cached: true, cached_platforms: 64 },
   { id: 'dyreschlock/pocket-platform-images#home', owner: 'dyreschlock', repository: 'pocket-platform-images', variant: 'home', name: 'dyreschlock · pocket platform images (home)', cached: true, cached_platforms: 78 },
@@ -906,6 +1000,27 @@ function mockImportPlan(a: any): import('./generated').ImportPlan {
   return { token: JSON.stringify([decisions, destination]), destination, folder, steps, refused, kept_out, bytes_to_write: steps.filter((s) => s.handling !== 'link').reduce((n, s) => n + s.bytes, 0) };
 }
 
+// Jotego clean-name rename on the card (stateful: execute cleans the platforms, restore brings the stock slugs back).
+type MockJt = { slug: string; name: string; maker: string; year: number | null; target: string; targetMaker: string; targetYear: number | null; status: 'stock' | 'already_clean' | 'customized'; reason: string };
+const JT_SEED: MockJt[] = [
+  { slug: 'jtbiocom', name: 'jtbiocom', maker: 'jotego', year: null, target: 'Bionic Commando', targetMaker: 'Capcom', targetYear: 1987, status: 'stock', reason: 'Stock slug from the core release' },
+  { slug: 'jtkicker', name: 'jtkicker', maker: 'jotego', year: null, target: 'Kicker', targetMaker: 'Konami', targetYear: 1985, status: 'stock', reason: 'Stock slug from the core release' },
+  { slug: 'jtcps1', name: 'jtcps1', maker: 'jotego', year: null, target: 'Capcom CPS1', targetMaker: 'Capcom', targetYear: 1988, status: 'stock', reason: 'Stock slug from the core release' },
+  { slug: 'jtgng', name: 'Ghosts n Goblins (my label)', maker: 'Capcom', year: 1985, target: "Ghosts'n Goblins", targetMaker: 'Capcom', targetYear: 1985, status: 'customized', reason: 'You renamed this yourself, so it is kept as is' },
+  { slug: 'jtpang', name: 'Pang', maker: 'Mitchell', year: 1989, target: 'Pang', targetMaker: 'Mitchell', targetYear: 1989, status: 'already_clean', reason: 'Already has a clean name' },
+];
+let jtState: MockJt[] = JT_SEED.map((e) => ({ ...e }));
+let jtBackedUp = false;
+const jtEntry = (e: MockJt) => ({ slug: e.slug, rel_path: `Platforms/${e.slug}.json`, status: e.status, current_name: e.name, current_manufacturer: e.maker, current_year: e.year, target_name: e.target, target_manufacturer: e.targetMaker, target_year: e.targetYear, reason: e.reason });
+const jtDrift = () => ({
+  stock_count: jtState.filter((e) => e.status === 'stock').length,
+  clean_count: jtState.filter((e) => e.status === 'already_clean').length,
+  customized_count: jtState.filter((e) => e.status === 'customized').length,
+  total_jotego: jtState.length,
+  external_manager_detected: null as string | null,
+  sample_slugs: jtState.filter((e) => e.status === 'stock').map((e) => e.slug).slice(0, 3),
+});
+
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
   get_recent_cards: () => {
@@ -1174,6 +1289,16 @@ const handlers: Record<string, (args: any) => unknown> = {
     { id: 'me.Homebrew', installed_version: '0.1', latest_version: '', release_date: '', status: 'NotInCatalog' },
     { id: 'alfatreze.TAU', installed_version: '0.6.0', latest_version: '', release_date: '', status: 'Excluded' },
   ], source: 'Cache', fetched: Math.floor(Date.now() / 1000) - 3600 }),
+  marketplace_compare_cores: (a) => {
+    if ((globalThis as { __compare?: string }).__compare === 'fail') throw { code: 'E_IO', message: 'Could not download the release packages.' };
+    return mockCompare(a.coreIds as string[]);
+  },
+  marketplace_compare_summarize: (a) => {
+    const { cores } = mockCompare(a.coreIds as string[]);
+    const newest = [...cores].sort((x, y) => y.last_release.localeCompare(x.last_release))[0];
+    const needBios = cores.filter((c) => c.bios.state === 'yes').map((c) => c.display_name);
+    return { provider: 'offline', cached: false, text: [`• Most recent: ${newest.display_name} (updated ${newest.last_release}, ${newest.releases_last_12m} releases in the last year).`, `• BIOS: ${needBios.length ? `${needBios.join(', ')} require${needBios.length === 1 ? 's' : ''} a BIOS file; the others run without one.` : 'None of these cores require a BIOS file.'}`, '• Real-time clock, display modes and Fast Forward / Turbo options differ; dock, link port and save states are the same everywhere.'].join('\n') };
+  },
   marketplace_download: (a) => ({ download: { path: `/cache/${a.coreId}.zip`, bytes: 3.2 * MB, sha256: 'b'.repeat(64), checksum: a.coreId === 'agg23.Arduboy' || a.coreId === 'pack.Amiga' ? 'NotPublished' : 'Verified' }, vetted: { core_id: a.coreId as string, version: (a.version as string | null) ?? '1.4.0', date_release: '2026-09-02', platform_ids: ['snes'], firmware_required: '2.0', dock_supported: true, files: 14, uncompressed_bytes: 6 * MB, asset_files: 2 } }),
   cores_tree: () => coresTreeMock(),
   core_suggestions: () => {
@@ -1526,23 +1651,78 @@ const handlers: Record<string, (args: any) => unknown> = {
     });
   },
   game_art_preview_local: (a) => mockGameCoverSvg(String(a.sourcePath || 'Custom').split('/').pop() || 'Custom', 'local image', '#f4a261'),
+  game_art_enhance_config_get: () => {
+    try {
+      const raw = localStorage.getItem('tau.mock.coverEnhance');
+      if (raw) return JSON.parse(raw);
+    } catch { /* mock */ }
+    return { auto_frame: true, auto_optimize: true, min_short_side: 240 };
+  },
+  game_art_enhance_config_set: (a) => {
+    const cfg = a.config as import('./types').CoverEnhanceConfig;
+    try { localStorage.setItem('tau.mock.coverEnhance', JSON.stringify(cfg)); } catch { /* mock */ }
+    return cfg;
+  },
+  game_art_preview_enhanced: (a) => {
+    const sourceUrl = a.sourceUrl ? String(a.sourceUrl).trim() : '';
+    if (sourceUrl && !/^https?:\/\/\S+$/i.test(sourceUrl)) {
+      throw new Error('Enter an http:// or https:// image URL.');
+    }
+    const labelSource = sourceUrl ? sourceUrl.split('/').pop() || sourceUrl : (a.libretroName || a.sourcePath || a.romName || 'Cover');
+    const title = stripExt(String(labelSource));
+    const orig = mockGameCoverSvg(title, sourceUrl ? 'url image' : 'original', '#6c757d');
+    const frame = Boolean(a.autoFrame);
+    const opt = Boolean(a.autoOptimize);
+    const manual = Array.isArray(a.cropRect) && a.cropRect.length === 4 ? (a.cropRect as [number, number, number, number]) : null;
+    const hasManual = manual !== null && (manual[2] < 0.995 || manual[3] < 0.995 || manual[0] > 0.005 || manual[1] > 0.005);
+    const actions: string[] = [];
+    if (hasManual) actions.push('Custom framed cover');
+    else if (frame) actions.push('Extracted tape front cover');
+    if (opt) actions.push('Optimized scan quality');
+    const modified = actions.length > 0;
+    const crop_rect: [number, number, number, number] = manual ?? (frame ? [0.36, 0, 0.64, 1] : [0, 0, 1, 1]);
+    return {
+      original_data_url: orig,
+      enhanced_data_url: modified ? mockGameCoverSvg(title, actions.join(' · '), '#c1f0ad') : orig,
+      modified,
+      report: {
+        source_width: 404,
+        source_height: 395,
+        output_width: Math.max(48, Math.round(404 * crop_rect[2])),
+        output_height: Math.max(48, Math.round(395 * crop_rect[3])),
+        trimmed_borders: false,
+        extracted_jcard_front: !hasManual && frame,
+        optimized_quality: opt,
+        quality_score: opt ? 88 : 62,
+        actions,
+        crop_rect,
+      },
+    };
+  },
   game_art_set_override: (a) => {
     const plat = String(a.platformId || '').trim().toLowerCase();
     const rom = String(a.romName || '').trim();
     const key = mockGameKey(plat, rom);
-    const isLocal = !!a.sourcePath;
+    const isLocal = !!a.sourcePath || !!a.sourceUrl;
     const kind = (a.libretroKind || 'boxart') as import('./types').GameArtKind;
-    const label = isLocal ? (String(a.sourcePath).split('/').pop() || stripExt(rom)) : String(a.libretroName || stripExt(rom));
+    const urlLabel = a.sourceUrl ? String(a.sourceUrl).trim() : '';
+    const label = urlLabel
+      ? (urlLabel.split('/').pop() || stripExt(rom))
+      : a.sourcePath
+        ? (String(a.sourcePath).split('/').pop() || stripExt(rom))
+        : String(a.libretroName || stripExt(rom));
+    const saveSidecar = a.saveNextToRom !== undefined && a.saveNextToRom !== null ? Boolean(a.saveNextToRom) : !!urlLabel;
     const res: import('./types').GameArtResult = {
       rom_name: rom,
       platform_id: plat,
       game_key: key,
-      data_url: mockGameCoverSvg(label, isLocal ? 'custom file' : `${kind} override`, isLocal ? '#f4a261' : '#8ecae6'),
+      data_url: mockGameCoverSvg(label, urlLabel ? 'url image' : isLocal ? 'custom file' : `${kind} override`, isLocal ? '#f4a261' : '#8ecae6'),
       kind,
       source: isLocal ? 'override_local' : 'override_libretro',
       matched_name: label,
       libretro_system: a.libretroSystem ? String(a.libretroSystem) : null,
       has_override: true,
+      saved_sidecar_path: saveSidecar ? `/MockLibrary/${plat}/${stripExt(rom)}.png` : null,
     };
     mockGameArtOverrides[key] = res;
     return res;
@@ -1631,6 +1811,31 @@ const handlers: Record<string, (args: any) => unknown> = {
   gamebub_execute_add_files: (a) => ({ written: (a.sources as string[]).length, replaced: 0, bytes_written: (a.sources as string[]).length * 2 * MB, backup_dir: null }),
   gamebub_plan_delete_files: (a) => ({ id: 'mock-gb-del-1', core_id: String(a.coreId), rel_paths: a.relPaths as string[], total_bytes: (a.relPaths as string[]).length * MB }),
   gamebub_execute_delete_files: (a) => ({ removed: (a.relPaths as string[]).length, bytes_removed: (a.relPaths as string[]).length * MB, backup_dir: '/Backups/omega/gamebub-remove' }),
+  jotego_rename_drift: () => jtDrift(),
+  jotego_rename_plan: () => ({
+    token: `jt-plan-${jtState.filter((e) => e.status === 'stock').length}`,
+    to_update: jtState.filter((e) => e.status === 'stock').map(jtEntry),
+    already_clean: jtState.filter((e) => e.status === 'already_clean').length,
+    skipped_customized: jtState.filter((e) => e.status === 'customized').map(jtEntry),
+    skipped_unmapped: [],
+    caches_to_clear: ['System/platforms_cache.bin'],
+    external_manager_detected: null,
+    warnings: [],
+  }),
+  jotego_rename_execute: (a) => {
+    if (!a.confirmation || !String(a.confirmation).startsWith('jt-plan-')) throw { code: 'E_CONFIRM', message: 'Plan token mismatch' };
+    const todo = jtState.filter((e) => e.status === 'stock');
+    jtState = jtState.map((e) => (e.status === 'stock' ? { ...e, name: e.target, maker: e.targetMaker, year: e.targetYear, status: 'already_clean' as const, reason: 'Already has a clean name' } : e));
+    jtBackedUp = jtBackedUp || todo.length > 0;
+    return { updated: todo.length, skipped: jtState.filter((e) => e.status === 'customized').length, caches_cleared: 1, backup_dir: 'Tau Omega/jotego-names-backup-20261209' };
+  },
+  jotego_rename_restore: () => {
+    if (!jtBackedUp) throw { code: 'E_NO_BACKUP', message: 'No original names to restore on this card.' };
+    const restored = jtState.filter((e) => e.status === 'already_clean' && JT_SEED.find((s) => s.slug === e.slug)?.status === 'stock').length;
+    jtState = JT_SEED.map((e) => ({ ...e }));
+    jtBackedUp = false;
+    return { updated: restored, skipped: 0, caches_cleared: 1, backup_dir: 'Tau Omega/jotego-names-backup-20261209' };
+  },
   get_prefs: () => ({ ...prefs, default_backup_dir: '~/Library/Application Support/Tau Omega/removed-backups', reports_dir: '~/Library/Application Support/Tau Omega/reports' }),
   set_prefs: (a) => { prefs = { ...a.prefs }; return { ...prefs, default_backup_dir: '~/Library/Application Support/Tau Omega/removed-backups', reports_dir: '~/Library/Application Support/Tau Omega/reports' }; },
   plan_sync: () => ({ id: 'mock-plan-1', new_files: 42, updates: 5, unchanged: 7133, bytes_to_write: 412_000_000, art_sidecars: 3, art_sidecar_previews: [], warnings: [] }),
@@ -1746,12 +1951,76 @@ const handlers: Record<string, (args: any) => unknown> = {
     return offline ? { asked: 0, found: 0, remaining: 2, problem: 'Could not reach the service. Are you offline?' } : { asked: 2, found: 1, remaining: 0, problem: null };
   },
   plugin_set_preferred: (a) => { mockSpectrumChoice = a.sha256 ? { gameId: String(a.gameId), sha256: String(a.sha256) } : null; },
+  plugin_set_controls: (a) => {
+    const id = String(a.gameId);
+    if (a.controlsJson) mockSpectrumControls[id] = String(a.controlsJson);
+    else delete mockSpectrumControls[id];
+  },
   plugin_publish_plan: (a) => mockSpectrumPlan(a.options as import('./generated').PublishOptions),
   plugin_publish_execute: (a) => {
     const w = window as unknown as { __spectrumStale?: boolean; __spectrumSent?: unknown };
     if (w.__spectrumStale) { w.__spectrumStale = false; throw { code: 35, message: 'The card or your files changed after this was reviewed. Review it again.' }; }
     w.__spectrumSent = a;
     return { files_copied: 2, bytes_written: 99000, backup_dir: '/backups/spectrumdeck/abc' };
+  },
+  plugin_card_only_games: () => mockSpectrumCardOnlyCatalog.filter((cg) => !mockSpectrumPulledIds.has(cg.game_id)),
+  plugin_pull_from_card_plan: (a) => {
+    const sourceId = String(a.sourceId ?? mockLibrarySources[0]?.id ?? 'vault');
+    const src = mockLibrarySources.find((s) => s.id === sourceId) ?? { id: sourceId, name: 'Mock Library' };
+    const shas = new Set(Array.isArray(a.releaseSha256s) ? a.releaseSha256s.map(String) : []);
+    const files: import('./generated').PullFromCardFile[] = [];
+    const gameSet = new Set<string>();
+    let bytes = 0;
+    for (const g of mockSpectrumCardOnlyCatalog) {
+      if (mockSpectrumPulledIds.has(g.game_id)) continue;
+      for (const r of g.releases) {
+        if (!shas.has(r.sha256)) continue;
+        gameSet.add(g.game_id);
+        bytes += r.bytes;
+        files.push({
+          sha256: r.sha256,
+          game_id: g.game_id,
+          game_title: g.title,
+          label: r.label,
+          card_rel_path: r.card_rel_path,
+          dest_rel_path: `ZX Spectrum/${r.file_name}`,
+          bytes: r.bytes,
+          status: 'copy',
+        });
+      }
+    }
+    return {
+      plan_id: `pull-plan-${files.map((f) => f.sha256).join(',')}`,
+      source_id: src.id,
+      source_name: src.name,
+      dest_folder: 'ZX Spectrum',
+      files,
+      games_count: gameSet.size,
+      files_to_copy: files.length,
+      already_in_library: 0,
+      missing_on_card: 0,
+      bytes_to_copy: bytes,
+      blockers: files.length ? [] : ['Select at least one game or file to copy.'],
+      notes: [],
+    } satisfies import('./generated').PullFromCardPlan;
+  },
+  plugin_pull_from_card_execute: (a) => {
+    const shas = new Set(Array.isArray(a.releaseSha256s) ? a.releaseSha256s.map(String) : []);
+    let games = 0;
+    let files = 0;
+    let bytes = 0;
+    let controls = 0;
+    for (const g of mockSpectrumCardOnlyCatalog) {
+      const matched = g.releases.filter((r) => shas.has(r.sha256));
+      if (matched.length > 0) {
+        mockSpectrumPulledIds.add(g.game_id);
+        games++;
+        files += matched.length;
+        bytes += matched.reduce((n, r) => n + r.bytes, 0);
+        if (g.has_controls) controls++;
+      }
+    }
+    return { games_imported: games, files_copied: files, already_present: 0, bytes_written: bytes, controls_imported: controls } satisfies import('./generated').PullFromCardReport;
   },
   library_sources_list: () => mockLibrarySources,
   library_sources_upsert: (a) => {
@@ -2182,6 +2451,60 @@ const handlers: Record<string, (args: any) => unknown> = {
       added.push(rec);
     }
     return added;
+  },
+  vault_card_missing_roms: (a) => {
+    const plat = String(a.platformId ?? '').toLowerCase();
+    const entries = Array.isArray(a.entries) ? (a.entries as import('./generated').CardMissingRom[]) : [];
+    const known = new Set(
+      mockVaultItems
+        .filter((it) => !plat || (it.platform_id ?? '').toLowerCase() === plat)
+        .map((it) => (it.rel_path.split('/').pop() ?? it.rel_path).toLowerCase()),
+    );
+    return entries.filter((e) => !known.has(e.name.toLowerCase()));
+  },
+  vault_pull_from_card_plan: (a) => {
+    const sourceId = String(a.sourceId ?? mockLibrarySources[0]?.id ?? 'vault');
+    const src = mockLibrarySources.find((s) => s.id === sourceId) ?? { id: sourceId, name: 'Mock Library' };
+    const plat = String(a.platformId ?? 'rom').toLowerCase() || 'rom';
+    const rels: string[] = Array.isArray(a.cardRelPaths) ? a.cardRelPaths.map(String) : [];
+    const files: import('./generated').PullFromCardFile[] = rels.map((rel) => {
+      const name = rel.split('/').pop() ?? rel;
+      const ext = name.includes('.') ? name.split('.').pop()!.toUpperCase() : 'ROM';
+      return {
+        sha256: `sha-${name}`,
+        game_id: rel,
+        game_title: name.replace(/\.[^.]+$/, ''),
+        label: ext,
+        card_rel_path: rel,
+        dest_rel_path: `${plat}/${name}`,
+        bytes: 524_288,
+        status: 'copy',
+      };
+    });
+    return {
+      plan_id: `vault-pull-${files.map((f) => f.card_rel_path).join(',')}`,
+      source_id: src.id,
+      source_name: src.name,
+      dest_folder: plat,
+      files,
+      games_count: files.length,
+      files_to_copy: files.length,
+      already_in_library: 0,
+      missing_on_card: 0,
+      bytes_to_copy: files.reduce((n, f) => n + f.bytes, 0),
+      blockers: files.length ? [] : ['Select at least one ROM to copy.'],
+      notes: [],
+    } satisfies import('./generated').PullFromCardPlan;
+  },
+  vault_pull_from_card_execute: (a) => {
+    const sourceId = String(a.sourceId ?? mockLibrarySources[0]?.id ?? 'vault');
+    const plat = String(a.platformId ?? 'rom').toLowerCase() || 'rom';
+    const rels: string[] = Array.isArray(a.cardRelPaths) ? a.cardRelPaths.map(String) : [];
+    for (const rel of rels) {
+      const fname = rel.split('/').pop() ?? rel;
+      handlers.vault_import_files({ sourceId, sourcePaths: [fname], targetPlatformId: plat });
+    }
+    return { games_imported: rels.length, files_copied: rels.length, already_present: 0, bytes_written: rels.length * 524_288, controls_imported: 0 } satisfies import('./generated').PullFromCardReport;
   },
   vault_unlisted: () => (mockUnlisted.length ? [{ source_id: 'local-default', total: mockUnlisted.length, files: mockUnlisted }] : []),
   vault_bring_back: (a) => {
@@ -3013,7 +3336,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   bit_chat: (a) => {
     const history = (a.history || []) as import('./generated').BitMessage[];
     const lastUser = [...history].reverse().find((m) => m.role === 'user')?.content ?? '';
-    const lower = lastUser.toLowerCase();
+    const lower = lastUser.replace(/[\u2018\u2019]/g, "'").toLowerCase();
     const prof = mockBitConfig.profiles.find((p) => p.provider === mockBitConfig.active_provider);
 
     if (lower.includes('trash') || lower.includes('quarantine')) {
@@ -3036,6 +3359,8 @@ const handlers: Record<string, (args: any) => unknown> = {
           collection_draft: null,
           trash_count: mockTrash.length,
           enricher_summary: null,
+          compare_core_ids: [],
+          compare_platform_name: null,
           warnings: [],
         },
       };
@@ -3061,6 +3386,106 @@ const handlers: Record<string, (args: any) => unknown> = {
           collection_draft: null,
           trash_count: null,
           enricher_summary: `${mockVaultItems.length} indexed item(s) ready for metadata & boxart lookup.`,
+          compare_core_ids: [],
+          compare_platform_name: null,
+          warnings: [],
+        },
+      };
+    }
+
+    const asksCompare =
+      (/\bcores?\b/.test(lower) &&
+        /\b(best|compare|comparison|diff|differences?|which|recommend|vs|versus|better|choose|pick|options|alternatives|what's|whats|good)\b/.test(
+          lower,
+        )) ||
+      (/\b(compare|vs|versus)\b/.test(lower) && /\b(gba|snes|nes|gb|gbc|genesis|spectrum)\b/.test(lower));
+
+    if (asksCompare) {
+      const compareIds = ['mincer_ray.GBA', 'BitBird.GBA', 'K3V.GBA', 'Spiritualized.GBA'];
+      const activeCard = a.activeCard ? String(a.activeCard) : CARD;
+      return {
+        reply: [
+          'Top pick for Game Boy Advance: GBA (mincer_ray) by mincer_ray (v1.5.0) — Free to use, recently updated, extra hardware features.',
+          '',
+          'Key differences across 4 Game Boy Advance cores:',
+          '• Most recent: mincer_ray.GBA (updated 2026-02-15, 2 release(s) in last 12m) vs Spiritualized.GBA (2022-08-29).',
+          '• Features & options: mincer_ray.GBA offers Fast Forward, Turbo A/B, and verified RTC support.',
+          '• BIOS: optional on mincer_ray.GBA and K3V.GBA whereas Spiritualized.GBA requires gba_bios.bin.',
+          '',
+          'Open the side-by-side comparison below to inspect BIOS, RTC, display modes, menu options, and release notes.',
+        ].join('\n'),
+        used_provider: mockBitConfig.active_provider,
+        used_model: prof?.model ?? 'built-in',
+        fell_back_offline: false,
+        fallback_reason: null,
+        plan: {
+          kind: 'compare_cores',
+          summary: 'Compare 4 Game Boy Advance cores',
+          query: 'gba',
+          target_card_id: activeCard,
+          target_card_label: 'Analogue Pocket',
+          target_device: String(a.activeDevice || 'pocket'),
+          matched_games: [],
+          missing_cores: [
+            {
+              platform_id: 'gba',
+              platform_name: 'Game Boy Advance',
+              affected_game_count: mockVaultItems.filter((it) => (it.platform_id ?? '').toLowerCase() === 'gba').length,
+              recommended: {
+                id: 'mincer_ray.GBA',
+                name: 'GBA (mincer_ray)',
+                author: 'mincer_ray',
+                version: '1.5.0',
+                requires_license: false,
+                license_filename: null,
+                firmware_required: false,
+                score: 170,
+                reason: 'No license key required, actively maintained (2026-02-15), extra features (Fast Forward, RTC)',
+              },
+              alternatives: [
+                {
+                  id: 'BitBird.GBA',
+                  name: 'GBA (BitBird)',
+                  author: 'BitBird',
+                  version: '0.9.0',
+                  requires_license: false,
+                  license_filename: null,
+                  firmware_required: true,
+                  score: 155,
+                  reason: 'No license key required, active 2026 build',
+                },
+                {
+                  id: 'K3V.GBA',
+                  name: 'GBA (K3V)',
+                  author: 'K3V',
+                  version: '1.0.0',
+                  requires_license: false,
+                  license_filename: null,
+                  firmware_required: false,
+                  score: 148,
+                  reason: 'BIOS optional, RTC supported',
+                },
+                {
+                  id: 'Spiritualized.GBA',
+                  name: 'Game Boy Advance',
+                  author: 'Spiritualized',
+                  version: '1.2.0',
+                  requires_license: false,
+                  license_filename: null,
+                  firmware_required: true,
+                  score: 132,
+                  reason: 'No license key required, sleep & Dock supported (last updated 2022-08-29)',
+                },
+              ],
+              install_selected: true,
+            },
+          ],
+          unsupported_platforms: [],
+          collection_draft: null,
+          trash_count: null,
+          enricher_summary: null,
+          compare_core_ids: compareIds,
+          compare_platform_name: 'Game Boy Advance',
           warnings: [],
         },
       };
@@ -3068,9 +3493,10 @@ const handlers: Record<string, (args: any) => unknown> = {
 
     const cleanPrompt = (raw: string) =>
       raw
+        .replace(/[\u2018\u2019]/g, "'")
         .toLowerCase()
         .replace(/[^a-z0-9'\s-]/g, ' ')
-        .replace(/\b(what|which|where|do i have|do|i|have|any|these|those|them|filter|originals|original|search|for|all|games|roms|add|to|my|analogue|pocket|game|bub|dspico|mods|hacks|only|no)\b/g, ' ')
+        .replace(/\b(what's|whats|what|which|where|do i have|do|i|have|any|these|those|them|filter|originals|original|search|for|all|games|roms|add|to|my|analogue|pocket|game|bub|dspico|mods|hacks|only|no)\b/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
@@ -3187,6 +3613,8 @@ const handlers: Record<string, (args: any) => unknown> = {
           },
           trash_count: null,
           enricher_summary: null,
+          compare_core_ids: [],
+          compare_platform_name: null,
           warnings: [],
         },
       };
@@ -3213,6 +3641,8 @@ const handlers: Record<string, (args: any) => unknown> = {
         collection_draft: null,
         trash_count: null,
         enricher_summary: null,
+        compare_core_ids: missingCores.length ? ['mincer_ray.GBA', 'BitBird.GBA', 'K3V.GBA', 'Spiritualized.GBA'] : [],
+        compare_platform_name: missingCores.length ? 'Game Boy Advance' : null,
         warnings: [],
       },
     };

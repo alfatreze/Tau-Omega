@@ -393,7 +393,8 @@
           "default_on": true,
           "summary": "WAV recordings of tapes become TZX. This is a best guess that may not load."
         }
-      ]
+      ],
+      "controls_schema": "spectrumdeck-ctl1"
     },
     "fallback": false,
     "playlist_limits": [],

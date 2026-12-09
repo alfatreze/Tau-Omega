@@ -11,4 +11,8 @@ group_key: string, details: string, model: string,
 /**
  * The user's own choice of file; empty means Omega picks.
  */
-preferred_sha256: string | null, };
+preferred_sha256: string | null, 
+/**
+ * Per-game control mapping serialized as canonical JSON, when set in Omega.
+ */
+controls_json: string | null, };

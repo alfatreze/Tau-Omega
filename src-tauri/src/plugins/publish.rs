@@ -17,7 +17,7 @@ use tau_engine::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
     identity,
-    variants::{GameView, PublishFile, PublishOptions, PublishPlan, PublishReport},
+    variants::{self, GameView, PublishFile, PublishOptions, PublishPlan, PublishReport, ReleaseView},
 };
 use tau_host::HostStore;
 
@@ -25,7 +25,7 @@ use super::{Plugin, failed, pictures, refresh};
 use crate::{ErrorCode, TauError};
 
 /// Left free on the card after sending.
-const SPACE_MARGIN: u64 = 16 * 1024 * 1024;
+pub(super) const SPACE_MARGIN: u64 = 16 * 1024 * 1024;
 
 /// Finds cover pictures for the named files, by file name.
 pub(super) type Covers = dyn Fn(&[String]) -> BTreeMap<String, Picture>;
@@ -37,12 +37,12 @@ fn refused(code: ErrorCode, message: impl Into<String>) -> TauError {
     }
 }
 
-fn sha_of(bytes: &[u8]) -> String {
+pub(super) fn sha_of(bytes: &[u8]) -> String {
     identity::compute_identity(bytes, None).raw_sha256
 }
 
 /// `root/rel`, refusing anything that would leave the card, including through a link.
-fn on_card(root: &Path, rel: &str) -> Result<PathBuf, TauError> {
+pub(super) fn on_card(root: &Path, rel: &str) -> Result<PathBuf, TauError> {
     let mut path = root.to_path_buf();
     for part in Path::new(rel).components() {
         let Component::Normal(name) = part else {
@@ -206,25 +206,41 @@ fn prepare(
         }
     }
 
-    // The file chosen for each game, checked against the user's own copy.
-    let mut chosen: Vec<(&GameView, PathBuf, Vec<u8>)> = Vec::new();
+    struct ChosenRelease<'a> {
+        game: &'a GameView,
+        release_view: &'a ReleaseView,
+        part_order: Option<u32>,
+        is_default: bool,
+        path: PathBuf,
+        bytes: Vec<u8>,
+    }
+
+    // The file(s) chosen for each game (multiple releases for multi-side/tape sets), checked against the user's copy.
+    let mut chosen: Vec<ChosenRelease<'_>> = Vec::new();
     let mut missing = 0;
     for game in &view.games {
-        let Some(file) = game.releases.iter().find(|r| r.preferred) else {
-            continue;
-        };
-        let source = sources
-            .get(&file.release.source_id)
-            .map(|location| Path::new(location).join(&file.release.rel_path));
-        let read = source.and_then(|path| {
-            let bytes = fs::read(&path).ok()?;
-            (sha_of(&bytes) == file.release.sha256 && !bytes.is_empty()).then_some((path, bytes))
-        });
-        match read {
-            Some((path, bytes)) if u32::try_from(bytes.len()).is_ok() => {
-                chosen.push((game, path, bytes))
+        for (release_view, part_order, is_default) in variants::releases_to_send(game) {
+            let source = sources
+                .get(&release_view.release.source_id)
+                .map(|location| Path::new(location).join(&release_view.release.rel_path));
+            let read = source.and_then(|path| {
+                let bytes = fs::read(&path).ok()?;
+                (sha_of(&bytes) == release_view.release.sha256 && !bytes.is_empty())
+                    .then_some((path, bytes))
+            });
+            match read {
+                Some((path, bytes)) if u32::try_from(bytes.len()).is_ok() => {
+                    chosen.push(ChosenRelease {
+                        game,
+                        release_view,
+                        part_order,
+                        is_default,
+                        path,
+                        bytes,
+                    });
+                }
+                _ => missing += 1,
             }
-            _ => missing += 1,
         }
     }
     if missing > 0 {
@@ -237,13 +253,15 @@ fn prepare(
     let mut games = Vec::new();
     let mut sources_by_sha: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut need_cover: Vec<(usize, &GameView)> = Vec::new();
-    for (game, path, bytes) in chosen {
-        let file = &game.releases[0].release;
-        sources_by_sha.insert(file.sha256.clone(), path);
-        let launchable = game.releases[0].launchable;
+    for item in chosen {
+        let game = item.game;
+        let file = &item.release_view.release;
+        sources_by_sha.insert(file.sha256.clone(), item.path);
+        let launchable = item.release_view.launchable;
         let has_cover = card.covered.game_ids.contains(&game.game_id)
             || card.covered.files.contains(&file.sha256);
-        if options.covers && launchable && !has_cover {
+        if item.is_default && options.covers && launchable && (!has_cover || options.replace_covers)
+        {
             need_cover.push((games.len(), game));
         }
         games.push(SendGame {
@@ -252,11 +270,15 @@ fn prepare(
             details: game.details.clone(),
             model: game.model.clone(),
             sha256: file.sha256.clone(),
-            bytes: bytes.len() as u32,
+            bytes: item.bytes.len() as u32,
             extension: file.format.clone(),
             label: file.label.clone(),
             launchable,
+            is_default: item.is_default,
+            part_order: item.part_order,
             cover: None,
+            replace_cover: options.replace_covers,
+            controls_json: game.controls_json.clone(),
         });
     }
     let mut from_screens = 0;
@@ -360,6 +382,7 @@ fn prepare(
             games_added: merged.added,
             games_updated: merged.updated,
             covers_added: merged.covers_added,
+            controls_count: merged.controls_count,
             files,
             bytes_to_write,
             writes_library: !merged.files.is_empty(),
@@ -505,22 +528,26 @@ pub(super) fn execute(
 /// Covers from Omega's own artwork: the user's choice for a file, else what the artwork sources have for its name.
 pub(super) fn artwork_covers(
     app: &tauri::AppHandle,
+    store: &HostStore,
     plugin: &Plugin,
 ) -> Result<Box<Covers>, TauError> {
     let platform = plugin.library.platform.clone();
     let cache = crate::game_art_cmds::cache_dir(app)?;
     let overrides = crate::game_art_cmds::overrides_dir(app)?;
+    let enhance = crate::game_art_cmds::read_enhance_config(store);
+    let hints = crate::game_art_cmds::build_art_hints_from_store(store, None, &platform, &[]);
     Ok(Box::new(move |names: &[String]| {
         let mut out = BTreeMap::new();
         for batch in names.chunks(48) {
-            let found = tau_net::libretro_thumbs::resolve_batch_with_hints(
+            let found = tau_net::libretro_thumbs::resolve_batch_with_hints_config(
                 &cache,
                 &overrides,
                 &platform,
                 batch,
                 GameArtKind::Boxart,
                 false,
-                &Default::default(),
+                &hints,
+                enhance,
             );
             for result in found {
                 let picture = result

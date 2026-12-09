@@ -92,6 +92,7 @@ pub(crate) fn manifest() -> PluginManifest {
                     summary: c.summary.into(),
                 })
                 .collect(),
+            controls_schema: Some("spectrumdeck-ctl1".into()),
         }),
     }
 }

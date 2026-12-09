@@ -12,12 +12,14 @@
   import type { MarkerStatus, Prefs, PrefsView } from './types';
   import { showToast } from './toastStore';
   import { Button, ToggleSwitch } from '@ui';
+  import JotegoRenameModal from './JotegoRenameModal.svelte';
 
   export let card = '';
 
   let marker: MarkerStatus | null = null;
   let prefs: PrefsView | null = null;
   let errorMsg = '';
+  let showJotego = false;
 
   async function loadMarker() {
     try {
@@ -118,6 +120,26 @@
 
     <div class="ls-row">
       <div>
+        <b>Manage clean Jotego names on card</b>
+        <small>Replace stock jt* platform slugs in Platforms/jt*.json with clean game names after installs and updates. Never touches Cores/ or custom names.</small>
+      </div>
+      <div class="ls-btns">
+        {#if card}
+          <Button variant="ghost" size="xs" on:click={() => (showJotego = true)}>Review card names...</Button>
+        {/if}
+        <ToggleSwitch
+          checked={prefs.manage_jotego_names}
+          label="Manage clean Jotego names on card"
+          on:click={() => {
+            const on = !prefs?.manage_jotego_names;
+            void update({ manage_jotego_names: on }, on ? 'Clean Jotego names will be kept up to date.' : 'Jotego names are left alone.');
+          }}
+        />
+      </div>
+    </div>
+
+    <div class="ls-row">
+      <div>
         <b>Check for Tau updates</b>
         <small>When the app starts, ask GitHub for the public release list (nothing about you or your card is sent). Installing is always your action.</small>
       </div>
@@ -156,6 +178,10 @@
   </section>
 {:else if !errorMsg}
   <section class="gs-card"><p class="gs-loading">Loading preferences…</p></section>
+{/if}
+
+{#if showJotego && card}
+  <JotegoRenameModal {card} onClose={() => (showJotego = false)} onApplied={() => window.dispatchEvent(new CustomEvent('tau-cores-changed'))} />
 {/if}
 
 <style>

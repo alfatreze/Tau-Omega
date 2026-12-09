@@ -7,6 +7,9 @@ mod lookup;
 mod other_plugin_tests;
 mod pictures;
 mod publish;
+mod pull;
+
+pub(crate) use pull::preferred_platform_subdir;
 
 use std::{
     collections::BTreeMap,
@@ -20,8 +23,9 @@ use tau_engine::{
     library_source::{LibrarySourceKind, VaultItemRecord},
     plugin::LibraryManifest,
     variants::{
-        self, CardEntry, CardLibrary, ConversionSettings, GameCover, LibraryView, LookupReport,
-        PublishOptions, PublishPlan, PublishReport,
+        self, CardEntry, CardLibrary, CardOnlyGame, ConversionSettings, GameCover, LibraryView,
+        LookupReport, PublishOptions, PublishPlan, PublishReport, PullFromCardPlan,
+        PullFromCardReport,
     },
 };
 use tau_host::HostStore;
@@ -61,26 +65,40 @@ fn plugin(plugin_id: &str) -> Result<Plugin, TauError> {
         })
 }
 
-fn unreadable(problem: impl ToString) -> (CardLibrary, BTreeMap<String, CardEntry>) {
+fn unreadable(
+    problem: impl ToString,
+) -> (
+    CardLibrary,
+    BTreeMap<String, CardEntry>,
+    BTreeMap<String, String>,
+) {
     (
         CardLibrary::Unreadable {
             problem: problem.to_string(),
         },
         BTreeMap::new(),
+        BTreeMap::new(),
     )
 }
 
-/// What a card's library says, by file hash, and how it reads.
-fn read_card(plugin: &Plugin, card: Option<&str>) -> (CardLibrary, BTreeMap<String, CardEntry>) {
+/// What a card's library says, by file hash and per-game controls, and how it reads.
+fn read_card(
+    plugin: &Plugin,
+    card: Option<&str>,
+) -> (
+    CardLibrary,
+    BTreeMap<String, CardEntry>,
+    BTreeMap<String, String>,
+) {
     let Some(card) = card.map(str::trim).filter(|c| !c.is_empty()) else {
-        return (CardLibrary::NoCard, BTreeMap::new());
+        return (CardLibrary::NoCard, BTreeMap::new(), BTreeMap::new());
     };
     let index = Path::new(card)
         .join(&plugin.library.core_dir)
         .join(plugin.backend.index_file());
     match fs::symlink_metadata(&index) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return (CardLibrary::Empty, BTreeMap::new());
+            return (CardLibrary::Empty, BTreeMap::new(), BTreeMap::new());
         }
         Err(e) => return unreadable(e),
         Ok(m) if !m.is_file() || m.len() > plugin.backend.max_library_bytes() => {
@@ -89,7 +107,7 @@ fn read_card(plugin: &Plugin, card: Option<&str>) -> (CardLibrary, BTreeMap<Stri
             );
         }
         // A core's package may ship an empty file in its place until a library is sent.
-        Ok(m) if m.len() == 0 => return (CardLibrary::Empty, BTreeMap::new()),
+        Ok(m) if m.len() == 0 => return (CardLibrary::Empty, BTreeMap::new(), BTreeMap::new()),
         Ok(_) => {}
     }
     let read = fs::read(&index)
@@ -103,6 +121,7 @@ fn read_card(plugin: &Plugin, card: Option<&str>) -> (CardLibrary, BTreeMap<Stri
                 only_on_card: 0,
             },
             index.files,
+            index.controls,
         ),
         Err(problem) => unreadable(problem),
     }
@@ -187,11 +206,15 @@ fn refresh(
         .vault_list_items(Some(&manifest.platform), None)
         .map_err(failed)?;
     identify(store, manifest, &mut items)?;
-    let (card_state, on_card) = read_card(plugin, card);
+    let (card_state, on_card, card_controls) = read_card(plugin, card);
     let mut library = store.plugin_library_load(plugin_id).map_err(failed)?;
-    let changes = variants::file_items(&library, &items, &manifest.formats, &on_card, |sha| {
-        plugin.backend.new_game_id(sha)
-    });
+    let changes = variants::file_items_with_title_id(
+        &library,
+        &items,
+        &manifest.formats,
+        &on_card,
+        |title, sha| plugin.backend.new_game_id_for_title(title, sha),
+    );
     store
         .plugin_library_apply(plugin_id, &changes)
         .map_err(failed)?;
@@ -200,7 +223,15 @@ fn refresh(
         conversions::run(store, plugin, &mut library, &items, converted, settings)?;
     items.extend(conversions::present(&library, converted));
     lookup::overlay(store, plugin_id, providers, &mut library)?;
-    let games = variants::view(&library, &items, &manifest.formats, &on_card);
+    let mut games = variants::view(&library, &items, &manifest.formats, &on_card);
+    variants::apply_card_controls(&mut games, &card_controls);
+    for game in &mut games {
+        if game.details.is_empty()
+            && let Some(details) = plugin.backend.default_details(&game.title)
+        {
+            game.details = details;
+        }
+    }
     let card = match card_state {
         CardLibrary::Present {
             games: count,
@@ -271,15 +302,25 @@ pub fn plugin_game_covers(
     game_ids: Vec<String>,
 ) -> Result<Vec<GameCover>, TauError> {
     let plugin = plugin(&plugin_id)?;
-    let art = publish::artwork_covers(&app, &plugin)?;
+    let art = publish::artwork_covers(&app, &state.store, &plugin)?;
     let converted = converted_dir(&app, &plugin)?;
-    pictures::for_screen(
+    let overrides = crate::game_art_cmds::overrides_dir(&app).ok();
+    let platform = plugin.library.platform.clone();
+    pictures::for_screen_with_overrides(
         &state.store,
         &plugin,
         card.as_deref(),
         &game_ids,
         &art,
         &converted,
+        &|name| {
+            overrides.as_ref().is_some_and(|dir| {
+                tau_core::game_art::read_override(dir, &platform, name)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+        },
     )
 }
 
@@ -320,6 +361,25 @@ pub fn plugin_set_preferred(
         .map_err(failed)
 }
 
+/// Saves or clears a custom control mapping for one game in a plugin library.
+#[tauri::command(async)]
+pub fn plugin_set_controls(
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    game_id: String,
+    controls_json: Option<String>,
+) -> Result<(), TauError> {
+    let plugin = plugin(&plugin_id)?;
+    let canonical = match controls_json {
+        Some(raw) => Some(plugin.backend.validate_controls(&raw).map_err(failed)?),
+        None => None,
+    };
+    state
+        .store
+        .plugin_set_controls(&plugin_id, &game_id, canonical.as_deref())
+        .map_err(failed)
+}
+
 /// What sending the library to the card would do. Writes nothing to the card.
 #[tauri::command(async)]
 pub fn plugin_publish_plan(
@@ -330,7 +390,7 @@ pub fn plugin_publish_plan(
     options: PublishOptions,
 ) -> Result<PublishPlan, TauError> {
     let plugin = plugin(&plugin_id)?;
-    let covers = publish::artwork_covers(&app, &plugin)?;
+    let covers = publish::artwork_covers(&app, &state.store, &plugin)?;
     let converted = converted_dir(&app, &plugin)?;
     publish::plan(&state.store, &plugin, &card, &options, &covers, &converted)
 }
@@ -346,7 +406,7 @@ pub fn plugin_publish_execute(
     confirmation: String,
 ) -> Result<PublishReport, TauError> {
     let plugin = plugin(&plugin_id)?;
-    let covers = publish::artwork_covers(&app, &plugin)?;
+    let covers = publish::artwork_covers(&app, &state.store, &plugin)?;
     let _write = begin_card_write(&app, &card)?;
     let backups = install_backup_root(&app)?.join(&plugin.id);
     let converted = converted_dir(&app, &plugin)?;
@@ -359,6 +419,65 @@ pub fn plugin_publish_execute(
         &converted,
         &confirmation,
         &backups,
+    )
+}
+
+/// Games present on the open card that are not yet in the user's local library.
+#[tauri::command(async)]
+pub fn plugin_card_only_games(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: String,
+) -> Result<Vec<CardOnlyGame>, TauError> {
+    let plugin = plugin(&plugin_id)?;
+    let converted = converted_dir(&app, &plugin)?;
+    pull::card_only_games(&state.store, &plugin, &card, &converted)
+}
+
+/// Plans copying selected card-only games/releases into a chosen local library source.
+#[tauri::command(async)]
+pub fn plugin_pull_from_card_plan(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: String,
+    source_id: String,
+    release_sha256s: Vec<String>,
+) -> Result<PullFromCardPlan, TauError> {
+    let plugin = plugin(&plugin_id)?;
+    let converted = converted_dir(&app, &plugin)?;
+    pull::plan(
+        &state.store,
+        &plugin,
+        &card,
+        &source_id,
+        &release_sha256s,
+        &converted,
+    )
+}
+
+/// Carries out a reviewed card-to-library sync plan. Never modifies or removes files on the card.
+#[tauri::command(async)]
+pub fn plugin_pull_from_card_execute(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, HostState>,
+    plugin_id: String,
+    card: String,
+    source_id: String,
+    release_sha256s: Vec<String>,
+    confirmation: String,
+) -> Result<PullFromCardReport, TauError> {
+    let plugin = plugin(&plugin_id)?;
+    let converted = converted_dir(&app, &plugin)?;
+    pull::execute(
+        &state.store,
+        &plugin,
+        &card,
+        &source_id,
+        &release_sha256s,
+        &confirmation,
+        &converted,
     )
 }
 

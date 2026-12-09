@@ -1,5 +1,5 @@
 import { invoke } from './backend';
-import type { MeterPresetsView, PresetSet, PresetInstallPlan, PresetInstallReport, ManualClass, ManualInspect, ManualInspectArgs, MediaScope, MediaDeletePlan, MediaDeleteReport, MediaRenamePlan, MediaRenameReport, MediaExportReport, RemoveFilesPlan, RemoveFilesReport, MigrationPlan, MigrationReport, MarkerStatus, IndexState, CoverFilePlan, LameStatus, RefreshPlan, RefreshReport, InstallPlan, InstallReport, RollbackReport, UpdateCheck, Downloaded, BackupPlan, ChangePlanView, ChangeResult, ChangeRequest, HistoryContext, HistoryEntry, Thumbnail, ConnectionInfo, EjectResult, ReadbackStatus, CardBreakdown, CoreRef, LibraryListing, Prefs, PrefsView, CapacityCheck, CheckSummary, Comparison, Core, JournalSummary, LibraryScan, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, ScreenshotEntry, Setting, SyncReport, TaudReport, ThemeInput, ThemeReport, AssetsInstallPlan, AssetsInstallReport, DiagView, HalcyonPreset, ApoImport, OmegaUpdate, CatalogResult, ArtKind, MetersOnCard, SettingsFile, SettingsDeletePlan, SettingsDeleteReport, FeedbackInfo, FeedbackSent, FeedbackSend, GalleryItem, RepoDetails, CoreUpdates, MarketplaceDownload, PlatformNode, CoreDetail, CoreFiles, CoreSettings, ScreenshotView, AddPlan, AddReport, AddDestination , CoreSuggestions, DisabledCore, StatePlan, StateReport, BuildsConfig, BuildScheme, SchemeField, SchemeTry, BuildList, ResultsView, RunNote, LintReport, CheckResult, CardCheckRow, CarryCandidate, CarryPlan, CarryReport, TemplateSource, BuildSpec, TemplateInfo, BuildPlan, BuildResult, NextName, TemplateViewData, Fit, LayoutView } from './types';
+import type { MeterPresetsView, PresetSet, PresetInstallPlan, PresetInstallReport, ManualClass, ManualInspect, ManualInspectArgs, MediaScope, MediaDeletePlan, MediaDeleteReport, MediaRenamePlan, MediaRenameReport, MediaExportReport, RemoveFilesPlan, RemoveFilesReport, MigrationPlan, MigrationReport, MarkerStatus, IndexState, CoverFilePlan, LameStatus, RefreshPlan, RefreshReport, InstallPlan, InstallReport, RollbackReport, UpdateCheck, Downloaded, BackupPlan, ChangePlanView, ChangeResult, ChangeRequest, HistoryContext, HistoryEntry, Thumbnail, ConnectionInfo, EjectResult, ReadbackStatus, CardBreakdown, CoreRef, LibraryListing, Prefs, PrefsView, CapacityCheck, CheckSummary, Comparison, Core, JournalSummary, LibraryScan, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, ScreenshotEntry, Setting, SyncReport, TaudReport, ThemeInput, ThemeReport, AssetsInstallPlan, AssetsInstallReport, DiagView, HalcyonPreset, ApoImport, OmegaUpdate, CatalogResult, CompareResponse, CompareSummary, ArtKind, MetersOnCard, SettingsFile, SettingsDeletePlan, SettingsDeleteReport, FeedbackInfo, FeedbackSent, FeedbackSend, GalleryItem, RepoDetails, CoreUpdates, MarketplaceDownload, PlatformNode, CoreDetail, CoreFiles, CoreSettings, ScreenshotView, AddPlan, AddReport, AddDestination , CoreSuggestions, DisabledCore, StatePlan, StateReport, BuildsConfig, BuildScheme, SchemeField, SchemeTry, BuildList, ResultsView, RunNote, LintReport, CheckResult, CardCheckRow, CarryCandidate, CarryPlan, CarryReport, TemplateSource, BuildSpec, TemplateInfo, BuildPlan, BuildResult, NextName, TemplateViewData, Fit, LayoutView } from './types';
 
 export const inspectCard = (path: string) => invoke<Core[]>('inspect_card', { path });
 export const planSync = (sources: string[], destination: string, embedCovers: boolean, artSidecarPal256: boolean) => invoke<Plan>('plan_sync', { sources, destination, embedCovers, artSidecarPal256 });
@@ -121,6 +121,8 @@ export const firmwareSaveCopy = (downloadedPath: string, destPath: string) => in
 export const platformsCatalog = () => invoke<import('./types').PlatformSpec[]>('platforms_catalog');
 export const systemListCores = (card: string, device: import('./types').DeviceKind) => invoke<import('./types').CoreSummary[]>('system_list_cores', { card, device });
 export const systemCoreProfile = (card: string, device: import('./types').DeviceKind, coreId: string) => invoke<import('./types').CoreProfile>('system_core_profile', { card, device, coreId });
+export const marketplaceCompareCores = (coreIds: string[], force = false) => invoke<CompareResponse>('marketplace_compare_cores', { coreIds, force });
+export const marketplaceCompareSummarize = (coreIds: string[]) => invoke<CompareSummary>('marketplace_compare_summarize', { coreIds });
 export const marketplaceArt = (coreId: string, kind: ArtKind) => invoke<string | null>('marketplace_art', { coreId, kind });
 export const marketplaceRepoDetails = (coreId: string, force = false) => invoke<RepoDetails>('marketplace_repo_details', { coreId, force });
 /** Whether feedback can be sent from this build, and the few facts a sender may add (version, system). */
@@ -261,6 +263,38 @@ export const gameArtSearch = (
 export const gameArtPreviewLocal = (sourcePath: string) =>
   invoke<string>('game_art_preview_local', { sourcePath });
 
+export const gameArtEnhanceConfigGet = () =>
+  invoke<import('./types').CoverEnhanceConfig>('game_art_enhance_config_get');
+
+export const gameArtEnhanceConfigSet = (config: import('./types').CoverEnhanceConfig) =>
+  invoke<import('./types').CoverEnhanceConfig>('game_art_enhance_config_set', { config });
+
+export const gameArtPreviewEnhanced = (args: {
+  platformId: string;
+  romName: string;
+  libretroSystem?: string | null;
+  libretroKind?: import('./types').GameArtKind | null;
+  libretroName?: string | null;
+  sourcePath?: string | null;
+  sourceUrl?: string | null;
+  useCurrent?: boolean | null;
+  autoFrame: boolean;
+  autoOptimize: boolean;
+  cropRect?: [number, number, number, number] | null;
+}) => invoke<import('./types').GameArtEnhancePreview>('game_art_preview_enhanced', {
+  platformId: args.platformId,
+  romName: args.romName,
+  libretroSystem: args.libretroSystem ?? null,
+  libretroKind: args.libretroKind ?? null,
+  libretroName: args.libretroName ?? null,
+  sourcePath: args.sourcePath ?? null,
+  sourceUrl: args.sourceUrl ?? null,
+  useCurrent: args.useCurrent ?? null,
+  autoFrame: args.autoFrame,
+  autoOptimize: args.autoOptimize,
+  cropRect: args.cropRect ?? null,
+});
+
 export const gameArtSetOverride = (args: {
   platformId: string;
   romName: string;
@@ -268,6 +302,12 @@ export const gameArtSetOverride = (args: {
   libretroKind?: import('./types').GameArtKind | null;
   libretroName?: string | null;
   sourcePath?: string | null;
+  sourceUrl?: string | null;
+  useCurrent?: boolean | null;
+  autoFrame?: boolean | null;
+  autoOptimize?: boolean | null;
+  cropRect?: [number, number, number, number] | null;
+  saveNextToRom?: boolean | null;
 }) => invoke<import('./types').GameArtResult>('game_art_set_override', {
   platformId: args.platformId,
   romName: args.romName,
@@ -275,6 +315,12 @@ export const gameArtSetOverride = (args: {
   libretroKind: args.libretroKind ?? null,
   libretroName: args.libretroName ?? null,
   sourcePath: args.sourcePath ?? null,
+  sourceUrl: args.sourceUrl ?? null,
+  useCurrent: args.useCurrent ?? null,
+  autoFrame: args.autoFrame ?? null,
+  autoOptimize: args.autoOptimize ?? null,
+  cropRect: args.cropRect ?? null,
+  saveNextToRom: args.saveNextToRom ?? null,
 });
 
 export const gameArtClearOverride = (platformId: string, romName: string) =>
@@ -314,10 +360,40 @@ export const pluginMetadataLookup = (pluginId: string, providerId: string) =>
   invoke<import('./generated').LookupReport>('plugin_metadata_lookup', { pluginId, providerId });
 export const pluginSetPreferred = (pluginId: string, gameId: string, sha256: string | null) =>
   invoke<void>('plugin_set_preferred', { pluginId, gameId, sha256 });
+export const pluginSetControls = (pluginId: string, gameId: string, controlsJson: string | null) =>
+  invoke<void>('plugin_set_controls', { pluginId, gameId, controlsJson });
 export const pluginPublishPlan = (pluginId: string, card: string, options: import('./generated').PublishOptions) =>
   invoke<import('./generated').PublishPlan>('plugin_publish_plan', { pluginId, card, options });
 export const pluginPublishExecute = (pluginId: string, card: string, options: import('./generated').PublishOptions, confirmation: string) =>
   invoke<import('./generated').PublishReport>('plugin_publish_execute', { pluginId, card, options, confirmation });
+export const pluginCardOnlyGames = (pluginId: string, card: string) =>
+  invoke<import('./generated').CardOnlyGame[]>('plugin_card_only_games', { pluginId, card });
+export const pluginPullFromCardPlan = (
+  pluginId: string,
+  card: string,
+  sourceId: string,
+  releaseSha256s: string[],
+) =>
+  invoke<import('./generated').PullFromCardPlan>('plugin_pull_from_card_plan', {
+    pluginId,
+    card,
+    sourceId,
+    releaseSha256s,
+  });
+export const pluginPullFromCardExecute = (
+  pluginId: string,
+  card: string,
+  sourceId: string,
+  releaseSha256s: string[],
+  confirmation: string,
+) =>
+  invoke<import('./generated').PullFromCardReport>('plugin_pull_from_card_execute', {
+    pluginId,
+    card,
+    sourceId,
+    releaseSha256s,
+    confirmation,
+  });
 export const librarySourcesList = () =>
   invoke<import('./generated').LibrarySourceConfig[]>('library_sources_list');
 export const librarySourcesUpsert = (source: import('./generated').LibrarySourceConfig) =>
@@ -485,6 +561,42 @@ export const vaultImportFiles = (
     sourceId,
     sourcePaths,
     targetPlatformId,
+  });
+export const vaultCardMissingRoms = (
+  card: string,
+  platformId: string,
+  entries: import('./generated').CardMissingRom[],
+) =>
+  invoke<import('./generated').CardMissingRom[]>('vault_card_missing_roms', {
+    card,
+    platformId,
+    entries,
+  });
+export const vaultPullFromCardPlan = (
+  card: string,
+  platformId: string,
+  sourceId: string,
+  cardRelPaths: string[],
+) =>
+  invoke<import('./generated').PullFromCardPlan>('vault_pull_from_card_plan', {
+    card,
+    platformId,
+    sourceId,
+    cardRelPaths,
+  });
+export const vaultPullFromCardExecute = (
+  card: string,
+  platformId: string,
+  sourceId: string,
+  cardRelPaths: string[],
+  confirmation: string,
+) =>
+  invoke<import('./generated').PullFromCardReport>('vault_pull_from_card_execute', {
+    card,
+    platformId,
+    sourceId,
+    cardRelPaths,
+    confirmation,
   });
 
 export const vaultLinkMod = (
@@ -975,3 +1087,9 @@ export interface UnlistedFiles { source_id: string; total: number; files: { rel_
 /** What the last scan of each library folder saw and did not list. */
 export const vaultUnlisted = () => invoke<UnlistedFiles[]>('vault_unlisted');
 export const vaultBringBack = (sourceId: string, relPath: string) => invoke<void>('vault_bring_back', { sourceId, relPath });
+
+// Jotego clean names on the card: opt-in rewrite of Platforms/jt*.json display metadata (never Cores/).
+export const jotegoRenameDrift = (card: string) => invoke<import('./types').JotegoDriftReport>('jotego_rename_drift', { card });
+export const jotegoRenamePlan = (card: string) => invoke<import('./types').JotegoRenamePlan>('jotego_rename_plan', { card });
+export const jotegoRenameExecute = (card: string, confirmation: string) => invoke<import('./types').JotegoRenameReport>('jotego_rename_execute', { card, confirmation });
+export const jotegoRenameRestore = (card: string) => invoke<import('./types').JotegoRenameReport>('jotego_rename_restore', { card });

@@ -13,4 +13,12 @@ releases: Array<ReleaseView>, on_card: boolean,
 /**
  * The user picked the file to send.
  */
-chosen: boolean, };
+chosen: boolean, 
+/**
+ * User-edited control mapping stored in Omega, serialized as JSON.
+ */
+controls_json: string | null, 
+/**
+ * Existing control mapping read from the open card, serialized as JSON.
+ */
+card_controls_json: string | null, };

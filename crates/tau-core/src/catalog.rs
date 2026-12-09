@@ -61,6 +61,12 @@ pub struct CatalogCore {
     pub author: String,
     /// The platform name shown to people.
     pub name: String,
+    /// Original platform slug before clean-name enrichment (e.g. `"jtbiocom"`), empty otherwise.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub raw_name: String,
+    /// Playable game titles indexed for search (populated for multi-game and arcade cores).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub games: Vec<String>,
     pub repository: Repository,
     pub sponsor: Sponsor,
     pub category: String,
@@ -308,28 +314,62 @@ pub fn parse(cores_json: &[u8], platforms_json: &[u8]) -> Result<Catalog, TauErr
                 })
             })
             .collect();
+        let author = id.split('.').next().unwrap_or_default().to_string();
+        let mut name = plat
+            .map(|p| text(p, "name"))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| {
+                id.split_once('.')
+                    .map_or(id.clone(), |(_, n)| n.to_string())
+            });
+        let mut category = plat.map(|p| text(p, "category")).unwrap_or_default();
+        let mut manufacturer = plat.map(|p| text(p, "manufacturer")).unwrap_or_default();
+        let mut year = plat
+            .and_then(|p| p.get("year"))
+            .and_then(Value::as_u64)
+            .and_then(|y| u32::try_from(y).ok())
+            .unwrap_or(0);
+        let mut raw_name = String::new();
+        let mut games = Vec::new();
+
+        if (author.eq_ignore_ascii_case("jotego")
+            || id
+                .get(..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case("jotego.")))
+            && let Some(meta) = crate::jotego_names::lookup(&platform_id)
+                .or_else(|| crate::jotego_names::lookup(&id))
+        {
+            let slug = if platform_id.is_empty() {
+                meta.slug.as_str()
+            } else {
+                platform_id.as_str()
+            };
+            if crate::jotego_names::is_stock_jotego_platform(slug, &name, &manufacturer) {
+                raw_name = name;
+                name = meta.name.clone();
+                manufacturer = meta.manufacturer.clone();
+                year = meta.year;
+                if !meta.category.is_empty() {
+                    category = meta.category.clone();
+                }
+            }
+            games = meta.games.clone();
+        }
+
         cores.push(CatalogCore {
-            author: id.split('.').next().unwrap_or_default().to_string(),
-            name: plat
-                .map(|p| text(p, "name"))
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| {
-                    id.split_once('.')
-                        .map_or(id.clone(), |(_, n)| n.to_string())
-                }),
+            author,
+            name,
+            raw_name,
+            games,
             id,
             repository: Repository {
                 owner: text(&repo, "owner"),
                 name: text(&repo, "name"),
             },
             sponsor: Sponsor { links },
-            category: plat.map(|p| text(p, "category")).unwrap_or_default(),
-            manufacturer: plat.map(|p| text(p, "manufacturer")).unwrap_or_default(),
-            year: plat
-                .and_then(|p| p.get("year"))
-                .and_then(Value::as_u64)
-                .and_then(|y| u32::try_from(y).ok())
-                .unwrap_or(0),
+            category,
+            manufacturer,
+            year,
             platform_id,
             version: history
                 .first()
@@ -426,7 +466,8 @@ impl Catalog {
         v
     }
 
-    /// Every word of the query must appear in the id, name, author, manufacturer or category (case-insensitive).
+    /// Every word of the query must appear in the id, name, raw name, author, manufacturer,
+    /// category, or indexed game titles (case-insensitive).
     pub fn search(&self, filter: &Filter, sort: Sort) -> Vec<&CatalogCore> {
         let words: Vec<String> = filter
             .query
@@ -438,8 +479,14 @@ impl Catalog {
             .iter()
             .filter(|c| {
                 let hay = format!(
-                    "{} {} {} {} {}",
-                    c.id, c.name, c.author, c.manufacturer, c.category
+                    "{} {} {} {} {} {} {}",
+                    c.id,
+                    c.name,
+                    c.raw_name,
+                    c.author,
+                    c.manufacturer,
+                    c.category,
+                    c.games.join(" ")
                 )
                 .to_lowercase();
                 words.iter().all(|w| hay.contains(w))
@@ -680,6 +727,57 @@ mod tests {
     }
 
     #[test]
+    fn enriches_stock_jotego_cores_and_preserves_custom_names() {
+        let c = real();
+        let suratk = c.find("jotego.jtsuratk").unwrap();
+        assert_eq!(suratk.name, "Surprise Attack");
+        assert_eq!(suratk.raw_name, "jtsuratk");
+        assert_eq!(suratk.manufacturer, "Konami");
+        assert_eq!(suratk.year, 1990);
+        assert!(suratk.games.iter().any(|g| g == "Surprise Attack"));
+
+        let harier = c.find("jotego.jtharier").unwrap();
+        assert_eq!(harier.raw_name, "jtharier");
+        assert_eq!(harier.manufacturer, "Sega");
+        assert!(harier.games.iter().any(|g| g == "Enduro Racer"));
+
+        // Searching by indexed game title or raw slug finds the enriched core.
+        let by_game = c.search(
+            &Filter {
+                query: "enduro racer".into(),
+                ..Filter::default()
+            },
+            Sort::Name,
+        );
+        assert!(by_game.iter().any(|x| x.id == "jotego.jtharier"));
+        let by_slug = c.search(
+            &Filter {
+                query: "jtsuratk".into(),
+                ..Filter::default()
+            },
+            Sort::Name,
+        );
+        assert!(by_slug.iter().any(|x| x.id == "jotego.jtsuratk"));
+
+        // A customized Jotego platform keeps its custom name/manufacturer while still attaching games.
+        let custom_cores = br#"{"data":[
+          {"id":"jotego.jtcps1","repository":{"platform":"github","owner":"jotego","name":"jtbin"},
+           "releases":[{"download_url":"https://github.com/jotego/jtbin/releases/download/1/cps1.zip",
+             "core":{"metadata":{"platform_ids":["jtcps1"],"version":"1.0","date_release":"2026-01-01"}}}]}
+        ]}"#;
+        let custom_plats = br#"{"data":[
+          {"id":"jtcps1","name":"My Custom CPS1","category":"Arcade","manufacturer":"Capcom Custom","year":1989}
+        ]}"#;
+        let parsed = parse(custom_cores, custom_plats).unwrap();
+        let cps1 = parsed.find("jotego.jtcps1").unwrap();
+        assert_eq!(cps1.name, "My Custom CPS1");
+        assert_eq!(cps1.raw_name, "");
+        assert_eq!(cps1.manufacturer, "Capcom Custom");
+        assert_eq!(cps1.year, 1989);
+        assert!(cps1.games.iter().any(|g| g == "Final Fight"));
+    }
+
+    #[test]
     fn rejects_non_catalogs() {
         assert!(parse(b"not json", PLATFORMS).is_err());
         assert!(parse(br#"{"cores":[]}"#, PLATFORMS).is_err());
@@ -790,6 +888,12 @@ pub fn merge_sources(cores: Vec<CatalogCore>, default_source: &str) -> Vec<Catal
                 }
                 if card.assets.is_empty() {
                     card.assets = m.assets.clone();
+                }
+                if card.raw_name.is_empty() {
+                    card.raw_name = m.raw_name.clone();
+                }
+                if card.games.is_empty() {
+                    card.games = m.games.clone();
                 }
             }
             card.listings = listings;

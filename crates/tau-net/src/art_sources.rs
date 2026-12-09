@@ -90,6 +90,113 @@ pub fn fetch_url_image(cache_dir: &Path, url: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+fn validate_user_image_url(raw: &str) -> Result<String, TauError> {
+    let url = raw.trim();
+    if url.is_empty() {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Enter an image URL first.".into(),
+        });
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Image URL must not contain spaces or control characters.".into(),
+        });
+    }
+    let after_scheme = if url.len() >= 8 && url[..8].eq_ignore_ascii_case("https://") {
+        &url[8..]
+    } else if url.len() >= 7 && url[..7].eq_ignore_ascii_case("http://") {
+        &url[7..]
+    } else {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Enter an http:// or https:// image URL.".into(),
+        });
+    };
+    let host_port = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host_port
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    if host.is_empty() {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Image URL must include a valid host name.".into(),
+        });
+    }
+    Ok(url.to_string())
+}
+
+/// Fetches a user-supplied `http://` or `https://` cover image URL with local disk caching (16 MiB cap).
+pub fn fetch_user_image_url(cache_dir: &Path, raw_url: &str) -> Result<Vec<u8>, TauError> {
+    let url = validate_user_image_url(raw_url)?;
+    let hash = game_art::game_key_hash(&format!("user-url:{url}"));
+    let cache_path = cache_dir.join("user-url-art").join(format!("{hash}.bin"));
+    if let Ok(bytes) = fs::read(&cache_path)
+        && !bytes.is_empty()
+        && game_art::sniff_image_mime(&bytes).is_some()
+    {
+        return Ok(bytes);
+    }
+
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(6)))
+        .timeout_global(Some(Duration::from_secs(20)))
+        .max_redirects(5)
+        .http_status_as_error(false)
+        .user_agent(concat!("Tau-Omega/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+
+    let mut resp = match agent.get(&url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Timeout(_)) => {
+            return Err(TauError {
+                code: ErrorCode::Io,
+                message: "Timed out while downloading cover image from that URL.".into(),
+            });
+        }
+        Err(e) => {
+            return Err(TauError {
+                code: ErrorCode::Io,
+                message: format!("Could not download cover image: {e}"),
+            });
+        }
+    };
+
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(TauError {
+            code: ErrorCode::Io,
+            message: format!("Cover URL returned HTTP {status}."),
+        });
+    }
+
+    let bytes = resp
+        .body_mut()
+        .with_config()
+        .limit(game_art::MAX_LOCAL_IMAGE_BYTES as u64)
+        .read_to_vec()
+        .map_err(|e| TauError {
+            code: ErrorCode::UnsupportedCover,
+            message: format!("Could not read image from URL (max 16 MB): {e}"),
+        })?;
+
+    if game_art::sniff_image_mime(&bytes).is_none() {
+        return Err(TauError {
+            code: ErrorCode::UnsupportedCover,
+            message: "That URL did not return a PNG, JPEG, WebP, or GIF image.".into(),
+        });
+    }
+
+    let _ = write_atomic(&cache_path, &bytes);
+    Ok(bytes)
+}
+
 /// Fetches a Libretro directory index directly from `thumbnails.libretro.com` CDN HTML
 /// (bypasses GitHub API rate limits cleanly).
 pub fn fetch_libretro_cdn_index(
@@ -586,5 +693,27 @@ mod tests {
 
         let mod_stem = normalize_goodtools_stem("Super Metroid Redux v1.4.3 MSU1.sfc");
         assert!(mod_stem.iter().any(|s| s == "Super Metroid"));
+    }
+
+    #[test]
+    fn validates_and_reads_cached_user_image_urls() {
+        assert!(super::validate_user_image_url("").is_err());
+        assert!(super::validate_user_image_url("file:///tmp/a.png").is_err());
+        assert!(super::validate_user_image_url("javascript:alert(1)").is_err());
+        assert!(super::validate_user_image_url("https://example.com/my cover.png").is_err());
+        assert!(super::validate_user_image_url("https:///nohost.png").is_err());
+
+        let ok = super::validate_user_image_url("  HTTPS://example.com/cover.png  ").unwrap();
+        assert_eq!(ok, "HTTPS://example.com/cover.png");
+
+        let dir = std::env::temp_dir().join(format!("tau_url_art_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let hash = tau_core::game_art::game_key_hash(&format!("user-url:{ok}"));
+        let cached = dir.join("user-url-art").join(format!("{hash}.bin"));
+        let png = b"\x89PNG\r\n\x1a\nfake";
+        super::write_atomic(&cached, png).unwrap();
+        let got = super::fetch_user_image_url(&dir, &ok).unwrap();
+        assert_eq!(got, png);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

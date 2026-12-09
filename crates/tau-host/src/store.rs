@@ -733,6 +733,24 @@ impl HostStore {
             )?;
             tx.commit()?;
         }
+
+        if current.unwrap_or(0) < 13 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS plugin_game_controls (
+                    plugin_id TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    controls_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, game_id)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (13, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -742,7 +760,13 @@ impl HostStore {
 
     pub fn plugin_library_load(&self, plugin_id: &str) -> Result<PluginLibrary, HostError> {
         let conn = self.lock_conn()?;
-        let games = conn
+        let controls: BTreeMap<String, String> = conn
+            .prepare(
+                "SELECT game_id, controls_json FROM plugin_game_controls WHERE plugin_id = ?1",
+            )?
+            .query_map(params![plugin_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let mut games = conn
             .prepare(
                 "SELECT game_id, title, group_key, details, model, preferred_sha256
                  FROM plugin_games WHERE plugin_id = ?1 ORDER BY created_at, game_id",
@@ -755,9 +779,13 @@ impl HostStore {
                     details: r.get(3)?,
                     model: r.get(4)?,
                     preferred_sha256: r.get(5)?,
+                    controls_json: None,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        for game in &mut games {
+            game.controls_json = controls.get(&game.game_id).cloned();
+        }
         let releases = conn
             .prepare(
                 "SELECT sha256, game_id, source_id, rel_path, format, label, bytes
@@ -861,6 +889,43 @@ impl HostStore {
         Ok(())
     }
 
+    /// Saves or clears a custom control mapping (opaque JSON) for a game in a plugin library.
+    pub fn plugin_set_controls(
+        &self,
+        plugin_id: &str,
+        game_id: &str,
+        controls_json: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        match controls_json {
+            Some(json) => {
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM plugin_games WHERE plugin_id = ?1 AND game_id = ?2",
+                    params![plugin_id, game_id],
+                    |r| r.get(0),
+                )?;
+                if exists == 0 {
+                    return Err(HostError::InvalidState("unknown plugin game".into()));
+                }
+                conn.execute(
+                    "INSERT INTO plugin_game_controls (plugin_id, game_id, controls_json, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(plugin_id, game_id) DO UPDATE SET
+                         controls_json = excluded.controls_json,
+                         updated_at = excluded.updated_at",
+                    params![plugin_id, game_id, json, unix_now()],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "DELETE FROM plugin_game_controls WHERE plugin_id = ?1 AND game_id = ?2",
+                    params![plugin_id, game_id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Stores what a scan found. A game that exists is never rewritten, so its id and the user's edits stay.
     pub fn plugin_library_apply(
         &self,
@@ -887,6 +952,13 @@ impl HostStore {
                 ],
             )?;
         }
+        for updated in &changes.updated_games {
+            tx.execute(
+                "UPDATE plugin_games SET title = ?3, group_key = ?4
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, updated.game_id, updated.title, updated.group_key],
+            )?;
+        }
         for r in &changes.releases {
             tx.execute(
                 "INSERT INTO plugin_releases
@@ -894,7 +966,8 @@ impl HostStore {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(plugin_id, sha256) DO UPDATE SET
                      source_id = excluded.source_id,
-                     rel_path = excluded.rel_path",
+                     rel_path = excluded.rel_path,
+                     label = excluded.label",
                 params![
                     plugin_id,
                     r.sha256,
@@ -906,6 +979,28 @@ impl HostStore {
                     r.bytes as i64,
                     now
                 ],
+            )?;
+        }
+        for (old_id, keep_id) in &changes.merged_games {
+            tx.execute(
+                "UPDATE plugin_releases SET game_id = ?3
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id, keep_id],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO plugin_game_controls (plugin_id, game_id, controls_json, updated_at)
+                 SELECT plugin_id, ?3, controls_json, updated_at
+                 FROM plugin_game_controls
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id, keep_id],
+            )?;
+            tx.execute(
+                "DELETE FROM plugin_game_controls WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id],
+            )?;
+            tx.execute(
+                "DELETE FROM plugin_games WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id],
             )?;
         }
         tx.commit()?;
@@ -3301,6 +3396,7 @@ mod tests {
             details: String::new(),
             model: "48k".into(),
             preferred_sha256: None,
+            controls_json: None,
         };
         let release = PluginRelease {
             sha256: "a".into(),
@@ -3325,6 +3421,7 @@ mod tests {
                         new_games: vec![game.clone()],
                         releases: vec![release.clone()],
                         unidentified: 0,
+                        ..LibraryChanges::default()
                     },
                 )
                 .unwrap();
@@ -3343,6 +3440,7 @@ mod tests {
                             ..release.clone()
                         }],
                         unidentified: 0,
+                        ..LibraryChanges::default()
                     },
                 )
                 .unwrap();
@@ -3363,6 +3461,51 @@ mod tests {
                 .is_empty()
         );
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn plugin_controls_persist_and_clear() {
+        let store = HostStore::open_in_memory().unwrap();
+        let game = PluginGame {
+            game_id: "g-ctl".into(),
+            title: "Manic Miner".into(),
+            group_key: "manic miner".into(),
+            details: String::new(),
+            model: "48k".into(),
+            preferred_sha256: None,
+            controls_json: None,
+        };
+        store
+            .plugin_library_apply(
+                "spectrumdeck",
+                &LibraryChanges {
+                    new_games: vec![game],
+                    releases: Vec::new(),
+                    unidentified: 0,
+                    ..LibraryChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(
+            store
+                .plugin_set_controls("spectrumdeck", "missing", Some("{}"))
+                .is_err()
+        );
+        store
+            .plugin_set_controls("spectrumdeck", "g-ctl", Some("{\"defaultScheme\":0}"))
+            .unwrap();
+        let loaded = store.plugin_library_load("spectrumdeck").unwrap();
+        assert_eq!(
+            loaded.games[0].controls_json.as_deref(),
+            Some("{\"defaultScheme\":0}")
+        );
+
+        store
+            .plugin_set_controls("spectrumdeck", "g-ctl", None)
+            .unwrap();
+        let cleared = store.plugin_library_load("spectrumdeck").unwrap();
+        assert_eq!(cleared.games[0].controls_json, None);
     }
 
     #[test]

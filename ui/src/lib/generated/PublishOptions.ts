@@ -14,6 +14,10 @@ providers: Array<string>,
  */
 covers: boolean, 
 /**
+ * Replace existing cover pictures on the card when newer/enhanced covers are available.
+ */
+replace_covers: boolean, 
+/**
  * Put a new library over one Omega cannot read, after backing it up.
  */
 replace_unreadable: boolean, };

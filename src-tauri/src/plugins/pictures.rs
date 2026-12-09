@@ -53,7 +53,7 @@ impl Wanted {
     }
 
     /// The names artwork sources may know the game by: its file's, then its title.
-    fn names(&self) -> [Option<String>; 2] {
+    pub(super) fn names(&self) -> [Option<String>; 2] {
         let file = self
             .files
             .first()
@@ -174,7 +174,7 @@ pub(super) fn find(
 }
 
 /// A picture as a PNG data address.
-fn data_url(picture: &Picture) -> Option<String> {
+pub(super) fn data_url(picture: &Picture) -> Option<String> {
     let width = u16::try_from(picture.width).ok()?;
     let height = u16::try_from(picture.height).ok()?;
     let png = tau_core::image::rgb8_to_png(width, height, &picture.rgb).ok()?;
@@ -184,6 +184,7 @@ fn data_url(picture: &Picture) -> Option<String> {
     ))
 }
 
+#[cfg(test)]
 pub(super) fn for_screen(
     store: &HostStore,
     plugin: &Plugin,
@@ -191,6 +192,18 @@ pub(super) fn for_screen(
     game_ids: &[String],
     art: &Covers,
     converted: &Path,
+) -> Result<Vec<GameCover>, TauError> {
+    for_screen_with_overrides(store, plugin, card, game_ids, art, converted, &|_| false)
+}
+
+pub(super) fn for_screen_with_overrides(
+    store: &HostStore,
+    plugin: &Plugin,
+    card: Option<&str>,
+    game_ids: &[String],
+    art: &Covers,
+    converted: &Path,
+    has_override: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<GameCover>, TauError> {
     let manifest = &plugin.library;
     // The covers the card's library holds, by game ID.
@@ -221,13 +234,21 @@ pub(super) fn for_screen(
     let mut out = Vec::new();
     let mut missing = Vec::new();
     for id in game_ids.iter().take(AT_ONCE) {
-        if let Some(data_url) = shown.get(id) {
+        let game_opt = games.iter().find(|g| &g.game_id == id);
+        let override_active = game_opt.is_some_and(|game| {
+            Wanted::of(game)
+                .names()
+                .into_iter()
+                .flatten()
+                .any(|name| has_override(&name))
+        });
+        if !override_active && let Some(data_url) = shown.get(id) {
             out.push(GameCover {
                 game_id: id.clone(),
                 data_url: data_url.clone(),
                 source: "card".into(),
             });
-        } else if let Some(game) = games.iter().find(|g| &g.game_id == id) {
+        } else if let Some(game) = game_opt {
             missing.push((id, Wanted::of(game)));
         }
     }
@@ -236,7 +257,16 @@ pub(super) fn for_screen(
         .into_iter()
         .zip(find(&wanted, plugin.backend, art, &sources))
     {
-        let Some((cover, from)) = found else { continue };
+        let Some((cover, from)) = found else {
+            if let Some(data_url) = shown.get(id) {
+                out.push(GameCover {
+                    game_id: id.clone(),
+                    data_url: data_url.clone(),
+                    source: "card".into(),
+                });
+            }
+            continue;
+        };
         let Some(data_url) = plugin
             .backend
             .show_cover(&cover)

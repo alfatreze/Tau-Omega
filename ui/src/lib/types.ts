@@ -126,7 +126,7 @@ export type SkipDetail = { rate: number; frames: number; envelope: number[]; aut
 export type ConvertSettings = { enabled: boolean; mode: 'auto' | 'manual'; max_rate: number; flac_bits: number; reduce_playable: boolean; mp3: Mp3Quality; lame_path: string | null; lame_dir: string | null; analysis_cache: string | null; replaygain: 'off' | 'add_missing' | 'rebuild' };
 export type LameInstallOption = { method: string; label: string; command: string; runnable: boolean };
 export type LameStatus = { path: string | null; version: string | null; options: LameInstallOption[] };
-export type Prefs = { omega_channel: 'auto' | 'stable' | 'preview' | 'dev'; convert: ConvertSettings; trim: TrimSettings; history_keep_last: number; history_keep_days: number; remove_mode: 'backup' | 'ask' | 'none'; backup_dir: string | null; remove_explained: boolean; slow_alert_suppressed: boolean; check_updates: boolean; update_notice_shown: boolean; marketplace_default_source?: string; enabled_image_packs?: string[]; card_marker: 'ask' | 'on' | 'off'; core_disable: 'ask' | 'auto' | 'never'; core_keep: Record<string, string[]>; speeds: Record<string, number>; connections: Record<string, string> };
+export type Prefs = { omega_channel: 'auto' | 'stable' | 'preview' | 'dev'; convert: ConvertSettings; trim: TrimSettings; history_keep_last: number; history_keep_days: number; remove_mode: 'backup' | 'ask' | 'none'; backup_dir: string | null; remove_explained: boolean; slow_alert_suppressed: boolean; check_updates: boolean; update_notice_shown: boolean; marketplace_default_source?: string; enabled_image_packs?: string[]; card_marker: 'ask' | 'on' | 'off'; core_disable: 'ask' | 'auto' | 'never'; core_keep: Record<string, string[]>; manage_jotego_names: boolean; speeds: Record<string, number>; connections: Record<string, string> };
 export type PrefsView = Prefs & { default_backup_dir: string; reports_dir: string };
 
 /** Extra fields the engine now records in a sync journal (see `tau_core::journal::JournalSummary`). */
@@ -291,11 +291,28 @@ export type CatalogCore = {
   asset_sha256?: string;
   asset_size?: number;
   zip_layout?: string;
+  /** The author's upstream slug when the display `name` was cleaned (Jotego: `jtbiocom`); empty otherwise. */
+  raw_name?: string;
+  /** Playable game titles inside a multi-game arcade core (Jotego), searchable from the Marketplace. */
+  games?: string[];
 };
 export type Listing = { source: string; version: string; release_date: string; download_url: string };
 export type InstallOption = { core_id: string; channel: string; diagnostics: boolean; history: ReleaseSummary[] };
 export type MarketSource = 'Network' | 'NotModified' | 'Cache' | { Offline: string };
 export type CatalogResult = { catalog: { cores: CatalogCore[] }; source: MarketSource; fetched: number; notes?: string[] };
+/** Core comparison (mirrors `tau_core::core_facts`; snake_case serde output). */
+export type FactState = 'yes' | 'no' | 'partial' | 'not_stated';
+export type FactValue = { state: FactState; detail: string; source: string };
+export type ReadmeQuote = { topic: string; text: string; source: string };
+export type CompareRow = { id: string; label: string; values: FactValue[]; differs: boolean };
+export type CoreFacts = {
+  core_id: string; display_name: string; author: string; version: string; download_url: string; facts_hash: string;
+  last_release: string; releases_last_12m: number; min_firmware: string; requires_license: boolean; license_filename: string;
+  save_states: FactValue; dock: FactValue; link_port: FactValue; bios: FactValue; rtc: FactValue; display_modes: FactValue; open_source: FactValue;
+  menu_features: string[]; readme_quotes: ReadmeQuote[]; extracted_from_zip: boolean; release_tag: string;
+};
+export type CompareResponse = { cores: CoreFacts[]; rows: CompareRow[] };
+export type CompareSummary = { text: string; provider: string; cached: boolean };
 export type ArtKind = 'Icon' | 'Banner';
 export type CoreStatusKind = 'UpToDate' | 'UpdateAvailable' | 'NewerThanCatalog' | 'Unknown' | 'NotInCatalog' | 'Excluded' | { ReplacedBy: string };
 export type CoreStatus = { id: string; installed_version: string; latest_version: string; release_date: string; status: CoreStatusKind; manual_url?: string | null };
@@ -560,6 +577,7 @@ export type GameArtResult = {
   matched_name: string | null;
   libretro_system: string | null;
   has_override: boolean;
+  saved_sidecar_path?: string | null;
 };
 export type GameArtCandidate = {
   system: string;
@@ -585,6 +603,29 @@ export type GameDetailsView = {
   images: GameArtCandidate[];
   has_override: boolean;
 };
+export type CoverEnhanceConfig = {
+  auto_frame: boolean;
+  auto_optimize: boolean;
+  min_short_side: number;
+};
+export type CoverReport = {
+  source_width: number;
+  source_height: number;
+  output_width: number;
+  output_height: number;
+  trimmed_borders: boolean;
+  extracted_jcard_front: boolean;
+  optimized_quality: boolean;
+  quality_score: number;
+  actions: string[];
+  crop_rect?: [number, number, number, number] | null;
+};
+export type GameArtEnhancePreview = {
+  original_data_url: string;
+  enhanced_data_url: string;
+  modified: boolean;
+  report: CoverReport;
+};
 
 export type VaultScanPhase = 'discovering' | 'hashing' | 'saving' | 'done' | 'cancelled';
 
@@ -609,3 +650,10 @@ export type VaultScanProgress = {
   eta_seconds: number | null;
   current_path: string;
 };
+
+// ---- Jotego clean names on the card (Platforms/jt*.json) -------------------------------------------
+export type PlatformStatus = 'stock' | 'already_clean' | 'customized' | 'unmapped';
+export type JotegoPlatformEntry = { slug: string; rel_path: string; status: PlatformStatus; current_name: string; current_manufacturer: string; current_year: number | null; target_name: string; target_manufacturer: string; target_year: number | null; reason: string };
+export type JotegoDriftReport = { stock_count: number; clean_count: number; customized_count: number; total_jotego: number; external_manager_detected: string | null; sample_slugs: string[] };
+export type JotegoRenamePlan = { token: string; to_update: JotegoPlatformEntry[]; already_clean: number; skipped_customized: JotegoPlatformEntry[]; skipped_unmapped: JotegoPlatformEntry[]; caches_to_clear: string[]; external_manager_detected: string | null; warnings: string[] };
+export type JotegoRenameReport = { updated: number; skipped: number; caches_cleared: number; backup_dir: string };

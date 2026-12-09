@@ -12,12 +12,36 @@ export const sourceLabel = (id: string): string => SOURCE_LABELS[id] ?? id;
 export const listedBy = (c: CatalogCore): string[] => (c.listings?.length ? [...new Set(c.listings.map((l) => l.source))] : [c.source]);
 export const sourcesOf = (cores: CatalogCore[]): string[] => Object.keys(SOURCE_LABELS).filter((s) => cores.some((c) => listedBy(c).includes(s))).concat([...new Set(cores.flatMap(listedBy))].filter((s) => s && !(s in SOURCE_LABELS)));
 
-/** Every word of the query must appear in the id, name, author, manufacturer or category (same rule as the engine's `Catalog::search`). */
+/** The words of a search box. */
+const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+/** What a search can find on a card: the id, display name, upstream slug (`jtcps1`), author, maker and category. */
+const baseHay = (core: CatalogCore) => `${core.id} ${core.name} ${core.raw_name ?? ''} ${core.author} ${core.manufacturer} ${core.category} ${core.channel}`.toLowerCase();
+
+/** Every word of the query must appear in the id, name, slug, author, manufacturer, category or a game inside the core (same rule as the engine's `Catalog::search`). */
 export function matches(core: CatalogCore, f: Filters): boolean {
-  const hay = `${core.id} ${core.name} ${core.author} ${core.manufacturer} ${core.category} ${core.channel}`.toLowerCase();
-  return f.query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
+  const hay = `${baseHay(core)} ${(core.games ?? []).join(' ').toLowerCase()}`;
+  return words(f.query).every((w) => hay.includes(w))
     && (!f.category || core.category.toLowerCase() === f.category.toLowerCase())
     && (!f.source || listedBy(core).includes(f.source));
+}
+
+/** The games inside a core that made it match the search, when the core's own names did not (so the card can say why it is here). */
+export function gameHits(core: CatalogCore, query: string): string[] {
+  const ws = words(query);
+  if (!ws.length || !core.games?.length) return [];
+  const hay = baseHay(core);
+  if (ws.every((w) => hay.includes(w))) return [];
+  const exact = core.games.filter((g) => ws.every((w) => g.toLowerCase().includes(w)));
+  return exact.length ? exact : core.games.filter((g) => ws.some((w) => g.toLowerCase().includes(w)));
+}
+
+/** The most cores the comparison holds. */
+export const COMPARE_MAX = 4;
+/** Other cores of the same platform and device (the ones worth setting side by side). Empty when the platform is unknown. */
+export function platformSiblings(core: CatalogCore, all: CatalogCore[]): CatalogCore[] {
+  if (!core.platform_id) return [];
+  const dev = core.device ?? 'analogue_pocket';
+  return all.filter((c) => c.id !== core.id && c.platform_id === core.platform_id && (c.device ?? 'analogue_pocket') === dev && !c.options?.length);
 }
 
 export function filterCores(cores: CatalogCore[], f: Filters, installed: Set<string>): CatalogCore[] {

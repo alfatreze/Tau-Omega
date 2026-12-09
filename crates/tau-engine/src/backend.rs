@@ -24,6 +24,8 @@ pub struct CardIndex {
     pub games: u32,
     /// By file hash.
     pub files: BTreeMap<String, CardEntry>,
+    /// Per-game controls serialized as canonical JSON, by game ID.
+    pub controls: BTreeMap<String, String>,
 }
 
 /// The library files a card holds, by name. Missing and empty files are left out.
@@ -51,7 +53,13 @@ pub struct SendGame {
     pub label: String,
     /// The core can start it from its library. Others are only copied.
     pub launchable: bool,
+    /// Whether this release should be the game's default entry point (`Side 1` / primary release).
+    pub is_default: bool,
+    /// 1-based multi-part sequence order (`Side 1` -> `Some(1)`), if any.
+    pub part_order: Option<u32>,
     pub cover: Option<Cover>,
+    pub replace_cover: bool,
+    pub controls_json: Option<String>,
 }
 
 /// A game file the card must hold afterwards.
@@ -74,6 +82,8 @@ pub struct Merge {
     pub added: u32,
     pub updated: u32,
     pub covers_added: u32,
+    /// Total games carrying per-game control mappings in the written index, when supported.
+    pub controls_count: u32,
     /// Anything the user should know before agreeing.
     pub notes: Vec<String>,
 }
@@ -91,6 +101,16 @@ pub struct ConvertedFile {
 pub trait LibraryBackend: Send + Sync {
     /// The ID of a game first seen with this file. It must not change between runs.
     fn new_game_id(&self, sha256: &str) -> String;
+
+    /// Deterministic game ID derived from canonical base title when known, falling back to `sha256`.
+    fn new_game_id_for_title(&self, _base_title: &str, sha256: &str) -> String {
+        self.new_game_id(sha256)
+    }
+
+    /// Optional curated/default `details` summary for a game title.
+    fn default_details(&self, _title: &str) -> Option<String> {
+        None
+    }
 
     /// The names of the files in the library folder, in writing order.
     fn library_files(&self) -> &'static [&'static str];
@@ -135,4 +155,9 @@ pub trait LibraryBackend: Send + Sync {
         converter: &str,
         input: &[u8],
     ) -> Option<Result<Option<ConvertedFile>, String>>;
+
+    /// Validates and canonicalizes a per-game control mapping JSON string.
+    fn validate_controls(&self, _json: &str) -> Result<String, String> {
+        Err("this plugin does not support custom controls".into())
+    }
 }

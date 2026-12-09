@@ -6,13 +6,15 @@
   import CoreInstall from './CoreInstall.svelte';
   import Lightbox from './Lightbox.svelte';
   import MultiInstall from './MultiInstall.svelte';
+  import CoreCompareModal from './CoreCompareModal.svelte';
+  import { resolvePlatformMeta } from './platformCatalog';
   import { Badge, Button, EmptyState, Icon, Input, Select, Tabs } from '@ui';
   import { modal } from './a11y';
   import { errorMessage } from './backend';
   import { platformFallbackArt } from './platformArt';
   import { gamebubDownloadCore, gamebubExecuteInstall, gamebubPlanInstall, getPrefs, marketplaceArt, marketplaceCatalog, marketplaceCoreUpdates, marketplaceGallery, marketplaceOpenRepo, marketplaceRepoDetails, setPrefs } from './tau-api';
   import { activeSystem, packCatalogStore, refreshPackCatalog, setActiveSystem, syncSystemForCard, systemsStore, togglePackEnabled } from './systemStore';
-  import { categoryCounts, filterCores, listedBy, size, sourceLabel, sourceNote, sourcesOf, statusLabel, statusMap, type Filters } from './marketplace';
+  import { COMPARE_MAX, categoryCounts, filterCores, gameHits, listedBy, size, sourceLabel, platformSiblings, sourceNote, sourcesOf, statusLabel, statusMap, type Filters } from './marketplace';
   import { coreUpdateCount } from './marketStore';
   import type { CatalogCore, CatalogResult, CoreStatus, DeviceKind, GalleryItem, GameBubDownloaded, GameBubInstallPlan, GameBubInstallReport, MarketplaceDownload, RepoDetails } from './types';
   /** The card folder currently open (empty when none): used for the installed/update chips and for installing. */
@@ -106,6 +108,24 @@
   $: if (!card) picked = new Set();
   $: pickedCores = cores.filter((c) => picked.has(c.id)).map((c) => ({ id: c.id, name: c.name }));
 
+  /** Compare mode: the cores queued from the cards (2 to 4), and the set the comparison is showing. */
+  let compareQueue: string[] = []; let compareIds: string[] = []; let compareOpen = false;
+  const toggleCompare = (id: string) => { compareQueue = compareQueue.includes(id) ? compareQueue.filter((x) => x !== id) : compareQueue.length < COMPARE_MAX ? [...compareQueue, id] : compareQueue; };
+  const newestFirst = (a: CatalogCore, b: CatalogCore) => b.release_date.localeCompare(a.release_date) || a.name.localeCompare(b.name);
+  const platformName = (c: CatalogCore) => resolvePlatformMeta(c.platform_id).name;
+  const slugOf = (c: CatalogCore) => (c.raw_name && c.raw_name.toLowerCase() !== c.name.toLowerCase() ? c.raw_name : '');
+  function openCompare(ids: string[], platform = '') { compareIds = ids.slice(0, COMPARE_MAX); comparePlatform = platform; compareOpen = true; if (selected) close(); }
+  let comparePlatform = '';
+  function closeCompare() { compareOpen = false; }
+  /** Install from a comparison column: open that core's page and start its review there, where the card and the checks are handled. */
+  function installFromCompare(id: string) {
+    const c = allCores.find((x) => x.id === id); if (!c) return;
+    compareOpen = false; open(c);
+    let tries = 0;
+    const go = () => { if (installer && canInstall && !installBusy && target?.id === id) installer.start(); else if (tries++ < 20) setTimeout(go, 50); };
+    setTimeout(go, 50);
+  }
+
   $: allCores = result?.catalog.cores ?? [];
   $: hasGameBub = allCores.some((c) => coreDevice(c) === 'game_bub');
   $: cores = allCores.filter((c) => coreDevice(c) === $activeSystem);
@@ -113,6 +133,13 @@
   $: sources = sourcesOf(cores);
   $: shown = filterCores(cores, filters, installed);
   $: counts = categoryCounts(cores, filters, installed);
+  $: compareQueue = compareQueue.filter((id) => allCores.some((c) => c.id === id));
+  $: queueCores = compareQueue.map((id) => allCores.find((c) => c.id === id)).filter((c): c is CatalogCore => !!c);
+  /** The open core's platform mates, newest first: the drawer offers them as one comparison (the open core plus up to 3). */
+  $: siblings = selected && !selected.options?.length ? platformSiblings(selected, cores).sort(newestFirst) : [];
+  $: siblingGroup = selected && siblings.length ? [selected, ...siblings].slice(0, COMPARE_MAX) : [];
+  /** Searching or filtering down to cores of one platform offers that platform's comparison from the toolbar. */
+  $: toolbarGroup = shown.length >= 2 && shown[0].platform_id && shown.every((c) => c.platform_id === shown[0].platform_id && !c.options?.length) ? shown.slice(0, COMPARE_MAX) : [];
   $: note = result ? sourceNote(result.source, result.fetched) : null;
   $: if (result) announce = `${shown.length} of ${cores.length} cores`;
   $: void loadStatuses(card);
@@ -219,6 +246,7 @@
     if (next) { e.preventDefault(); next.focus(); next.scrollIntoView({ block: 'nearest' }); }
   }
   function onKey(e: KeyboardEvent) {
+    if (compareOpen) return;
     if (e.key === '/' && !selected && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'SELECT') { e.preventDefault(); searchEl?.focus(); }
     if (e.key === 'Escape' && selected) { e.stopPropagation(); close(); }
   }
@@ -365,6 +393,7 @@
   {/if}
   <p class="mk-note" role="status" aria-live="polite">{#if error && result}<span class="err">{error}</span>{:else if error}{:else if loading && !result}Loading the list…{:else}{announce}{#if note}{' · '}{note}{/if}{#each result?.notes ?? [] as n}{' · '}{n}{/each}{/if}</p>
 
+  {#if toolbarGroup.length}<div class="mk-compare-hint" data-testid="mk-compare-toolbar"><span>{shown.length} {platformName(toolbarGroup[0])} cores shown{shown.length > COMPARE_MAX ? ` (the ${COMPARE_MAX} newest can be compared)` : ''}.</span><Button variant="secondary" size="sm" on:click={() => openCompare(toolbarGroup.map((c) => c.id), platformName(toolbarGroup[0]))}><Icon name="stack" size={14} /> Compare {platformName(toolbarGroup[0])} cores</Button></div>{/if}
   {#if picked.size}<div class="mk-bar" role="region" aria-label="Selected cores"><span>{picked.size} {picked.size === 1 ? 'core' : 'cores'} selected</span><span><Button variant="ghost" size="sm" on:click={() => (picked = new Set())}>Clear</Button> <Button variant="primary" size="sm" on:click={() => (multi = true)}>Install {picked.size} together…</Button></span></div>{/if}
   {#if error && !result}
     <EmptyState title="The list could not be loaded" description={error}>
@@ -396,8 +425,9 @@
               <img src={art[`Banner:${item.id}`] || platformFallbackArt(item)} alt="" class:mk-art-gen={!art[`Banner:${item.id}`]} />
             </span>
             <span class="mk-body">
-              <strong class="mk-title">{item.name}</strong>
+              <span class="mk-titlerow"><strong class="mk-title">{item.name}</strong>{#if slugOf(item)}<code class="mk-slug" title="Name used by the author">{item.raw_name}</code>{/if}</span>
               <small class="mk-sub">{item.manufacturer || item.category}{item.year ? ` · ${item.year}` : ''}</small>
+              {#if gameHits(item, filters.query).length}<small class="mk-includes" data-testid="mk-includes">Includes: {gameHits(item, filters.query).join(', ')}</small>{/if}
               <span class="mk-author">
                 <span class="mk-avatar" aria-hidden="true">{#if art[`Icon:${item.id}`]}<img class="mk-icon" src={art[`Icon:${item.id}`]} alt="" width="28" height="28" />{:else}{item.author.slice(0, 1).toUpperCase()}{/if}</span>
                 <span class="mk-author-name">{item.author}</span>
@@ -405,7 +435,10 @@
             </span>
           </button>
           <div class="mk-foot">
+            <span class="mk-foot-left">
+            {#if !item.options?.length}<Button variant="ghost" size="xs" className="mk-cmp" ariaPressed={compareQueue.includes(item.id)} disabled={!compareQueue.includes(item.id) && compareQueue.length >= COMPARE_MAX} title={compareQueue.includes(item.id) ? 'Remove from the comparison' : compareQueue.length >= COMPARE_MAX ? `Compare up to ${COMPARE_MAX} cores` : 'Add to the comparison'} ariaLabel={`${compareQueue.includes(item.id) ? 'Remove' : 'Add'} ${item.name} ${compareQueue.includes(item.id) ? 'from' : 'to'} the comparison`} on:click={() => toggleCompare(item.id)}>{#if compareQueue.includes(item.id)}<Icon name="check" size={12} /> Selected{:else}Compare{/if}</Button>{/if}
             {#if card && item.download_url && !item.options?.length}<label class="mk-pick"><input type="checkbox" checked={picked.has(item.id)} on:change={() => toggle(item.id)} aria-label={`Select ${item.name} to install together`} /> Select</label>{/if}
+            </span>
             {#if item.category}<button class="chip toggle mk-tag" aria-pressed={filters.category === item.category} aria-label={`Show only ${item.category}`} on:click={() => toggleCategory(item.category)}>{item.category}</button>{/if}
             {#if item.options?.length}{#each [...new Set(item.options.map((o) => o.channel))] as ch}<Badge>{ch}</Badge>{/each}{:else if item.channel}<Badge>{item.channel}</Badge>{/if}
             {#if chip(item)}<Badge tone={statusOf(item)?.status === 'UpdateAvailable' ? 'accent' : 'neutral'}>{chip(item)}</Badge>{/if}
@@ -418,6 +451,17 @@
   {/if}
 </section>
 
+{#if queueCores.length}
+  <div class="mk-tray" role="region" aria-label="Cores to compare" data-testid="mk-tray">
+    <ul class="mk-tray-list">{#each queueCores as c (c.id)}<li class="mk-pill">{c.name}<button class="mk-pill-x" aria-label={`Remove ${c.name} from the comparison`} on:click={() => toggleCompare(c.id)}><Icon name="x" size={10} /></button></li>{/each}</ul>
+    <span class="mk-tray-actions">
+      {#if queueCores.length < 2}<span class="mk-small">Add one more core to compare.</span>{/if}
+      <Button variant="ghost" size="sm" on:click={() => (compareQueue = [])}>Clear</Button>
+      <Button variant="primary" size="sm" disabled={queueCores.length < 2} on:click={() => openCompare(compareQueue, queueCores.every((c) => c.platform_id === queueCores[0].platform_id) ? platformName(queueCores[0]) : '')}>Compare ({queueCores.length})</Button>
+    </span>
+  </div>
+{/if}
+{#if compareOpen}<CoreCompareModal coreIds={compareIds} platformLabel={comparePlatform} isInstalled={(id) => { const st = statuses.get(id.toLowerCase())?.status; return !!card && typeof st === 'string' && ['UpToDate', 'UpdateAvailable', 'NewerThanCatalog', 'Unknown'].includes(st) && st !== 'UpdateAvailable'; }} onInstall={installFromCompare} onClose={closeCompare} />{/if}
 {#if multi}<MultiInstall {card} device={$activeSystem} cores={pickedCores} close={() => { multi = false; }} installed={() => { picked = new Set(); void loadStatuses(card); }} />{/if}
 {#if selected}
   <div class="mk-backdrop" role="presentation" on:click={close}></div>
@@ -436,7 +480,7 @@
     {/if}
     <header class="mk-sheet-head">
       <div class="mk-head-main">
-        <h2 id="mk-title">{selected.name}</h2>
+        <div class="mk-h2row"><h2 id="mk-title">{selected.name}</h2>{#if slugOf(selected)}<code class="mk-slug" title="Name used by the author" data-testid="mk-slug">{selected.raw_name}</code>{/if}</div>
         <p class="mk-dev"><span class="mk-avatar" aria-hidden="true">{#if art[`Icon:${selected.id}`]}<img class="mk-icon" src={art[`Icon:${selected.id}`]} alt="" width="28" height="28" />{:else}{selected.author.slice(0, 1).toUpperCase()}{/if}</span><span class="mk-author-name">{selected.author}</span></p>
         {#if metaLine}<p class="mk-by">{metaLine}</p>{/if}
       </div>
@@ -523,6 +567,13 @@
         {#if selected.requires_license}<p class="mk-callout soft" role="note">This core needs a key file from its author, or it will not run. See Details.</p>{/if}
       {/if}
     </div>
+
+    {#if siblingGroup.length > 1}
+      <div class="mk-compare-cta" data-testid="mk-compare-cta">
+        <span>Not sure which {platformName(selected)} core to pick? See BIOS, clock, display modes and release history side by side.{#if siblings.length + 1 > COMPARE_MAX} Tick cores on the cards to choose your own.{/if}</span>
+        <Button variant="secondary" size="sm" on:click={() => openCompare(siblingGroup.map((c) => c.id), platformName(siblingGroup[0]))}><Icon name="stack" size={14} /> {siblings.length + 1 > COMPARE_MAX ? `Compare the ${COMPARE_MAX} newest ${platformName(selected)} cores` : `Compare all ${siblings.length + 1} ${platformName(selected)} cores`}</Button>
+      </div>
+    {/if}
 
     <Tabs
       className="mk-tabs"
@@ -617,6 +668,19 @@
   .mk-opts{display:grid;gap:10px;margin:6px 0 12px}.mk-opts label{display:grid;gap:4px;font-size:12px;color:var(--text-muted)}
   .mk-default{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted)}
   .mk-listed{display:flex;flex-wrap:wrap;gap:6px}
+  .mk-titlerow{display:flex;align-items:baseline;gap:8px;min-width:0}.mk-titlerow .mk-title{min-width:0}
+  .mk-slug{flex:none;font-family:var(--font-mono,ui-monospace,monospace);font-size:11px;color:var(--text-muted);background:var(--bg-subtle);border:1px solid var(--border);border-radius:6px;padding:1px 6px}
+  .mk-h2row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+  .mk-includes{display:block;font-size:12px;color:var(--accent-soft-text);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mk-foot-left{display:inline-flex;align-items:center;gap:8px;margin-right:auto}.mk-foot-left .mk-pick{margin-right:0}
+  .mk-compare-hint,.mk-compare-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--border);background:var(--bg-subtle);border-radius:10px;padding:8px 14px;margin:0 0 10px;font-size:12px;color:var(--text-secondary)}
+  .mk-compare-cta{margin:0 0 14px;flex-wrap:wrap}
+  .mk-tray{position:sticky;bottom:12px;z-index:6;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:14px auto 0;max-width:760px;background:var(--bg-card);border:1px solid var(--border-strong);border-radius:12px;padding:8px 12px;box-shadow:0 8px 30px var(--shadow)}
+  .mk-tray-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+  .mk-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;background:var(--info-bg);border:1px solid var(--border-strong);border-radius:999px;padding:3px 4px 3px 10px}
+  .mk-pill-x{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:transparent;color:var(--text-muted);padding:0}
+  .mk-pill-x:hover{background:var(--bg-hover);color:var(--text)}
+  .mk-tray-actions{display:inline-flex;align-items:center;gap:6px}
   .mk-pick{font-size:12px;color:var(--text-secondary);display:inline-flex;gap:5px;align-items:center;margin-right:auto}
   .mk-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:0;z-index:5;background:var(--info-bg);border:1px solid var(--border-strong);border-radius:10px;padding:8px 14px;margin:0 0 10px;font-size:13px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

@@ -64,6 +64,7 @@ impl LibraryBackend for Notebook {
                     title,
                     model: String::new(),
                     is_default: true,
+                    ..Default::default()
                 };
                 (sha, entry)
             })
@@ -71,6 +72,7 @@ impl LibraryBackend for Notebook {
         Ok(CardIndex {
             games: files.len() as u32,
             files,
+            controls: BTreeMap::new(),
         })
     }
     fn read_library(&self, files: &CardFiles) -> Result<Covered, String> {
@@ -182,6 +184,7 @@ fn notebook() -> Plugin {
                 default_on: true,
                 summary: "Drafts become pages.".into(),
             }],
+            controls_schema: None,
         },
     }
 }
@@ -227,6 +230,7 @@ fn another_plugin_scans_converts_and_sends_with_the_same_code() {
         providers: Vec::new(),
         conversions: ConversionSettings::default(),
         covers: true,
+        replace_covers: false,
         replace_unreadable: false,
     };
     let no_art: Box<publish::Covers> = Box::new(|_: &[String]| Default::default());
@@ -296,6 +300,7 @@ fn the_shared_code_knows_no_plugin_by_name() {
     for (file, text) in [
         ("mod.rs", include_str!("mod.rs")),
         ("publish.rs", include_str!("publish.rs")),
+        ("pull.rs", include_str!("pull.rs")),
         ("pictures.rs", include_str!("pictures.rs")),
         ("conversions.rs", include_str!("conversions.rs")),
         ("lookup.rs", include_str!("lookup.rs")),

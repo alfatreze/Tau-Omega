@@ -47,7 +47,9 @@
   } from './platformCatalog';
   import { Badge, Button, Icon, Input } from '@ui';
   import BitAvatar3D from './BitAvatar3D.svelte';
+  import CoreCompareModal from './CoreCompareModal.svelte';
   import MultiInstall from './MultiInstall.svelte';
+  import { showToast } from './toastStore';
 
   export let open = false;
   export let activeCard = '';
@@ -74,6 +76,7 @@
   }
 
   const STARTER_PROMPTS = [
+    "What's the best GBA core?",
     'Search all Zelda games and add to my Analogue Pocket',
     'What metroidvania games do I have?',
     'Create a Smart Collection for Mario',
@@ -104,13 +107,14 @@
     device: DeviceKind;
     cores: { id: string; name: string }[];
   } | null = null;
+  let compareModal: { coreIds: string[]; platformName: string; turnId: string } | null = null;
 
   function inferPromptActivity(text: string): BitAvatarActivity {
     const lc = text.toLowerCase();
     if (lc.includes('enrich') || lc.includes('artwork') || lc.includes('metadata')) return 'enriching';
     if (lc.includes('patch') || lc.includes('mod') || lc.includes('hack')) return 'patching';
     if (lc.includes('trash') || lc.includes('quarantine')) return 'quarantine';
-    if (lc.includes('core')) return 'installing_core';
+    if (lc.includes('compare') || /\bcores?\b/.test(lc)) return 'searching';
     if (
       lc.includes('pocket') ||
       lc.includes('gamebub') ||
@@ -257,6 +261,11 @@
       case 'inspect_trash':
         return [
           'Run auto-enrichers for missing art',
+          'Search all Zelda games and add to my Analogue Pocket',
+        ];
+      case 'compare_cores':
+        return [
+          'Compare SNES cores',
           'Search all Zelda games and add to my Analogue Pocket',
         ];
       default:
@@ -416,7 +425,11 @@
       turns = [...turns, assistantTurn];
       queueGameArtForTurns([assistantTurn]);
       await persistCurrentSession(turns);
-      if ((resp.plan?.matched_games.length ?? 0) > 0 || resp.plan?.kind === 'inspect_trash') {
+      if (
+        (resp.plan?.matched_games.length ?? 0) > 0 ||
+        resp.plan?.kind === 'inspect_trash' ||
+        resp.plan?.kind === 'compare_cores'
+      ) {
         flashState('yes', pendingPromptActivity, 1100);
       }
     } catch (e) {
@@ -1003,15 +1016,26 @@
               {/if}
 
               {#if plan.missing_cores.length > 0}
-                <section class="bd-card bd-cores-card" aria-label="Missing cores prompt">
+                {@const isComparePlan = plan.kind === 'compare_cores'}
+                <section class="bd-card bd-cores-card" aria-label={isComparePlan ? 'Core comparison prompt' : 'Missing cores prompt'}>
                   <div class="bd-card-head">
                     <div>
-                      <strong>Missing cores on {plan.target_card_label ?? 'card'}</strong>
+                      <strong>
+                        {isComparePlan
+                          ? `${plan.compare_platform_name || 'Core'} comparison`
+                          : `Missing cores on ${plan.target_card_label ?? 'card'}`}
+                      </strong>
                       <p class="bd-card-sub">
-                        Best match is preselected for each system — review alternatives below before installing.
+                        {isComparePlan
+                          ? 'Best match is ranked first — compare specs side-by-side or pick another core below.'
+                          : 'Best match is preselected for each system — review alternatives below before installing.'}
                       </p>
                     </div>
-                    <Badge tone="warn" size="sm">{plan.missing_cores.length} needed</Badge>
+                    <Badge tone={isComparePlan ? 'accent' : 'warn'} size="sm">
+                      {isComparePlan
+                        ? `${Math.max(plan.compare_core_ids.length, 1 + plan.missing_cores[0].alternatives.length)} core${Math.max(plan.compare_core_ids.length, 1 + plan.missing_cores[0].alternatives.length) === 1 ? '' : 's'}`
+                        : `${plan.missing_cores.length} needed`}
+                    </Badge>
                   </div>
 
                   <div class="bd-missing-list">
@@ -1020,15 +1044,26 @@
                       {@const expanded = turn.expandedAlternatives.has(mc.platform_id)}
                       <div class="bd-missing-item">
                         <div class="bd-missing-top">
-                          <label class="bd-check-label">
-                            <input
-                              type="checkbox"
-                              checked={turn.selectedMissingPlatforms.has(mc.platform_id)}
-                              on:change={() => toggleMissingPlatform(turn.id, mc.platform_id)}
-                            />
-                            <span class="bd-plat-name">{mc.platform_name}</span>
-                            <span class="bd-muted">({mc.affected_game_count} game{mc.affected_game_count === 1 ? '' : 's'})</span>
-                          </label>
+                          {#if plan.target_card_id}
+                            <label class="bd-check-label">
+                              <input
+                                type="checkbox"
+                                checked={turn.selectedMissingPlatforms.has(mc.platform_id)}
+                                on:change={() => toggleMissingPlatform(turn.id, mc.platform_id)}
+                              />
+                              <span class="bd-plat-name">{mc.platform_name}</span>
+                              {#if mc.affected_game_count > 0}
+                                <span class="bd-muted">({mc.affected_game_count} game{mc.affected_game_count === 1 ? '' : 's'})</span>
+                              {/if}
+                            </label>
+                          {:else}
+                            <div class="bd-check-label">
+                              <span class="bd-plat-name">{mc.platform_name}</span>
+                              {#if mc.affected_game_count > 0}
+                                <span class="bd-muted">({mc.affected_game_count} in vault)</span>
+                              {/if}
+                            </div>
+                          {/if}
                           {#if mc.alternatives.length > 0}
                             <Button
                               variant="ghost"
@@ -1083,17 +1118,34 @@
                     {/each}
                   </div>
 
-                  {#if plan.target_card_id}
+                  {#if plan.target_card_id || (plan.compare_core_ids?.length ?? 0) >= 2}
                     <div class="bd-card-actions">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={turn.selectedMissingPlatforms.size === 0}
-                        on:click={() => startMissingCoreInstall(turn, plan)}
-                      >
-                        <Icon name="package" size={14} />
-                        Install {turn.selectedMissingPlatforms.size} selected core{turn.selectedMissingPlatforms.size === 1 ? '' : 's'}
-                      </Button>
+                      {#if (plan.compare_core_ids?.length ?? 0) >= 2}
+                        <Button
+                          variant={isComparePlan ? 'primary' : 'secondary'}
+                          size="sm"
+                          on:click={() =>
+                            (compareModal = {
+                              coreIds: plan.compare_core_ids ?? [],
+                              platformName: plan.compare_platform_name ?? '',
+                              turnId: turn.id,
+                            })}
+                        >
+                          <Icon name="stack" size={14} />
+                          Compare {plan.compare_core_ids.length} cores side-by-side
+                        </Button>
+                      {/if}
+                      {#if plan.target_card_id}
+                        <Button
+                          variant={isComparePlan ? 'secondary' : 'primary'}
+                          size="sm"
+                          disabled={turn.selectedMissingPlatforms.size === 0}
+                          on:click={() => startMissingCoreInstall(turn, plan)}
+                        >
+                          <Icon name="package" size={14} />
+                          Install {turn.selectedMissingPlatforms.size} selected core{turn.selectedMissingPlatforms.size === 1 ? '' : 's'}
+                        </Button>
+                      {/if}
                     </div>
                   {/if}
                 </section>
@@ -1436,6 +1488,29 @@
   />
 {/if}
 
+{#if compareModal}
+  <CoreCompareModal
+    coreIds={compareModal.coreIds}
+    platformLabel={compareModal.platformName}
+    isInstalled={() => false}
+    onInstall={(id) => {
+      const ctx = compareModal;
+      compareModal = null;
+      if (!activeCard) {
+        showToast('Connect or open a Pocket card to install cores.', 'info');
+        return;
+      }
+      installModal = {
+        turnId: ctx?.turnId ?? '',
+        card: activeCard,
+        device: $activeSystem === 'game_bub' ? 'game_bub' : 'analogue_pocket',
+        cores: [{ id, name: ctx?.platformName ? `${id} (${ctx.platformName})` : id }],
+      };
+    }}
+    onClose={() => (compareModal = null)}
+  />
+{/if}
+
 <style>
   .bit-backdrop {
     position: fixed; inset: 0; border: 0; padding: 0; margin: 0;
@@ -1530,7 +1605,7 @@
     background: var(--bg-card); border: 1px solid var(--border);
     border-radius: 12px 12px 12px 4px; padding: 9px 12px;
   }
-  .bd-bubble p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .bd-bubble p { margin: 0; font-size: 13px; line-height: 1.45; white-space: pre-line; }
   .bd-fallback {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     font-size: 11.5px; color: var(--text-muted); padding: 6px 10px;

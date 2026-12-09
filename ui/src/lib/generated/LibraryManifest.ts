@@ -45,4 +45,8 @@ media_dir: string,
 /**
  * Best first: this order ranks the files of a game.
  */
-formats: Array<FormatManifest>, converters: Array<ConverterManifest>, };
+formats: Array<FormatManifest>, converters: Array<ConverterManifest>, 
+/**
+ * Schema id for per-game control mappings edited in the UI and passed as opaque JSON.
+ */
+controls_schema: string | null, };

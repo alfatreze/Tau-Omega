@@ -430,7 +430,7 @@ fn to_rgb8(buffer: &[u8], channels: usize) -> Result<Vec<u8>, TauError> {
     Ok(rgb)
 }
 
-fn resize_rgb8(
+pub(crate) fn resize_rgb8(
     rgb: &[u8],
     src_width: u32,
     src_height: u32,

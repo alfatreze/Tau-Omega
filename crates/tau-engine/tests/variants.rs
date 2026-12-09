@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use tau_engine::library_source::VaultItemRecord;
 use tau_engine::plugin::FormatManifest;
 use tau_engine::variants::{
-    CardEntry, PluginLibrary, ReleaseFacts, file_items, preferred, split_title, view,
+    CardEntry, GameFacts, PluginLibrary, ReleaseFacts, apply_facts, file_items,
+    file_items_with_title_id, parse_part_marker, preferred, releases_to_send, split_title,
+    split_title_and_part, view,
 };
 
 fn formats() -> Vec<FormatManifest> {
@@ -126,6 +128,7 @@ fn the_card_decides_the_id_of_a_file_it_already_has() {
             title: "Card Title".into(),
             model: "128k".into(),
             is_default: false,
+            ..Default::default()
         },
     )]);
     let items = [
@@ -197,6 +200,7 @@ fn the_view_leads_with_the_preferred_file_and_marks_missing_ones() {
             title: "Atom".into(),
             model: "48k".into(),
             is_default: false,
+            ..Default::default()
         },
     )]);
     let games = view(&library, &items[1..], &formats(), &card);
@@ -205,4 +209,154 @@ fn the_view_leads_with_the_preferred_file_and_marks_missing_ones() {
     assert_eq!(games[0].releases[0].release.sha256, "s");
     assert!(games[0].releases[0].preferred && !games[0].releases[1].launchable);
     assert!(!games[1].releases[0].present);
+}
+
+#[test]
+fn multi_part_detection_handles_sides_tapes_and_ignores_sequels() {
+    assert_eq!(
+        split_title_and_part("Dynamite Dan - Side 1 [7faf1ac2]")
+            .2
+            .map(|p| (p.base_title, p.kind, p.part_label, p.order)),
+        Some(("Dynamite Dan".into(), "Side", "1".into(), 1))
+    );
+    assert_eq!(
+        split_title_and_part("Dynamite Dan - Side 2").2.map(|p| (
+            p.base_title,
+            p.kind,
+            p.part_label,
+            p.order
+        )),
+        Some(("Dynamite Dan".into(), "Side", "2".into(), 2))
+    );
+    assert_eq!(
+        split_title_and_part("Chase HQ (1989)(Ocean)(Side B)")
+            .2
+            .map(|p| (p.base_title, p.kind, p.part_label, p.order)),
+        Some(("Chase HQ".into(), "Side", "B".into(), 2))
+    );
+    assert_eq!(
+        split_title_and_part("chase-h-q-side1").2.map(|p| (
+            p.base_title,
+            p.kind,
+            p.part_label,
+            p.order
+        )),
+        Some(("chase-h-q".into(), "Side", "1".into(), 1))
+    );
+    assert_eq!(
+        split_title_and_part("Gauntlet_Tape_2_of_2").2.map(|p| (
+            p.base_title,
+            p.kind,
+            p.part_label,
+            p.order
+        )),
+        Some(("Gauntlet".into(), "Tape", "2".into(), 2))
+    );
+    // Standalone sequel numbers and words like "Side" without numbers are untouched.
+    assert_eq!(parse_part_marker("ZAXXON 2"), None);
+    assert_eq!(parse_part_marker("Saboteur 2"), None);
+    assert_eq!(parse_part_marker("Side Arms"), None);
+    assert_eq!(parse_part_marker("Dark Side"), None);
+}
+
+#[test]
+fn consolidates_previously_split_multipart_games_and_sends_all_sides_in_order() {
+    let mut library = PluginLibrary::default();
+    let side2 = item(
+        "ZX Spectrum/DynamiteDan.tzx/Dynamite Dan - Side 2.tzx",
+        Some("s2"),
+    );
+    let side1 = item(
+        "ZX Spectrum/DynamiteDan.tzx/Dynamite Dan - Side 1.tzx",
+        Some("s1"),
+    );
+    // Simulate legacy pre-grouping library rows where Side 1 and Side 2 were separate games.
+    library.games.push(tau_engine::variants::PluginGame {
+        game_id: "id-side2".into(),
+        title: "Dynamite Dan - Side 2".into(),
+        group_key: "dynamite dan side 2".into(),
+        details: String::new(),
+        model: "48k".into(),
+        preferred_sha256: None,
+        controls_json: Some("{\"defaultScheme\":0}".into()),
+    });
+    library.games.push(tau_engine::variants::PluginGame {
+        game_id: "id-side1".into(),
+        title: "Dynamite Dan - Side 1".into(),
+        group_key: "dynamite dan side 1".into(),
+        details: String::new(),
+        model: "48k".into(),
+        preferred_sha256: None,
+        controls_json: None,
+    });
+    library.releases.push(tau_engine::variants::PluginRelease {
+        sha256: "s2".into(),
+        game_id: "id-side2".into(),
+        source_id: "s".into(),
+        rel_path: side2.rel_path.clone(),
+        format: "tzx".into(),
+        label: "TZX".into(),
+        bytes: 10,
+    });
+    library.releases.push(tau_engine::variants::PluginRelease {
+        sha256: "s1".into(),
+        game_id: "id-side1".into(),
+        source_id: "s".into(),
+        rel_path: side1.rel_path.clone(),
+        format: "tzx".into(),
+        label: "TZX".into(),
+        bytes: 10,
+    });
+
+    let changes = file_items_with_title_id(
+        &library,
+        &[side2.clone(), side1.clone()],
+        &formats(),
+        &BTreeMap::new(),
+        |title, _| format!("title-{title}"),
+    );
+    assert_eq!(
+        changes.merged_games,
+        vec![("id-side2".into(), "id-side1".into())]
+    );
+    library.apply(&changes);
+    assert_eq!(library.games.len(), 1);
+    assert_eq!(library.games[0].game_id, "id-side1");
+    assert_eq!(library.games[0].title, "Dynamite Dan");
+    assert_eq!(
+        library.games[0].controls_json.as_deref(),
+        Some("{\"defaultScheme\":0}")
+    );
+
+    let views = view(&library, &[side2, side1], &formats(), &BTreeMap::new());
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].releases[0].release.sha256, "s1");
+    assert_eq!(views[0].releases[0].release.label, "Side 1 (TZX)");
+    assert_eq!(views[0].releases[1].release.sha256, "s2");
+    assert_eq!(views[0].releases[1].release.label, "Side 2 (TZX)");
+
+    let send = releases_to_send(&views[0]);
+    assert_eq!(send.len(), 2);
+    assert_eq!(
+        (send[0].0.release.sha256.as_str(), send[0].1, send[0].2),
+        ("s1", Some(1), true)
+    );
+    assert_eq!(
+        (send[1].0.release.sha256.as_str(), send[1].1, send[1].2),
+        ("s2", Some(2), false)
+    );
+
+    let mut lib = library.clone();
+    let facts = BTreeMap::from([(
+        "s1".to_string(),
+        GameFacts {
+            title: "Dynamite Dan".into(),
+            year: Some(1985),
+            publisher: Some("Mirrorsoft".into()),
+            genre: Some("Platform".into()),
+            model: None,
+        },
+    )]);
+    apply_facts(&mut lib, &facts);
+    assert_eq!(lib.games[0].details, "Mirrorsoft (1985). Platform.");
 }

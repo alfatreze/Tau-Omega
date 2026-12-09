@@ -7,7 +7,10 @@ use serde_json::Value;
 use tau_engine::backend::LibraryBackend;
 use tau_spectrum::{
     MAX_BYTES, SpectrumLibrary, artwork,
-    catalog::{self, Catalog, Format, MAX_COLLECTIONS, MAX_DEVICE_PATH, MAX_LEGACY_PREFIXED_PATH, Model, device_path},
+    catalog::{
+        self, Catalog, Format, MAX_COLLECTIONS, MAX_DEVICE_PATH, MAX_LEGACY_PREFIXED_PATH, Model,
+        device_path,
+    },
     convert::converter,
     ids,
 };
@@ -21,7 +24,10 @@ fn load_contract() -> Value {
 fn contract_core_and_layout_match() {
     let doc = load_contract();
     assert_eq!(doc["contractVersion"].as_str(), Some("1.0.0"));
-    assert_eq!(doc["core"]["identifier"].as_str(), Some("alfatreze.SpectrumDeck"));
+    assert_eq!(
+        doc["core"]["identifier"].as_str(),
+        Some("alfatreze.SpectrumDeck")
+    );
     assert_eq!(doc["core"]["platform"].as_str(), Some("spectrumdeck"));
 
     let writable: BTreeSet<&str> = doc["sdLayout"]["writableBySync"]
@@ -55,8 +61,14 @@ fn contract_index_and_artwork_containers_match() {
     assert_eq!(u64::from(minor), idx["recommendedMinor"].as_u64().unwrap());
 
     let art_spec = &doc["containers"]["artwork"];
-    assert_eq!(art_spec["maxWidth"].as_u64(), Some(u64::from(artwork::WIDTH)));
-    assert_eq!(art_spec["maxHeight"].as_u64(), Some(u64::from(artwork::HEIGHT)));
+    assert_eq!(
+        art_spec["maxWidth"].as_u64(),
+        Some(u64::from(artwork::WIDTH))
+    );
+    assert_eq!(
+        art_spec["maxHeight"].as_u64(),
+        Some(u64::from(artwork::HEIGHT))
+    );
     assert_eq!(
         art_spec["globalPaletteBytes"].as_u64(),
         Some(artwork::BASE_PALETTE as u64)
@@ -99,7 +111,10 @@ fn contract_path_bounds_and_forbidden_forms_match() {
     );
 
     // 227-byte common-relative path is accepted; 228-byte is rejected.
-    let rel_ok = format!("Games/{}.tap", "a".repeat(MAX_DEVICE_PATH - "Games/.tap".len()));
+    let rel_ok = format!(
+        "Games/{}.tap",
+        "a".repeat(MAX_DEVICE_PATH - "Games/.tap".len())
+    );
     assert_eq!(rel_ok.len(), MAX_DEVICE_PATH);
     assert!(device_path(&rel_ok).is_ok());
 
@@ -117,7 +132,14 @@ fn contract_path_bounds_and_forbidden_forms_match() {
     let legacy_too_long = format!("{legacy_ok}x");
     assert!(device_path(&legacy_too_long).is_err());
 
-    for bad in ["/Games/a.tap", "Games\\a.tap", "Games:a.tap", "Games//a.tap", "../a.tap", "Games/\na.tap"] {
+    for bad in [
+        "/Games/a.tap",
+        "Games\\a.tap",
+        "Games:a.tap",
+        "Games//a.tap",
+        "../a.tap",
+        "Games/\na.tap",
+    ] {
         assert!(device_path(bad).is_err(), "accepted invalid path: {bad}");
     }
 }
@@ -156,9 +178,18 @@ fn contract_formats_models_and_game_id_namespace_match() {
     assert_eq!(code_launchable, launchable);
 
     let models = doc["formats"]["models"].as_object().unwrap();
-    assert_eq!(models["48k"].as_u64(), Some(u64::from(Model::Spectrum48k.code())));
-    assert_eq!(models["128k"].as_u64(), Some(u64::from(Model::Spectrum128k.code())));
-    assert_eq!(models["pentagon"].as_u64(), Some(u64::from(Model::Pentagon.code())));
+    assert_eq!(
+        models["48k"].as_u64(),
+        Some(u64::from(Model::Spectrum48k.code()))
+    );
+    assert_eq!(
+        models["128k"].as_u64(),
+        Some(u64::from(Model::Spectrum128k.code()))
+    );
+    assert_eq!(
+        models["pentagon"].as_u64(),
+        Some(u64::from(Model::Pentagon.code()))
+    );
 
     assert_eq!(
         doc["gameId"]["uuid5Namespace"].as_str(),
@@ -194,7 +225,7 @@ fn caveat_block_body(id: u8) -> Vec<u8> {
             let mut body = vec![0, 0, 0xb8, 0x88, 0, 1];
             body.extend_from_slice(&2u32.to_le_bytes());
             body.extend([10, 10]);
-            [ (body.len() as u32).to_le_bytes().to_vec(), body ].concat()
+            [(body.len() as u32).to_le_bytes().to_vec(), body].concat()
         }
         0x19 => {
             let mut body = vec![5, 0];

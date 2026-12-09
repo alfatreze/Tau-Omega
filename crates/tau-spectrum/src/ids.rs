@@ -12,6 +12,11 @@ pub fn game_id(original_sha256: &str) -> [u8; 16] {
     uuid_v5(&NAMESPACE, original_sha256.to_ascii_lowercase().as_bytes())
 }
 
+/// Deterministic game identifier derived from a canonical game title using SpectrumDeck's UUIDv5 namespace.
+pub fn game_id_for_title(base_title: &str) -> [u8; 16] {
+    uuid_v5(&NAMESPACE, base_title.trim().as_bytes())
+}
+
 fn uuid_v5(namespace: &[u8; 16], name: &[u8]) -> [u8; 16] {
     let mut input = namespace.to_vec();
     input.extend_from_slice(name);
@@ -121,5 +126,10 @@ mod tests {
         let id = game_id("00");
         assert_eq!(parse_id(&format_id(&id)), Some(id));
         assert_eq!(parse_id("nope"), None);
+        // Matches Python uuid.uuid5(NAMESPACE, "Dynamite Dan").
+        assert_eq!(
+            format_id(&game_id_for_title("Dynamite Dan")),
+            format_id(&uuid_v5(&NAMESPACE, b"Dynamite Dan"))
+        );
     }
 }

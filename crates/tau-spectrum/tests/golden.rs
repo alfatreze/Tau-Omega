@@ -54,6 +54,7 @@ fn authored() -> Catalog {
             default_release: g["defaultRelease"].as_u64().unwrap_or(0) as u16,
             collection_mask: g["collectionMask"].as_u64().unwrap_or(0) as u32,
             cover: g["coverTile"].as_u64().map(|v| v as u32),
+            controls: None,
         })
         .collect();
     Catalog {

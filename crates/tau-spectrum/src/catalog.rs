@@ -1,9 +1,13 @@
 //! `index.bin`, version 1: a 64-byte header, 64-byte game records, 80-byte release records, a table of NUL-ended
-//! strings and (from 1.1) a navigation block with the A-Z jumps and collection names.
+//! strings, (from 1.1) a navigation block, and (from 1.2) an optional `CTL1` per-game controls table.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::{Error, MAX_BYTES, Result, artwork, put16, put32, require, u16_at, u32_at};
+use crate::{
+    Error, MAX_BYTES, Result, artwork,
+    controls::{self, CTL_ENTRY_BYTES, CTL_HEADER_BYTES, CTL_MAGIC, CTL_VERSION, GameControls},
+    put16, put32, require, u16_at, u32_at,
+};
 
 const MAGIC: &[u8; 8] = b"SDEKIDX1";
 const HEADER: usize = 64;
@@ -11,6 +15,7 @@ const GAME: usize = 64;
 const RELEASE: usize = 80;
 const NAV: usize = 248;
 const FLAG_NAV: u32 = 1;
+const FLAG_CTL: u32 = 2;
 const NONE: u32 = u32::MAX;
 const MAX_GAMES: usize = 100_000;
 const MAX_TEXT: usize = 4096;
@@ -150,6 +155,8 @@ pub struct Game {
     pub collection_mask: u32,
     /// Position of the cover in `artwork.bin`.
     pub cover: Option<u32>,
+    /// Universal control mapping written to `CTL1` (v1.2).
+    pub controls: Option<GameControls>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -251,16 +258,36 @@ fn len32(n: usize) -> Result<u32> {
     u32::try_from(n).map_err(|_| Error("too large".into()))
 }
 
-/// Writes version 1.1. `tiles` is the number of covers in the matching `artwork.bin`, if there is one.
+/// Writes version 1.1 (or 1.2 with `CTL1` when at least one game carries controls metadata).
+/// `tiles` is the number of covers in the matching `artwork.bin`, if there is one.
 pub fn encode(catalog: &Catalog, tiles: Option<u32>) -> Result<Vec<u8>> {
+    encode_with_min_minor(catalog, tiles, false)
+}
+
+/// Always writes version 1.2 (`minor = 2`, `flags = FLAG_NAV | FLAG_CTL` with trailing `CTL1` block),
+/// even if `CTL1` has `count = 0` entries.
+pub fn encode_v12(catalog: &Catalog, tiles: Option<u32>) -> Result<Vec<u8>> {
+    encode_with_min_minor(catalog, tiles, true)
+}
+
+fn encode_with_min_minor(
+    catalog: &Catalog,
+    tiles: Option<u32>,
+    force_v12: bool,
+) -> Result<Vec<u8>> {
     require(catalog.games.len() <= MAX_GAMES, "too many games")?;
     let mut strings = Strings::default();
     let mut games = Vec::new();
     let mut releases = Vec::new();
+    let mut ctl_entries: Vec<[u8; CTL_ENTRY_BYTES]> = Vec::new();
     let mut jumps = [NONE; 27];
     let (mut ids, mut hashes) = (HashSet::new(), HashSet::new());
     let mut release_count = 0u32;
     for (index, game) in catalog.games.iter().enumerate() {
+        if let Some(ctl) = &game.controls {
+            let entry = controls::pack_entry(len32(index)?, ctl).map_err(Error)?;
+            ctl_entries.push(entry);
+        }
         require(ids.insert(game.id), "duplicate game ID")?;
         require(
             !game.title.is_empty() && game.title.len() <= MAX_TITLE,
@@ -337,6 +364,14 @@ pub fn encode(catalog: &Catalog, tiles: Option<u32>) -> Result<Vec<u8>> {
     }
     nav.extend_from_slice(&[0; 8]);
 
+    let has_ctl = force_v12 || !ctl_entries.is_empty();
+    let minor: u16 = if has_ctl { 2 } else { 1 };
+    let flags: u32 = if has_ctl {
+        FLAG_NAV | FLAG_CTL
+    } else {
+        FLAG_NAV
+    };
+
     let release_at = HEADER + games.len();
     let string_at = release_at + releases.len();
     let string_len = strings.bytes.len();
@@ -344,12 +379,22 @@ pub fn encode(catalog: &Catalog, tiles: Option<u32>) -> Result<Vec<u8>> {
     payload.extend(releases);
     payload.extend(strings.bytes);
     payload.extend(nav);
+    if has_ctl {
+        payload.extend_from_slice(CTL_MAGIC);
+        put32(&mut payload, len32(ctl_entries.len())?);
+        put16(&mut payload, CTL_ENTRY_BYTES as u16);
+        put16(&mut payload, CTL_VERSION);
+        put32(&mut payload, 0);
+        for entry in ctl_entries {
+            payload.extend_from_slice(&entry);
+        }
+    }
     require(HEADER + payload.len() <= MAX_BYTES, "catalog too large")?;
 
     let mut out = Vec::with_capacity(HEADER + payload.len());
     out.extend_from_slice(MAGIC);
     put16(&mut out, 1);
-    put16(&mut out, 1);
+    put16(&mut out, minor);
     for v in [
         HEADER,
         HEADER + payload.len(),
@@ -367,14 +412,14 @@ pub fn encode(catalog: &Catalog, tiles: Option<u32>) -> Result<Vec<u8>> {
     put16(&mut out, RELEASE as u16);
     put32(&mut out, crc32fast::hash(&payload));
     put32(&mut out, 0);
-    put32(&mut out, FLAG_NAV);
+    put32(&mut out, flags);
     let header_crc = crc32fast::hash(&out);
     out[56..60].copy_from_slice(&header_crc.to_le_bytes());
     out.extend(payload);
     Ok(out)
 }
 
-/// Reads version 1.0 or 1.1, refusing anything damaged or using features this version does not know.
+/// Reads version 1.0, 1.1, or 1.2 (`CTL1`), refusing anything damaged or using unknown features.
 pub fn decode(data: &[u8]) -> Result<Catalog> {
     require(
         (HEADER..=MAX_BYTES).contains(&data.len()),
@@ -385,7 +430,7 @@ pub fn decode(data: &[u8]) -> Result<Catalog> {
         "unsupported catalog",
     )?;
     let minor = u16_at(data, 10);
-    require(minor <= 1, "unsupported catalog version")?;
+    require(minor <= 2, "unsupported catalog version")?;
     let word = |i: usize| u32_at(data, 12 + 4 * i) as usize;
     let (header_len, total, generation) = (word(0), word(1), u32_at(data, 20));
     let (game_count, release_count) = (word(3), word(4));
@@ -397,10 +442,10 @@ pub fn decode(data: &[u8]) -> Result<Catalog> {
         header_len == HEADER && total == data.len(),
         "invalid header",
     )?;
-    require(
-        flags == 0 || (minor >= 1 && flags == FLAG_NAV),
-        "unknown flags",
-    )?;
+    let valid_flags = (flags == 0)
+        || (minor == 1 && flags == FLAG_NAV)
+        || (minor >= 2 && (flags & !(FLAG_NAV | FLAG_CTL)) == 0);
+    require(valid_flags, "unknown flags")?;
     let mut header = data[..HEADER].to_vec();
     header[56..60].fill(0);
     require(
@@ -415,16 +460,25 @@ pub fn decode(data: &[u8]) -> Result<Catalog> {
         game_stride == GAME && release_stride == RELEASE,
         "unknown record size",
     )?;
-    let nav_len = if flags == FLAG_NAV { NAV } else { 0 };
+    let nav_len = if (flags & FLAG_NAV) != 0 { NAV } else { 0 };
+    let ctl_at = (string_at as u64)
+        .checked_add(string_len as u64)
+        .and_then(|v| v.checked_add(nav_len as u64))
+        .ok_or_else(|| Error("invalid or overlapping sections".into()))?;
     // u64 so that large counts cannot wrap on a 32-bit build.
     let wide = |v: usize| v as u64;
-    require(
-        game_at == HEADER
-            && wide(release_at) == wide(game_at) + wide(game_count) * wide(GAME)
-            && wide(string_at) == wide(release_at) + wide(release_count) * wide(RELEASE)
-            && wide(total) == wide(string_at) + wide(string_len) + wide(nav_len),
-        "invalid or overlapping sections",
-    )?;
+    let base_ok = game_at == HEADER
+        && wide(release_at) == wide(game_at) + wide(game_count) * wide(GAME)
+        && wide(string_at) == wide(release_at) + wide(release_count) * wide(RELEASE);
+    require(base_ok, "invalid or overlapping sections")?;
+    if (flags & FLAG_CTL) != 0 {
+        require(
+            wide(total) >= ctl_at + CTL_HEADER_BYTES as u64,
+            "truncated CTL1 header",
+        )?;
+    } else {
+        require(wide(total) == ctl_at, "invalid or overlapping sections")?;
+    }
     let table = &data[string_at..string_at + string_len];
     let string = |at: u32| -> Result<String> {
         let at = at as usize;
@@ -513,6 +567,7 @@ pub fn decode(data: &[u8]) -> Result<Catalog> {
             default_release,
             collection_mask: u32_at(g, 48),
             cover,
+            controls: None,
         });
     }
     require(next == release_count, "files that belong to no game")?;
@@ -536,6 +591,39 @@ pub fn decode(data: &[u8]) -> Result<Catalog> {
             if at != NONE {
                 collections.insert(bit, string(at)?);
             }
+        }
+    }
+    if (flags & FLAG_CTL) != 0 {
+        let ctl_off = ctl_at as usize;
+        let hdr = &data[ctl_off..ctl_off + CTL_HEADER_BYTES];
+        let ctl_count = u32_at(hdr, 4) as usize;
+        let ctl_stride = usize::from(u16_at(hdr, 8));
+        let ctl_ver = u16_at(hdr, 10);
+        let ctl_res = u32_at(hdr, 12);
+        require(
+            &hdr[..4] == CTL_MAGIC
+                && ctl_ver == CTL_VERSION
+                && ctl_res == 0
+                && ctl_stride >= CTL_ENTRY_BYTES
+                && ctl_count <= game_count,
+            "invalid CTL1 header",
+        )?;
+        let expected_end = (ctl_off as u64)
+            .checked_add(CTL_HEADER_BYTES as u64)
+            .and_then(|v| v.checked_add((ctl_count as u64).checked_mul(ctl_stride as u64)?))
+            .ok_or_else(|| Error("CTL1 length mismatch".into()))?;
+        require(expected_end == total as u64, "CTL1 length mismatch")?;
+        let mut prev_idx: Option<u32> = None;
+        for ci in 0..ctl_count {
+            let eoff = ctl_off + CTL_HEADER_BYTES + ci * ctl_stride;
+            let (game_idx, ctl) =
+                controls::unpack_entry(&data[eoff..eoff + CTL_ENTRY_BYTES], game_count)
+                    .map_err(Error)?;
+            if let Some(prev) = prev_idx {
+                require(game_idx > prev, "CTL1 entries not strictly sorted")?;
+            }
+            prev_idx = Some(game_idx);
+            games[game_idx as usize].controls = Some(ctl);
         }
     }
     Ok(Catalog {

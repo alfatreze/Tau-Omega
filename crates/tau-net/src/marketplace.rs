@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -18,6 +19,7 @@ use tau_core::{
     ErrorCode, TauError,
     catalog::{self, CATALOG_URL, Catalog, CatalogCore, PLATFORMS_URL},
     catalog_release::{self, CoreRelease},
+    core_facts::CoreFacts,
     github_release,
     repo_info::{self, Downloads, RepoInfo},
 };
@@ -492,8 +494,48 @@ pub struct CoreDownloaded {
     pub checksum: Checksum,
 }
 
+/// Computes the cached zip path inside `dest_dir` (`<id>.<tag>.zip`) shared by both
+/// [`download_core`] and [`fetch_or_load_core_facts`] so comparing a core pre-caches its zip
+/// for instant install.
+pub fn cached_download_path(dest_dir: &Path, core: &CatalogCore, release: &CoreRelease) -> PathBuf {
+    let safe_tag: String = release
+        .tag
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    dest_dir.join(format!(
+        "{}.{}.zip",
+        core.id.replace(' ', "_"),
+        &safe_tag[..safe_tag.len().min(40)]
+    ))
+}
+
+fn hash_file_sha256(path: &Path) -> Result<(u64, String), TauError> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((total, format!("{:x}", hasher.finalize())))
+}
+
 /// Downloads the release zip into `dest_dir` (`<id>.<tag>.zip`, written as `.part` first). The address must be one of the
 /// two shapes the library uses; when GitHub's size is known it must match; a published digest must match the bytes.
+/// If a valid cached zip is already present at the destination path and matches any known size and digest, it is reused
+/// without downloading again.
 pub fn download_core(
     t: &dyn Transport,
     core: &CatalogCore,
@@ -519,22 +561,35 @@ pub fn download_core(
         ));
     }
     fs::create_dir_all(dest_dir)?;
-    let safe_tag: String = release
-        .tag
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
-                c
-            } else {
-                '_'
+    let path = cached_download_path(dest_dir, core, release);
+    if path.is_file()
+        && let Ok((bytes, sha)) = hash_file_sha256(&path)
+        && bytes > 0
+        && bytes <= max_bytes
+        && (d.size == 0 || bytes == d.size)
+    {
+        match &d.sha256 {
+            Some(want) if *want == sha => {
+                return Ok(CoreDownloaded {
+                    path: path.to_string_lossy().into_owned(),
+                    bytes,
+                    sha256: sha,
+                    checksum: Checksum::Verified,
+                });
             }
-        })
-        .collect();
-    let path = dest_dir.join(format!(
-        "{}.{}.zip",
-        core.id.replace(' ', "_"),
-        &safe_tag[..safe_tag.len().min(40)]
-    ));
+            None => {
+                return Ok(CoreDownloaded {
+                    path: path.to_string_lossy().into_owned(),
+                    bytes,
+                    sha256: sha,
+                    checksum: Checksum::NotPublished,
+                });
+            }
+            Some(_) => {
+                // Cached file did not match the published checksum; re-download cleanly.
+            }
+        }
+    }
     let part = path.with_extension("zip.part");
     let (status, bytes, sha) = t.download(&d.url, max_bytes, &part)?;
     let fail = |msg: String| {
@@ -570,6 +625,317 @@ pub fn download_core(
         sha256: sha,
         checksum,
     })
+}
+
+fn write_json_atomic(path: &Path, bytes: &[u8]) -> Result<(), TauError> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.tmp.{}.{}", std::process::id(), seq));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+    Ok(())
+}
+
+fn release_for_facts(core: &CatalogCore) -> Result<CoreRelease, TauError> {
+    if let Ok(rel) = catalog_release::release_from_catalog(core, None) {
+        return Ok(rel);
+    }
+    let addr = catalog_release::parse_download_url(&core.download_url).ok_or_else(|| {
+        err(
+            ErrorCode::InvalidPathReference,
+            "The catalog lists a download address Omega does not recognise as a GitHub zip.",
+        )
+    })?;
+    Ok(CoreRelease {
+        tag: addr.reference,
+        is_release: addr.is_release,
+        version: core.version.clone(),
+        published: core.release_date.clone(),
+        download: catalog_release::CoreDownload {
+            name: addr.file,
+            url: core.download_url.clone(),
+            size: 0,
+            sha256: None,
+        },
+    })
+}
+
+fn fetch_release_readme(transport: &dyn Transport, download_url: &str) -> Option<(String, String)> {
+    let (owner, repo, tag) = tau_core::core_facts::parse_github_readme_ref(download_url)?;
+    for name in ["README.md", "readme.md"] {
+        let url = format!("https://raw.githubusercontent.com/{owner}/{repo}/{tag}/{name}");
+        match transport.get(&url, None, README_LIMIT) {
+            Ok(resp) if resp.status == 200 && !resp.body.is_empty() => {
+                let text = String::from_utf8_lossy(&resp.body).into_owned();
+                return Some((text, tag));
+            }
+            Ok(resp) if resp.status == 404 => continue,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Loads or extracts deterministic [`tau_core::core_facts::CoreFacts`] for `core`, keyed by
+/// `core.download_url` inside `<cache_dir>/marketplace/facts/<hash>.json`.
+///
+/// Order when `!force`:
+/// 1. Local disk cache (`facts/<sha256-prefix>.json`)
+/// 2. Optional static `feed` (matched by `download_url`, or `(core_id, version)`)
+/// 3. Cached or freshly downloaded release zip in `<cache_dir>/marketplace/downloads/` (shared
+///    with [`download_core`] so comparing a core pre-caches its zip for instant install), followed
+///    by best-effort release-tag `README.md` quote extraction via `raw.githubusercontent.com`.
+pub fn fetch_or_load_core_facts(
+    transport: &dyn Transport,
+    cache_dir: &Path,
+    core: &CatalogCore,
+    feed: Option<&std::collections::BTreeMap<String, tau_core::core_facts::CoreFacts>>,
+    force: bool,
+) -> Result<tau_core::core_facts::CoreFacts, TauError> {
+    if core.download_url.trim().is_empty() {
+        return Ok(tau_core::core_facts::fallback_from_catalog(core));
+    }
+
+    let key = format!("{:x}", Sha256::digest(core.download_url.as_bytes()));
+    let facts_file = root(cache_dir)
+        .join("facts")
+        .join(format!("{}.json", &key[..24]));
+
+    if !force {
+        if let Ok(bytes) = fs::read(&facts_file)
+            && let Ok(cached) = serde_json::from_slice::<tau_core::core_facts::CoreFacts>(&bytes)
+            && cached.download_url == core.download_url
+        {
+            return Ok(cached);
+        }
+        if let Some(feed_map) = feed {
+            let from_feed = feed_map
+                .get(&core.download_url)
+                .or_else(|| {
+                    (!core.version.is_empty())
+                        .then(|| format!("{}@{}", core.id, core.version))
+                        .and_then(|k| feed_map.get(&k))
+                })
+                .or_else(|| {
+                    (!core.version.is_empty()).then(|| {
+                        feed_map.values().find(|f| {
+                            f.core_id.eq_ignore_ascii_case(&core.id) && f.version == core.version
+                        })
+                    })?
+                });
+            if let Some(found) = from_feed {
+                if let Ok(bytes) = serde_json::to_vec(found) {
+                    let _ = write_json_atomic(&facts_file, &bytes);
+                }
+                return Ok(found.clone());
+            }
+        }
+    }
+
+    let release = release_for_facts(core)?;
+    let downloads_dir = root(cache_dir).join("downloads");
+    let zip_path = cached_download_path(&downloads_dir, core, &release);
+    if force {
+        let _ = fs::remove_file(&zip_path);
+    }
+    if !zip_path.is_file() {
+        let max_zip = tau_core::core_package::Limits::default().max_zip_bytes;
+        download_core(transport, core, &release, &downloads_dir, max_zip)?;
+    }
+
+    let mut facts = tau_core::core_facts::extract_from_zip(&zip_path, core)?;
+    if let Some((readme_md, tag)) = fetch_release_readme(transport, &core.download_url) {
+        tau_core::core_facts::attach_readme_quotes(&mut facts, &readme_md, &tag);
+    }
+    if let Ok(bytes) = serde_json::to_vec(&facts) {
+        let _ = write_json_atomic(&facts_file, &bytes);
+    }
+    Ok(facts)
+}
+
+// ---- static core-facts feed --------------------------------------------------------------------------------------
+
+/// Where the scheduled `core-facts-feed` workflow publishes `core-facts.json`. It is only ever contacted when the user
+/// (or a build) opts in by setting [`FACTS_FEED_ENV`]; unset, nothing is requested and comparisons extract locally.
+pub const DEFAULT_FACTS_FEED_URL: &str =
+    "https://raw.githubusercontent.com/alfatreze/Tau-Omega/main/data/core-facts.json";
+/// Environment variable that points the app at a feed (any URL on an allowed host, e.g. `raw.githubusercontent.com`).
+pub const FACTS_FEED_ENV: &str = "TAU_CORE_FACTS_FEED_URL";
+/// The only feed layout this build understands.
+pub const FACTS_FEED_SCHEMA: u32 = 1;
+const FACTS_FEED_LIMIT: u64 = 64 * 1024 * 1024;
+const FACTS_FEED_FILE: &str = "core-facts-feed.json";
+
+/// The versioned JSON document `core_facts_feed` writes: deterministic facts keyed by release `download_url`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaticFactsFeed {
+    pub schema_version: u32,
+    /// UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub entries: BTreeMap<String, CoreFacts>,
+}
+
+impl StaticFactsFeed {
+    pub fn new(generated_at: impl Into<String>, entries: BTreeMap<String, CoreFacts>) -> Self {
+        Self {
+            schema_version: FACTS_FEED_SCHEMA,
+            generated_at: generated_at.into(),
+            entries,
+        }
+    }
+
+    /// Pretty, key-sorted JSON with a trailing newline, so an unchanged feed is byte-identical run to run.
+    pub fn to_json(&self) -> Result<Vec<u8>, TauError> {
+        let mut bytes = serde_json::to_vec_pretty(self).map_err(|e| {
+            err(
+                ErrorCode::Json,
+                format!("The facts feed could not be written: {e}"),
+            )
+        })?;
+        bytes.push(b'\n');
+        Ok(bytes)
+    }
+}
+
+/// Parses a whole feed document; only `schema_version == 1` is accepted (empty `entries` is fine).
+pub fn parse_static_facts_feed_document(bytes: &[u8]) -> Result<StaticFactsFeed, TauError> {
+    #[derive(Deserialize)]
+    struct Header {
+        schema_version: u32,
+    }
+    let bad = |e: serde_json::Error| {
+        err(
+            ErrorCode::Json,
+            format!("The core facts feed is not valid: {e}"),
+        )
+    };
+    let header: Header = serde_json::from_slice(bytes).map_err(bad)?;
+    if header.schema_version != FACTS_FEED_SCHEMA {
+        return Err(err(
+            ErrorCode::Json,
+            format!(
+                "The core facts feed uses schema {}, this app reads schema {FACTS_FEED_SCHEMA}.",
+                header.schema_version
+            ),
+        ));
+    }
+    serde_json::from_slice(bytes).map_err(bad)
+}
+
+/// The feed's `entries`, keyed by `download_url`.
+pub fn parse_static_facts_feed(bytes: &[u8]) -> Result<BTreeMap<String, CoreFacts>, TauError> {
+    parse_static_facts_feed_document(bytes).map(|f| f.entries)
+}
+
+/// The optional static feed for [`fetch_or_load_core_facts`]; `None` means "extract from the zips yourself" and is
+/// never an error. The URL is `feed_url`, else [`FACTS_FEED_ENV`]; with neither, only an already-saved copy is used and
+/// no request is made. With a URL the saved copy is trusted for `ttl_secs`, then revalidated by ETag; an unreachable
+/// server, a 404 or an unreadable body falls back to the saved copy (if valid) rather than failing the comparison.
+pub fn load_static_facts_feed(
+    transport: &dyn Transport,
+    cache_dir: &Path,
+    feed_url: Option<&str>,
+    ttl_secs: u64,
+    now_secs: u64,
+    force: bool,
+) -> Option<BTreeMap<String, CoreFacts>> {
+    let file = root(cache_dir).join(FACTS_FEED_FILE);
+    let saved = || {
+        fs::read(&file)
+            .ok()
+            .and_then(|b| parse_static_facts_feed(&b).ok())
+    };
+    let url = feed_url
+        .map(str::to_string)
+        .or_else(|| std::env::var(FACTS_FEED_ENV).ok())
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty());
+    let Some(url) = url else {
+        return saved();
+    };
+    match fetch_cached(
+        transport,
+        &file,
+        &url,
+        FACTS_FEED_LIMIT,
+        ttl_secs,
+        now_secs,
+        force,
+        &|b| {
+            parse_static_facts_feed(b)
+                .map(|_| ())
+                .map_err(|e| e.message)
+        },
+    ) {
+        Ok(f) => parse_static_facts_feed(&f.body).ok().or_else(saved),
+        Err(_) => saved(),
+    }
+}
+
+/// What one [`build_static_facts_feed`] run did, per core.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FeedBuildStats {
+    pub reused: usize,
+    pub extracted: usize,
+    pub failed: usize,
+}
+
+/// Builds the entries of a feed from `catalog`: a `download_url` already in `existing` is carried forward verbatim
+/// (nothing downloaded; curated quotes and `facts_hash` survive), anything else is downloaded, extracted with
+/// [`tau_core::core_facts::extract_from_zip`] and given its release-tag README quotes, exactly as the app does. A core
+/// that fails is logged through `log` and skipped; it never aborts the run.
+///
+/// `only` (core ids, case-insensitive) and `limit` narrow the cores looked at; a narrowed run keeps every other
+/// existing entry, a full run drops entries whose `download_url` the catalog no longer offers.
+pub fn build_static_facts_feed(
+    transport: &dyn Transport,
+    cache_dir: &Path,
+    catalog: &Catalog,
+    existing: &BTreeMap<String, CoreFacts>,
+    only: &[String],
+    limit: Option<usize>,
+    log: &mut dyn FnMut(&str),
+) -> (BTreeMap<String, CoreFacts>, FeedBuildStats) {
+    let narrowed = !only.is_empty() || limit.is_some();
+    let mut entries = if narrowed {
+        existing.clone()
+    } else {
+        BTreeMap::new()
+    };
+    let mut stats = FeedBuildStats::default();
+    let wanted = catalog
+        .cores
+        .iter()
+        .filter(|c| !c.download_url.trim().is_empty())
+        .filter(|c| only.is_empty() || only.iter().any(|o| o.eq_ignore_ascii_case(&c.id)))
+        .take(limit.unwrap_or(usize::MAX));
+    for core in wanted {
+        if let Some(found) = existing.get(&core.download_url) {
+            entries.insert(core.download_url.clone(), found.clone());
+            stats.reused += 1;
+            log(&format!("reused    {}", core.id));
+            continue;
+        }
+        match fetch_or_load_core_facts(transport, cache_dir, core, None, false) {
+            Ok(facts) => {
+                entries.insert(core.download_url.clone(), facts);
+                stats.extracted += 1;
+                log(&format!("extracted {}", core.id));
+            }
+            Err(e) => {
+                stats.failed += 1;
+                log(&format!("failed    {}: {}", core.id, e.message));
+            }
+        }
+    }
+    (entries, stats)
 }
 
 // ---- art -------------------------------------------------------------------------------------------------------
@@ -1347,6 +1713,381 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    fn crc32_ieee(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// Minimal valid uncompressed (STORE) zip builder for unit tests without extra crates.
+    fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for &(name, data) in files {
+            let offset = out.len() as u32;
+            let crc = crc32_ieee(data);
+            let len = data.len() as u32;
+            let name_bytes = name.as_bytes();
+            let name_len = name_bytes.len() as u16;
+
+            // Local file header
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes()); // store
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&name_len.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(data);
+
+            // Central directory header
+            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            central.extend_from_slice(&20u16.to_le_bytes());
+            central.extend_from_slice(&20u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&crc.to_le_bytes());
+            central.extend_from_slice(&len.to_le_bytes());
+            central.extend_from_slice(&len.to_le_bytes());
+            central.extend_from_slice(&name_len.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u32.to_le_bytes());
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name_bytes);
+        }
+        let cd_offset = out.len() as u32;
+        let cd_size = central.len() as u32;
+        let count = files.len() as u16;
+        out.extend_from_slice(&central);
+        // End of central directory record
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn core_facts_downloads_zip_once_caches_by_url_fetches_tagged_readme_and_honors_feed() {
+        let dir = scratch();
+        let core = arduboy();
+        let zip_bytes = stored_zip(&[
+            (
+                "Cores/agg23.Arduboy/core.json",
+                br#"{"core":{"metadata":{"shortname":"Arduboy","author":"agg23","version":"0.9.0","date_release":"2022-09-03"},"framework":{"version_required":"1.1","sleep_supported":false,"dock":{"supported":true},"hardware":{"link_port":false}}}}"#,
+            ),
+            (
+                "Cores/agg23.Arduboy/data.json",
+                br#"{"data":{"data_slots":[{"name":"Program","required":true,"extensions":["hex"]}]}}"#,
+            ),
+            (
+                "Cores/agg23.Arduboy/interact.json",
+                br#"{"interact":{"variables":[{"name":"Invert Screen","id":1,"type":"check"}]}}"#,
+            ),
+            (
+                "Cores/agg23.Arduboy/video.json",
+                br#"{"video":{"scaler_modes":[{"width":128,"height":64,"aspect_w":2,"aspect_h":1,"name":"Native"},{"width":128,"height":64,"aspect_w":2,"aspect_h":1,"name":"LCD"}]}}"#,
+            ),
+            ("LICENSE", b"MIT License\nPermission is hereby granted, free of charge"),
+        ]);
+
+        let f = Fake::default();
+        *f.file.borrow_mut() = zip_bytes;
+        // README.md returns 404 -> fallback to readme.md at the release tag (NOT HEAD)
+        f.push(ok(404, b"", None)).push(ok(
+            200,
+            b"- Known limitation: save states are not supported on Arduboy yet.",
+            None,
+        ));
+
+        // (a) First call downloads zip into marketplace/downloads/ and extracts + caches facts.
+        let facts = fetch_or_load_core_facts(&f, &dir, &core, None, false).unwrap();
+        assert!(facts.extracted_from_zip);
+        assert_eq!(facts.release_tag, "0.9.0");
+        assert_eq!(facts.menu_features, vec!["Invert Screen"]);
+        assert_eq!(facts.open_source.detail, "MIT", "detected license from zip");
+        assert_eq!(facts.readme_quotes.len(), 1);
+        assert_eq!(facts.readme_quotes[0].source, "README @ 0.9.0");
+
+        let dl_zip = root(&dir).join("downloads").join("agg23.Arduboy.0.9.0.zip");
+        assert!(dl_zip.is_file(), "zip cached in marketplace/downloads/");
+
+        // (c) Verify README requests used the release tag `0.9.0`, never `HEAD`.
+        let asked: Vec<String> = f.asked.borrow().iter().map(|(u, _)| u.clone()).collect();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[0], core.download_url);
+        assert_eq!(
+            asked[1],
+            "https://raw.githubusercontent.com/agg23/openfpga-arduboy/0.9.0/README.md"
+        );
+        assert_eq!(
+            asked[2],
+            "https://raw.githubusercontent.com/agg23/openfpga-arduboy/0.9.0/readme.md"
+        );
+        assert!(asked.iter().all(|u| !u.contains("/HEAD/")));
+
+        // (b) Second call hits disk cache with 0 network calls.
+        let empty = Fake::default();
+        let cached = fetch_or_load_core_facts(&empty, &dir, &core, None, false).unwrap();
+        assert_eq!(cached, facts);
+        assert!(empty.asked.borrow().is_empty());
+
+        // Subsequent install via download_core also reuses the cached zip with 0 network calls.
+        let rel = catalog_release::release_from_catalog(&core, None).unwrap();
+        let reused =
+            download_core(&empty, &core, &rel, &root(&dir).join("downloads"), 1 << 20).unwrap();
+        assert_eq!(PathBuf::from(reused.path), dl_zip);
+        assert!(empty.asked.borrow().is_empty());
+
+        // (d) Static feed short-circuits download when present in a fresh cache dir.
+        let dir2 = scratch();
+        let mut feed = std::collections::BTreeMap::new();
+        feed.insert(core.download_url.clone(), facts.clone());
+        let no_net = Fake::default();
+        let from_feed =
+            fetch_or_load_core_facts(&no_net, &dir2, &core, Some(&feed), false).unwrap();
+        assert_eq!(from_feed, facts);
+        assert!(no_net.asked.borrow().is_empty());
+
+        fs::remove_dir_all(dir).ok();
+        fs::remove_dir_all(dir2).ok();
+    }
+
+    // ---- static feed ----
+
+    const FEED_URL: &str = "https://raw.githubusercontent.com/owner/feed/main/core-facts.json";
+
+    fn feed_json(core: &CatalogCore, hash: &str) -> Vec<u8> {
+        let mut facts = tau_core::core_facts::fallback_from_catalog(core);
+        facts.facts_hash = hash.into();
+        let mut entries = BTreeMap::new();
+        entries.insert(core.download_url.clone(), facts);
+        StaticFactsFeed::new("2026-12-09T00:00:00Z", entries)
+            .to_json()
+            .unwrap()
+    }
+
+    #[test]
+    fn static_feed_parses_and_rejects_other_schemas() {
+        let core = arduboy();
+        let parsed = parse_static_facts_feed(&feed_json(&core, "h1")).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[&core.download_url].facts_hash, "h1");
+
+        let empty = br#"{"schema_version":1,"generated_at":"x","entries":{}}"#;
+        assert!(parse_static_facts_feed(empty).unwrap().is_empty());
+        assert!(
+            parse_static_facts_feed(br#"{"schema_version":1}"#)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(parse_static_facts_feed(br#"{"schema_version":2,"entries":{}}"#).is_err());
+        assert!(parse_static_facts_feed(b"not json").is_err());
+        assert!(parse_static_facts_feed(br#"{"entries":{}}"#).is_err());
+    }
+
+    #[test]
+    fn static_feed_is_fetched_cached_revalidated_and_never_fatal() {
+        let (dir, core) = (scratch(), arduboy());
+        let body = feed_json(&core, "h1");
+        let f = Fake::default();
+        f.push(ok(200, &body, Some("\"f1\"")));
+
+        // 200: fetched and saved next to the other marketplace caches.
+        let feed = load_static_facts_feed(&f, &dir, Some(FEED_URL), 3600, 1000, false).unwrap();
+        assert_eq!(feed[&core.download_url].facts_hash, "h1");
+        assert!(root(&dir).join("core-facts-feed.json").is_file());
+
+        // Inside the TTL: no request at all.
+        let quiet = Fake::default();
+        let cached =
+            load_static_facts_feed(&quiet, &dir, Some(FEED_URL), 3600, 2000, false).unwrap();
+        assert_eq!(cached, feed);
+        assert!(quiet.asked.borrow().is_empty());
+
+        // After the TTL: revalidated with the ETag; 304 keeps the copy and restarts the clock.
+        let reval = Fake::default();
+        reval.push(ok(304, b"", None));
+        let again =
+            load_static_facts_feed(&reval, &dir, Some(FEED_URL), 3600, 5000, false).unwrap();
+        assert_eq!(again, feed);
+        assert_eq!(
+            reval.asked.borrow()[0],
+            (FEED_URL.to_string(), Some("\"f1\"".to_string()))
+        );
+        let after_304 = Fake::default();
+        assert!(
+            load_static_facts_feed(&after_304, &dir, Some(FEED_URL), 3600, 6000, false).is_some()
+        );
+        assert!(after_304.asked.borrow().is_empty());
+
+        // 404, network error and a garbage body all fall back to the saved copy.
+        for bad in [
+            ok(404, b"", None),
+            offline(),
+            ok(200, b"<html>oops</html>", None),
+        ] {
+            let g = Fake::default();
+            g.push(bad);
+            let got = load_static_facts_feed(&g, &dir, Some(FEED_URL), 3600, 100_000, false);
+            assert_eq!(got.as_ref(), Some(&feed));
+        }
+        // The garbage never replaced the saved copy.
+        let after_bad = Fake::default();
+        after_bad.push(ok(304, b"", None));
+        assert_eq!(
+            load_static_facts_feed(&after_bad, &dir, Some(FEED_URL), 3600, 200_000, true).unwrap(),
+            feed
+        );
+
+        // Force asks again even inside the TTL and picks up a changed feed.
+        let newer = Fake::default();
+        newer.push(ok(200, &feed_json(&core, "h2"), Some("\"f2\"")));
+        let forced =
+            load_static_facts_feed(&newer, &dir, Some(FEED_URL), 3600, 200_001, true).unwrap();
+        assert_eq!(forced[&core.download_url].facts_hash, "h2");
+
+        // Nothing saved and the feed unreachable (or 404): None, not an error.
+        for bad in [ok(404, b"", None), offline()] {
+            let (empty_dir, g) = (scratch(), Fake::default());
+            g.push(bad);
+            assert!(
+                load_static_facts_feed(&g, &empty_dir, Some(FEED_URL), 3600, 1, false).is_none()
+            );
+            fs::remove_dir_all(empty_dir).ok();
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn static_feed_without_a_url_uses_only_a_saved_copy_and_asks_nobody() {
+        // `TAU_CORE_FACTS_FEED_URL` is never set by tests; an empty URL counts as unset too.
+        let (dir, core) = (scratch(), arduboy());
+        let none = Fake::default();
+        assert!(load_static_facts_feed(&none, &dir, Some("  "), 3600, 1, false).is_none());
+        let saved = root(&dir).join("core-facts-feed.json");
+        fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        fs::write(&saved, feed_json(&core, "h1")).unwrap();
+        let got = load_static_facts_feed(&none, &dir, Some(""), 3600, 1, false).unwrap();
+        assert_eq!(got[&core.download_url].facts_hash, "h1");
+        assert!(none.asked.borrow().is_empty());
+        fs::write(&saved, b"garbage").unwrap();
+        assert!(load_static_facts_feed(&none, &dir, Some(""), 3600, 1, false).is_none());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn feed_builder_reuses_known_urls_extracts_new_ones_and_prunes_stale() {
+        let all = catalog::parse(CORES, PLATFORMS).unwrap();
+        let ardu = arduboy();
+        let other = all
+            .cores
+            .iter()
+            .find(|c| c.id != ardu.id && !c.download_url.is_empty())
+            .unwrap()
+            .clone();
+        let small = Catalog {
+            cores: vec![ardu.clone(), other.clone()],
+        };
+        let mut curated = tau_core::core_facts::fallback_from_catalog(&other);
+        curated.facts_hash = "curated".into();
+        let mut existing = BTreeMap::new();
+        existing.insert(other.download_url.clone(), curated.clone());
+        existing.insert(
+            "https://github.com/gone/core/releases/download/1/x.zip".into(),
+            curated.clone(),
+        );
+
+        let zip_bytes = stored_zip(&[
+            (
+                "Cores/agg23.Arduboy/core.json",
+                br#"{"core":{"metadata":{"shortname":"Arduboy","author":"agg23","version":"0.9.0","date_release":"2022-09-03"}}}"#,
+            ),
+            ("LICENSE", b"MIT License\nPermission is hereby granted, free of charge"),
+        ]);
+        let f = Fake::default();
+        *f.file.borrow_mut() = zip_bytes;
+        f.push(ok(200, b"- Known limitation: no save states.", None));
+
+        // Narrowed run: stale entry kept; only Arduboy is downloaded.
+        let (dir, mut lines) = (scratch(), Vec::<String>::new());
+        let only = vec!["AGG23.arduboy".to_string(), other.id.clone()];
+        let (entries, stats) =
+            build_static_facts_feed(&f, &dir, &small, &existing, &only, None, &mut |l| {
+                lines.push(l.into())
+            });
+        assert_eq!(
+            stats,
+            FeedBuildStats {
+                reused: 1,
+                extracted: 1,
+                failed: 0
+            }
+        );
+        assert_eq!(entries.len(), 3);
+        assert_eq!(
+            entries[&other.download_url], curated,
+            "carried forward verbatim"
+        );
+        assert!(entries[&ardu.download_url].extracted_from_zip);
+        let asked: Vec<String> = f.asked.borrow().iter().map(|(u, _)| u.clone()).collect();
+        assert_eq!(asked[0], ardu.download_url);
+        assert!(asked.iter().all(|u| *u != other.download_url));
+        assert_eq!(lines.len(), 2);
+
+        // Full run over the updated feed: nothing to download, the stale URL is dropped.
+        let quiet = Fake::default();
+        let (full, stats) =
+            build_static_facts_feed(&quiet, &dir, &small, &entries, &[], None, &mut |_| {});
+        assert_eq!(stats.reused, 2);
+        assert_eq!(stats.extracted + stats.failed, 0);
+        assert_eq!(full.len(), 2);
+        assert!(quiet.asked.borrow().is_empty());
+
+        // A failing core is skipped, not fatal.
+        let down = Fake::default();
+        down.push(ok(200, b"", None));
+        *down.file.borrow_mut() = b"not a zip".to_vec();
+        let (dir2, mut msgs) = (scratch(), Vec::<String>::new());
+        let (got, stats) = build_static_facts_feed(
+            &down,
+            &dir2,
+            &small,
+            &BTreeMap::new(),
+            std::slice::from_ref(&ardu.id),
+            Some(1),
+            &mut |l| msgs.push(l.into()),
+        );
+        assert!(got.is_empty());
+        assert_eq!(stats.failed, 1);
+        assert!(msgs[0].starts_with("failed"));
+        fs::remove_dir_all(dir).ok();
+        fs::remove_dir_all(dir2).ok();
     }
 }
 

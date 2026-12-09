@@ -1,7 +1,7 @@
 <script lang="ts">
   // A plugin's library (D-039): the user's files for it grouped into games, the file of each that would be sent, and
   // what the open card already holds. Writing to the card happens only through the reviewed send dialog.
-  import { Badge, Button, EmptyState, Input } from '@ui';
+  import { Badge, Button, EmptyState, Icon, Input } from '@ui';
   import { errorMessage } from './backend';
   import type { GameCover, GameView, LibraryView, ReleaseView } from './generated';
   import { get } from 'svelte/store';
@@ -9,15 +9,36 @@
   import { PLUGINS } from './pluginMatch';
   import { conversionsOf, pluginSettings, providersOf } from './pluginSettingsStore';
   import PluginSendModal from './PluginSendModal.svelte';
-  import { pluginGameCovers, pluginLibraryRefresh, pluginMetadataLookup, pluginSetPreferred } from './tau-api';
+  import CardToLibraryModal from './CardToLibraryModal.svelte';
+  import SpectrumControlsModal from './SpectrumControlsModal.svelte';
+  import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
+  import { parseControls, schemeBadge, summarizeControls } from './spectrumControls';
+  import {
+    pluginGameCovers,
+    pluginLibraryRefresh,
+    pluginMetadataLookup,
+    pluginSetControls,
+    pluginSetPreferred,
+  } from './tau-api';
 
   export let card = '';
   export let pluginId: string;
 
   $: plugin = PLUGINS.find((p) => p.id === pluginId);
   $: title = plugin?.library?.title ?? '';
+  $: supportsControls = plugin?.library?.controls_schema === 'spectrumdeck-ctl1';
 
   let sending = false;
+  let pulling = false;
+  let dismissedCardPullKey = '';
+  let editingControls: GameView | null = null;
+  $: cardPullKey =
+    card && library?.card.state === 'present' && library.card.only_on_card > 0
+      ? `${card}:${library.card.only_on_card}`
+      : '';
+  let editingArtwork: GameView | null = null;
+  let savingControls = false;
+  let controlsError = '';
 
   let library: LibraryView | null = null;
   let loading = true;
@@ -80,6 +101,24 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  async function saveControls(gameId: string, controlsJson: string | null) {
+    savingControls = true;
+    controlsError = '';
+    try {
+      await pluginSetControls(pluginId, gameId, controlsJson);
+      editingControls = null;
+      await load(card);
+    } catch (e) {
+      controlsError = errorMessage(e);
+    } finally {
+      savingControls = false;
+    }
+  }
+
+  function controlsOf(game: GameView) {
+    return parseControls(game.controls_json) ?? parseControls(game.card_controls_json);
   }
 
   $: providers = (plugin?.providers ?? []).filter((p) => providersOf($pluginSettings, pluginId).includes(p.id));
@@ -163,6 +202,17 @@
         {/if}
       {/if}
       <Button variant="secondary" size="sm" disabled={loading} on:click={() => load(card)}>{loading ? 'Reading…' : 'Refresh'}</Button>
+      {#if card && library?.card.state === 'present' && library.card.only_on_card > 0}
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="plugin-sync-from-card-btn"
+          disabled={loading}
+          on:click={() => (pulling = true)}
+        >
+          Sync from card…
+        </Button>
+      {/if}
       {#if card && library?.games.length}
         <Button variant="primary" size="sm" disabled={loading} on:click={() => (sending = true)}>Review send…</Button>
       {/if}
@@ -182,6 +232,19 @@
     <div class="spec-warn" role="status">
       {count(library.conversion_problems.length, 'file')} could not be converted:
       <ul>{#each library.conversion_problems.slice(0, 5) as problem}<li>{problem}</li>{/each}</ul>
+    </div>
+  {/if}
+
+  {#if card && library?.card.state === 'present' && library.card.only_on_card > 0 && dismissedCardPullKey !== cardPullKey}
+    <div class="spec-pull-banner" role="region" aria-label="Games on card not in library" data-testid="card-only-banner">
+      <div class="spec-pull-copy">
+        <strong>{count(library.card.only_on_card, 'game')} on this card {library.card.only_on_card === 1 ? 'is' : 'are'} not in your library.</strong>
+        <span>Review titles, covers, and files before copying them into Tau Omega.</span>
+      </div>
+      <div class="spec-pull-actions">
+        <Button variant="primary" size="sm" disabled={loading} on:click={() => (pulling = true)}>Review &amp; sync to library…</Button>
+        <Button variant="ghost" size="sm" on:click={() => (dismissedCardPullKey = cardPullKey)}>Dismiss</Button>
+      </div>
     </div>
   {/if}
 
@@ -211,6 +274,14 @@
               </span>
               <span class="spec-badges">
                 {#if game.model}<Badge>{modelName(game.model)}</Badge>{/if}
+                {#if supportsControls}
+                  {@const ctl = controlsOf(game)}
+                  {#if ctl}
+                    <Badge tone={game.controls_json ? 'info' : 'neutral'} title={game.controls_json ? 'Custom controls saved in Omega' : 'Controls read from card'}>
+                      {schemeBadge(ctl)}
+                    </Badge>
+                  {/if}
+                {/if}
                 <Badge>{count(game.releases.length, 'file')}</Badge>
                 {#if !lead(game).launchable}<Badge tone="warn" title="It can be copied to the card, but the core cannot start it from its library.">Copy only</Badge>{/if}
                 {#if game.on_card}<Badge tone="accent">On card</Badge>{/if}
@@ -240,6 +311,44 @@
                 <li><span class="spec-note">You chose the file to send.</span><Button variant="ghost" size="xs" disabled={loading} on:click={() => choose(game.game_id, null)}>Let Omega choose</Button></li>
               {/if}
             </ul>
+            {#if supportsControls || plugin?.library?.platform}
+              {@const ctl = supportsControls ? controlsOf(game) : null}
+              <div class="spec-controls">
+                <span class="spec-note">
+                  {#if supportsControls}
+                    {#if ctl}
+                      Controls: <strong>{summarizeControls(ctl)}</strong> ({game.controls_json ? 'saved in Omega' : 'on card'})
+                    {:else}
+                      Controls: default (not customized)
+                    {/if}
+                  {/if}
+                </span>
+                <div class="spec-row-actions">
+                  {#if plugin?.library?.platform}
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      ariaLabel={`Edit artwork for ${game.title}`}
+                      disabled={loading}
+                      on:click={() => (editingArtwork = game)}
+                    >
+                      <Icon name="image" size={14} /> Artwork…
+                    </Button>
+                  {/if}
+                  {#if supportsControls}
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      ariaLabel={`Edit controls for ${game.title}`}
+                      disabled={loading}
+                      on:click={() => { controlsError = ''; editingControls = game; }}
+                    >
+                      <Icon name="game-controller" size={14} /> Controls…
+                    </Button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
           {/if}
         </li>
       {/each}
@@ -255,6 +364,45 @@
 
 {#if sending}
   <PluginSendModal {card} {pluginId} onClose={() => (sending = false)} onSent={() => { sending = false; void load(card); }} />
+{/if}
+
+{#if pulling && card}
+  <CardToLibraryModal
+    mode="plugin"
+    {card}
+    {pluginId}
+    pluginName={plugin?.name ?? title}
+    onClose={() => (pulling = false)}
+    onSynced={() => {
+      pulling = false;
+      void load(card);
+    }}
+  />
+{/if}
+
+{#if editingControls}
+  <SpectrumControlsModal
+    gameTitle={editingControls.title}
+    savedJson={editingControls.controls_json}
+    cardJson={editingControls.card_controls_json}
+    busy={savingControls}
+    error={controlsError}
+    onSave={(json) => saveControls(editingControls!.game_id, json)}
+    onClose={() => { if (!savingControls) { editingControls = null; controlsError = ''; } }}
+  />
+{/if}
+
+{#if editingArtwork && plugin?.library}
+  <GameArtworkPickerSheet
+    platformId={plugin.library.platform}
+    platformName={plugin.name}
+    romName={lead(editingArtwork).release.rel_path}
+    close={() => (editingArtwork = null)}
+    onChanged={() => {
+      forgetCovers();
+      void fetchCovers(shown);
+    }}
+  />
 {/if}
 
 <style>
@@ -320,6 +468,19 @@
   .spec-files {
     padding: 0 12px 10px 24px;
   }
+  .spec-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 10px 24px;
+  }
+  .spec-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .spec-files li {
     padding: 6px 0;
   }
@@ -358,5 +519,36 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  .spec-pull-banner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 11px 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+    border-radius: 10px;
+    background: var(--accent-soft-bg);
+  }
+  .spec-pull-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12.5px;
+    min-width: 0;
+  }
+  .spec-pull-copy strong {
+    color: var(--text);
+  }
+  .spec-pull-copy span {
+    color: var(--text-muted);
+  }
+  .spec-pull-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: none;
   }
 </style>

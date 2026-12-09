@@ -3992,3 +3992,544 @@ pub fn vault_collection_set_members(
         })?;
     Ok(updated)
 }
+
+fn canonical_vault_platform(platform_id: &str) -> String {
+    let trimmed = platform_id.trim();
+    platforms::find(trimmed)
+        .map(|spec| spec.id.to_string())
+        .unwrap_or_else(|| trimmed.to_ascii_lowercase())
+}
+
+fn card_file_safe(card_root: &Path, rel: &str) -> Result<PathBuf, TauError> {
+    let clean_rel = validate_rel_path(rel)?;
+    let mut path = card_root.to_path_buf();
+    for part in clean_rel.components() {
+        let Component::Normal(name) = part else {
+            return Err(TauError {
+                code: ErrorCode::InvalidPathReference,
+                message: format!("Invalid card path: {rel}"),
+            });
+        };
+        path.push(name);
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(TauError {
+                code: ErrorCode::InvalidPathReference,
+                message: format!("{rel} goes through a symlink, which Omega will not follow"),
+            });
+        }
+    }
+    Ok(path)
+}
+
+fn stem_key(name: &str) -> String {
+    let stem = Path::new(name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(name);
+    let (clean, _) = tau_engine::variants::split_title(stem);
+    tau_engine::variants::group_key(&clean)
+}
+
+fn card_missing_roms_inner(
+    store: &tau_host::HostStore,
+    card: &str,
+    platform_id: &str,
+    entries: Vec<tau_engine::variants::CardMissingRom>,
+) -> Result<Vec<tau_engine::variants::CardMissingRom>, TauError> {
+    let clean_card = card.trim();
+    if clean_card.is_empty() || !Path::new(clean_card).is_dir() {
+        return Ok(Vec::new());
+    }
+    let canon_plat = canonical_vault_platform(platform_id);
+    let items = store
+        .vault_list_items(Some(&canon_plat), None)
+        .map_err(|e| TauError {
+            code: ErrorCode::Io,
+            message: e.to_string(),
+        })?;
+
+    let mut known_filenames = std::collections::BTreeSet::new();
+    let mut known_stem_sizes = std::collections::BTreeSet::new();
+    for item in &items {
+        if let Some(fname) = Path::new(&item.rel_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+        {
+            known_filenames.insert(fname.to_ascii_lowercase());
+            known_stem_sizes.insert((stem_key(fname), item.bytes));
+        }
+    }
+
+    let missing = entries
+        .into_iter()
+        .filter(|entry| {
+            let fname_lower = entry.name.to_ascii_lowercase();
+            let by_name = known_filenames.contains(&fname_lower);
+            let by_stem_size = entry.bytes > 0
+                && known_stem_sizes.contains(&(stem_key(&entry.name), entry.bytes));
+            !by_name && !by_stem_size
+        })
+        .collect();
+    Ok(missing)
+}
+
+fn vault_pull_from_card_plan_inner(
+    store: &tau_host::HostStore,
+    card: &str,
+    platform_id: &str,
+    source_id: &str,
+    card_rel_paths: &[String],
+) -> Result<tau_engine::variants::PullFromCardPlan, TauError> {
+    let clean_card = card.trim();
+    if clean_card.is_empty() || !Path::new(clean_card).is_dir() {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Open a card first.".into(),
+        });
+    }
+    let card_root = Path::new(clean_card);
+    let src = store
+        .library_source_list()
+        .map_err(|e| TauError {
+            code: ErrorCode::Io,
+            message: e.to_string(),
+        })?
+        .into_iter()
+        .find(|s| s.id == source_id.trim())
+        .ok_or_else(|| TauError {
+            code: ErrorCode::NotFound,
+            message: format!("Unknown library source: {source_id}"),
+        })?;
+    if src.kind != LibrarySourceKind::LocalVault {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "Card sync destination must be a local library folder.".into(),
+        });
+    }
+
+    let src_root = Path::new(&src.location);
+    let mut blockers = Vec::new();
+    let mut notes = Vec::new();
+    if !src_root.is_dir() {
+        blockers.push(format!("Library folder {} is unavailable on disk.", src.location));
+    }
+    let canon_plat = canonical_vault_platform(platform_id);
+    let dest_folder = crate::plugins::preferred_platform_subdir(
+        store,
+        &src.id,
+        &canon_plat,
+        std::slice::from_ref(&canon_plat),
+    );
+    let dest_dir = src_root.join(&dest_folder);
+
+    let vault_shas: std::collections::BTreeSet<String> = store
+        .vault_list_items(None, Some(&src.id))
+        .map_err(|e| TauError {
+            code: ErrorCode::Io,
+            message: e.to_string(),
+        })?
+        .into_iter()
+        .filter_map(|i| i.raw_sha256.map(|s| s.to_ascii_lowercase()))
+        .collect();
+
+    let mut dedup_paths = Vec::new();
+    let mut seen_paths = std::collections::BTreeSet::new();
+    for raw in card_rel_paths {
+        let trimmed = raw.trim().replace('\\', "/");
+        if !trimmed.is_empty() && seen_paths.insert(trimmed.clone()) {
+            dedup_paths.push(trimmed);
+        }
+    }
+    if dedup_paths.is_empty() {
+        blockers.push("Select at least one ROM to copy.".into());
+    }
+
+    let mut files = Vec::new();
+    let (mut files_to_copy, mut already_in_library, mut missing_on_card, mut bytes_to_copy) =
+        (0u32, 0u32, 0u32, 0u64);
+
+    for rel in dedup_paths {
+        let file_name = Path::new(&rel)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| rel.clone());
+        let src_path = card_file_safe(card_root, &rel)?;
+        let (exists, bytes, sha_opt) = tau_engine::offline_intent::sha256_file_if_exists(&src_path);
+        let (sha, dest_name, status) = match (exists, sha_opt) {
+            (true, Some(sha)) if bytes > 0 => {
+                if vault_shas.contains(&sha) {
+                    already_in_library += 1;
+                    (sha, file_name.clone(), "already_in_library".to_string())
+                } else {
+                    let (picked_name, same_there) =
+                        tau_providers::transfer::name_in(&dest_dir, &file_name, &sha);
+                    if same_there {
+                        already_in_library += 1;
+                        (sha, picked_name, "already_in_library".to_string())
+                    } else {
+                        files_to_copy += 1;
+                        bytes_to_copy = bytes_to_copy.saturating_add(bytes);
+                        let st = if picked_name != file_name {
+                            "rename_copy"
+                        } else {
+                            "copy"
+                        };
+                        (sha, picked_name, st.to_string())
+                    }
+                }
+            }
+            _ => {
+                missing_on_card += 1;
+                (String::new(), file_name.clone(), "missing_on_card".to_string())
+            }
+        };
+        let game_title = Path::new(&file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&file_name)
+            .to_string();
+        files.push(tau_engine::variants::PullFromCardFile {
+            sha256: sha,
+            game_id: rel.clone(),
+            game_title,
+            label: Path::new(&file_name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_uppercase())
+                .unwrap_or_else(|| "ROM".into()),
+            card_rel_path: rel,
+            dest_rel_path: format!("{dest_folder}/{dest_name}"),
+            bytes,
+            status,
+        });
+    }
+
+    if bytes_to_copy > 0
+        && src_root.is_dir()
+        && !tau_core::storage::check_capacity(src_root, bytes_to_copy, 16 * 1024 * 1024)?.fits
+    {
+        blockers.push("There is not enough free space in the selected library folder.".into());
+    }
+    if missing_on_card > 0 {
+        notes.push(format!(
+            "{missing_on_card} selected {} missing on the card and will be skipped.",
+            if missing_on_card == 1 {
+                "file is"
+            } else {
+                "files are"
+            }
+        ));
+    }
+
+    let mut digest_input = format!("{clean_card}\n{}\n{canon_plat}\n{dest_folder}\n", src.id);
+    for f in &files {
+        digest_input.push_str(&format!(
+            "{}|{}|{}|{}\n",
+            f.sha256, f.card_rel_path, f.dest_rel_path, f.status
+        ));
+    }
+    digest_input.push_str(&blockers.join("\n"));
+
+    Ok(tau_engine::variants::PullFromCardPlan {
+        plan_id: identity::compute_identity(digest_input.as_bytes(), None).raw_sha256,
+        source_id: src.id,
+        source_name: src.name,
+        dest_folder,
+        games_count: files.len() as u32,
+        files,
+        files_to_copy,
+        already_in_library,
+        missing_on_card,
+        bytes_to_copy,
+        blockers,
+        notes,
+    })
+}
+
+fn vault_pull_from_card_execute_inner(
+    store: &tau_host::HostStore,
+    card: &str,
+    platform_id: &str,
+    source_id: &str,
+    card_rel_paths: &[String],
+    confirmation: &str,
+) -> Result<tau_engine::variants::PullFromCardReport, TauError> {
+    let planned =
+        vault_pull_from_card_plan_inner(store, card, platform_id, source_id, card_rel_paths)?;
+    if planned.plan_id != confirmation {
+        return Err(TauError {
+            code: ErrorCode::ConfirmationMismatch,
+            message: "The card or library changed after this review. Review the selection again."
+                .into(),
+        });
+    }
+    if let Some(first) = planned.blockers.first() {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: first.clone(),
+        });
+    }
+
+    let card_root = Path::new(card.trim());
+    let src = store
+        .library_source_list()
+        .map_err(|e| TauError {
+            code: ErrorCode::Io,
+            message: e.to_string(),
+        })?
+        .into_iter()
+        .find(|s| s.id == source_id.trim())
+        .ok_or_else(|| TauError {
+            code: ErrorCode::NotFound,
+            message: format!("Unknown library source: {source_id}"),
+        })?;
+    let src_root = Path::new(&src.location);
+    let canon_plat = canonical_vault_platform(platform_id);
+    let now = unix_now();
+
+    let (mut files_copied, mut already_present, mut bytes_written) = (0u32, 0u32, 0u64);
+    for entry in &planned.files {
+        match entry.status.as_str() {
+            "missing_on_card" => continue,
+            "already_in_library" => {
+                already_present += 1;
+                continue;
+            }
+            "copy" | "rename_copy" => {}
+            _ => continue,
+        }
+        let card_src = card_file_safe(card_root, &entry.card_rel_path)?;
+        let dest_name = Path::new(&entry.dest_rel_path)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| entry.card_rel_path.clone());
+        let dest_dir = src_root.join(&planned.dest_folder);
+        let placed =
+            tau_providers::transfer::copy_into(&card_src, &dest_dir, &dest_name).map_err(|e| {
+                TauError {
+                    code: ErrorCode::Io,
+                    message: format!("Failed copying {}: {e}", entry.card_rel_path),
+                }
+            })?;
+        let final_rel = format!("{}/{}", planned.dest_folder, placed.name);
+        let dest_path = dest_dir.join(&placed.name);
+        let bytes = fs::read(&dest_path)?;
+        let ident = identity::compute_identity(&bytes, Some(&canon_plat));
+        if ident.raw_sha256 != entry.sha256 {
+            if placed.written {
+                let _ = fs::remove_file(&dest_path);
+            }
+            return Err(TauError {
+                code: ErrorCode::VerificationFailed,
+                message: format!(
+                    "{} did not read back with the expected checksum.",
+                    entry.game_title
+                ),
+            });
+        }
+        let header = rom_header::inspect_rom_header(&bytes[..bytes.len().min(65536)], Some(&canon_plat));
+        let stem = Path::new(&placed.name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| placed.name.clone());
+        let rec = VaultItemRecord {
+            source_id: src.id.clone(),
+            rel_path: final_rel.clone(),
+            platform_id: Some(canon_plat.clone()),
+            title: stem,
+            canonical_title: None,
+            region: header.as_ref().and_then(|h| h.region_hint.clone()),
+            bytes: ident.bytes,
+            hash_method: Some(ident.hash_method),
+            raw_crc32: Some(ident.raw_crc32),
+            raw_sha256: Some(ident.raw_sha256),
+            normalized_crc32: Some(ident.normalized_crc32),
+            normalized_sha256: Some(ident.normalized_sha256),
+            dat_verified: false,
+            updated_at_unix: now,
+            internal_id: header.as_ref().and_then(|h| h.internal_id.clone()),
+            internal_title: header.and_then(|h| h.internal_title),
+            parent_rel_path: None,
+            mod_label: None,
+            is_recognized: true,
+            system_file: false,
+        };
+        store
+            .file_system_choice_set(&src.id, &final_rel, Some(&canon_plat))
+            .map_err(|e| TauError {
+                code: ErrorCode::Io,
+                message: e.to_string(),
+            })?;
+        store.vault_upsert_item(&rec).map_err(|e| TauError {
+            code: ErrorCode::Io,
+            message: e.to_string(),
+        })?;
+        if placed.written {
+            files_copied += 1;
+            bytes_written = bytes_written.saturating_add(ident.bytes);
+        } else {
+            already_present += 1;
+        }
+    }
+
+    let card_label = card_root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned());
+    let _ = store.activity_upsert(&ActivityRecord {
+        id: format!("vault-pull-{}-{now}", &planned.plan_id[..12]),
+        kind: ActivityKind::LibrarySync,
+        title: format!("Synced {} ROMs from card", canon_plat.to_uppercase()),
+        detail: format!("{files_copied} files copied into {}", src.name),
+        target_device: None,
+        card_label,
+        stage: DurabilityStage::Committed,
+        status: ActivityStatus::Completed,
+        created_at_unix: now,
+        updated_at_unix: now,
+        completed_at_unix: Some(now),
+        error_code: None,
+        error_message: None,
+        evidence: DurabilityEvidence {
+            bytes_written,
+            verified_files: files_copied,
+            verified_at_unix: Some(now),
+            host_verified_only: true,
+            ..DurabilityEvidence::default()
+        },
+    });
+
+    Ok(tau_engine::variants::PullFromCardReport {
+        games_imported: files_copied.saturating_add(already_present),
+        files_copied,
+        already_present,
+        bytes_written,
+        controls_imported: 0,
+    })
+}
+
+/// Identifies ROM files on a card folder that are not present in the local library.
+#[tauri::command(async)]
+pub fn vault_card_missing_roms(
+    state: tauri::State<'_, HostState>,
+    card: String,
+    platform_id: String,
+    entries: Vec<tau_engine::variants::CardMissingRom>,
+) -> Result<Vec<tau_engine::variants::CardMissingRom>, TauError> {
+    card_missing_roms_inner(&state.store, &card, &platform_id, entries)
+}
+
+/// Plans copying selected ROM files from a card folder into a local library source.
+#[tauri::command(async)]
+pub fn vault_pull_from_card_plan(
+    state: tauri::State<'_, HostState>,
+    card: String,
+    platform_id: String,
+    source_id: String,
+    card_rel_paths: Vec<String>,
+) -> Result<tau_engine::variants::PullFromCardPlan, TauError> {
+    vault_pull_from_card_plan_inner(&state.store, &card, &platform_id, &source_id, &card_rel_paths)
+}
+
+/// Executes a reviewed ROM copy from an open card into a local library source.
+#[tauri::command(async)]
+pub fn vault_pull_from_card_execute(
+    state: tauri::State<'_, HostState>,
+    card: String,
+    platform_id: String,
+    source_id: String,
+    card_rel_paths: Vec<String>,
+    confirmation: String,
+) -> Result<tau_engine::variants::PullFromCardReport, TauError> {
+    vault_pull_from_card_execute_inner(
+        &state.store,
+        &card,
+        &platform_id,
+        &source_id,
+        &card_rel_paths,
+        &confirmation,
+    )
+}
+
+#[cfg(test)]
+mod card_pull_tests {
+    use super::*;
+
+    #[test]
+    fn identifies_missing_card_roms_and_pulls_safely_with_sha_verification() {
+        let root = ApprovedTempRoot::new_in_system_temp("vault-card-pull").unwrap();
+        let vault = root.path().join("vault");
+        let card = root.path().join("card");
+        fs::create_dir_all(vault.join("gb")).unwrap();
+        fs::create_dir_all(card.join("Assets/gb/common")).unwrap();
+
+        fs::write(vault.join("gb/Existing.gb"), b"existing-bytes").unwrap();
+        fs::write(card.join("Assets/gb/common/Existing.gb"), b"existing-bytes").unwrap();
+        fs::write(card.join("Assets/gb/common/NewCardGame.gb"), b"new-card-rom").unwrap();
+
+        let store = tau_host::HostStore::open_in_memory().unwrap();
+        let source: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "v1", "kind": "local_vault", "name": "Main", "location": vault.to_string_lossy(),
+            "enabled": true, "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        store.library_source_upsert(&source).unwrap();
+        store
+            .vault_upsert_item(
+                &serde_json::from_value(serde_json::json!({
+                    "source_id": "v1", "rel_path": "gb/Existing.gb", "platform_id": "gb",
+                    "title": "Existing", "canonical_title": null, "region": null,
+                    "bytes": 14, "hash_method": null, "raw_crc32": null, "raw_sha256": null,
+                    "normalized_crc32": null, "normalized_sha256": null, "dat_verified": false,
+                    "updated_at_unix": 0
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+        let card_str = card.to_string_lossy().into_owned();
+        let entries = vec![
+            tau_engine::variants::CardMissingRom {
+                name: "Existing.gb".into(),
+                card_rel_path: "Assets/gb/common/Existing.gb".into(),
+                folder_rel: "Assets/gb/common".into(),
+                bytes: 14,
+                kind: "Rom".into(),
+                modified: 0,
+            },
+            tau_engine::variants::CardMissingRom {
+                name: "NewCardGame.gb".into(),
+                card_rel_path: "Assets/gb/common/NewCardGame.gb".into(),
+                folder_rel: "Assets/gb/common".into(),
+                bytes: 12,
+                kind: "Rom".into(),
+                modified: 0,
+            },
+        ];
+
+        let missing = card_missing_roms_inner(&store, &card_str, "gb", entries).unwrap();
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].name, "NewCardGame.gb");
+
+        let rels = vec![missing[0].card_rel_path.clone()];
+        let planned = vault_pull_from_card_plan_inner(&store, &card_str, "gb", "v1", &rels).unwrap();
+        assert_eq!(planned.files_to_copy, 1);
+        assert_eq!(planned.files[0].dest_rel_path, "gb/NewCardGame.gb");
+        assert!(
+            vault_pull_from_card_execute_inner(&store, &card_str, "gb", "v1", &rels, "wrong")
+                .is_err()
+        );
+
+        let report =
+            vault_pull_from_card_execute_inner(&store, &card_str, "gb", "v1", &rels, &planned.plan_id)
+                .unwrap();
+        assert_eq!(report.files_copied, 1);
+        assert_eq!(
+            fs::read(vault.join("gb/NewCardGame.gb")).unwrap(),
+            b"new-card-rom"
+        );
+        // Re-checking missing returns empty.
+        let missing_after = card_missing_roms_inner(&store, &card_str, "gb", missing).unwrap();
+        assert!(missing_after.is_empty());
+    }
+}

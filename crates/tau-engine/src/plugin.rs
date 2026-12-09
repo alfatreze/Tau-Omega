@@ -239,6 +239,9 @@ pub struct LibraryManifest {
     /// Best first: this order ranks the files of a game.
     pub formats: Vec<FormatManifest>,
     pub converters: Vec<ConverterManifest>,
+    /// Schema id for per-game control mappings edited in the UI and passed as opaque JSON.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub controls_schema: Option<String>,
 }
 
 /// An online service a plugin names. Omega makes every request; the plugin's code only builds and reads them.

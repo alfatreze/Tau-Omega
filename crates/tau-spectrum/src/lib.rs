@@ -5,8 +5,10 @@
 pub mod artwork;
 pub mod backend;
 pub mod catalog;
+pub mod controls;
 pub mod convert;
 pub mod cover;
+pub mod curated;
 pub mod ids;
 pub mod publish;
 pub mod screen;

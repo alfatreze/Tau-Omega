@@ -16,7 +16,13 @@
   export let onSent: () => void;
 
   const plugin = PLUGINS.find((p) => p.id === pluginId);
-  let options: PublishOptions = { conversions: conversionsOf(get(pluginSettings), pluginId), providers: providersOf(get(pluginSettings), pluginId), covers: true, replace_unreadable: false };
+  let options: PublishOptions = {
+    conversions: conversionsOf(get(pluginSettings), pluginId),
+    providers: providersOf(get(pluginSettings), pluginId),
+    covers: true,
+    replace_covers: false,
+    replace_unreadable: false,
+  };
   let plan: PublishPlan | null = null;
   let planning = true;
   let sending = false;
@@ -67,6 +73,17 @@
       <span>Add cover pictures</span>
       <ToggleSwitch label="Add cover pictures" checked={options.covers} disabled={sending} on:click={() => (options = { ...options, covers: !options.covers })} />
     </div>
+    {#if options.covers}
+      <div class="send-option">
+        <span>Replace existing covers on card</span>
+        <ToggleSwitch
+          label="Replace existing covers on card"
+          checked={options.replace_covers}
+          disabled={sending}
+          on:click={() => (options = { ...options, replace_covers: !options.replace_covers })}
+        />
+      </div>
+    {/if}
     {#if plan?.unreadable || options.replace_unreadable}
       <div class="send-option">
         <span>Replace the library Omega cannot read (it is backed up first)</span>
@@ -86,6 +103,9 @@
           <li>{plural(plan.games_added, 'new game')}, {plan.games_updated} updated</li>
           <li>{plural(plan.files.length, 'file')} to copy ({size(plan.bytes_to_write)})</li>
           <li>{plural(plan.covers_added, 'new cover')}</li>
+          {#if plan.controls_count > 0}
+            <li>{plural(plan.controls_count, 'game')} with custom controls (v1.2)</li>
+          {/if}
         </ul>
         <p class="send-note">Games already on the card stay. Saved controls and system files are not touched.</p>
         {#if plan.files.length}

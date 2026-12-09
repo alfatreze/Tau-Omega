@@ -1,13 +1,16 @@
 //! Works out what a card's library becomes when the user's games are sent to it. What the card already has stays:
 //! its games, their files and paths, titles, collections and cover slots. Pure; nothing is written here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+use tau_engine::variants::{group_key, parse_part_marker};
 
 use crate::{
     MAX_BYTES, Result,
     artwork::{Artwork, BASE_PALETTE, TILE_STRIDE, Tile},
     catalog::{Catalog, Format, Game, Model, Release, device_path, sort_alias},
-    require,
+    controls::GameControls,
+    curated, require,
 };
 
 /// The interface colours at the start of the base palette, as SpectrumDeck's own tools write them.
@@ -51,7 +54,13 @@ pub struct Incoming {
     pub label: String,
     /// The core can start it from its library. Others are only copied.
     pub launchable: bool,
+    /// Whether this release should become `default_release` for the game.
+    pub is_default: bool,
+    /// 1-based multi-part sequence order (`Side 1` -> `Some(1)`), if any.
+    pub part_order: Option<u32>,
     pub cover: Option<Tile>,
+    pub replace_cover: bool,
+    pub controls: Option<GameControls>,
 }
 
 /// A file the card must hold afterwards.
@@ -76,6 +85,8 @@ pub struct Merged {
     pub covers_added: u32,
     /// Covers left out because the artwork file is full.
     pub covers_dropped: u32,
+    /// Total games carrying `CTL1` control mappings in `catalog`.
+    pub controls_count: u32,
 }
 
 /// A file name the Pocket's browser and the core can both show: plain ASCII, no path characters.
@@ -122,6 +133,33 @@ fn clipped(text: &str, bytes: usize) -> String {
     text[..end].replace('\0', " ").trim().to_string()
 }
 
+fn fallback_details(model: Model, extension: &str, label: &str) -> String {
+    let ext = extension.trim().to_ascii_uppercase();
+    let kind = match extension.to_ascii_lowercase().as_str() {
+        "tzx" | "tap" => "tape release",
+        "z80" | "sna" => "snapshot",
+        _ => "release",
+    };
+    let model_name = match model {
+        Model::Spectrum48k => "48K",
+        Model::Spectrum128k => "128K",
+        Model::Pentagon => "Pentagon",
+    };
+    let note = label.trim();
+    let base = format!("ZX Spectrum {model_name} {kind} ({ext}).");
+    if note.is_empty()
+        || note.eq_ignore_ascii_case(&ext)
+        || note.starts_with("Side ")
+        || note.starts_with("Tape ")
+        || note.starts_with("Part ")
+        || note.starts_with("Disk ")
+    {
+        base
+    } else {
+        clipped(&format!("{note}. {base}"), 4096)
+    }
+}
+
 /// Merges `incoming` into the card's library, or into an empty one.
 pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) -> Result<Merged> {
     let (mut catalog, mut artwork) = card.unwrap_or_default();
@@ -138,15 +176,19 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
     let before = catalog.clone();
     let mut media: BTreeMap<[u8; 32], Media> = BTreeMap::new();
     let (mut added, mut covers_added, mut covers_dropped) = (0, 0, 0);
-    let mut touched = std::collections::BTreeSet::new();
+    let mut touched = BTreeSet::new();
+    let mut part_orders: BTreeMap<[u8; 32], u32> = BTreeMap::new();
     for item in incoming {
         let title = clipped(&item.title, 255);
         require(
             !title.is_empty() && item.bytes > 0,
             "a game without a title or a file",
         )?;
+        if let Some(order) = item.part_order {
+            part_orders.insert(item.sha256, order);
+        }
         // A file the card already lists stays where it is, under the game the card files it under: saved controls
-        // belong to that game.
+        // belong to that game — except when consolidating a split multi-side/tape release into its base game.
         let owner = catalog
             .games
             .iter()
@@ -179,10 +221,50 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
             )));
         };
         device_path(&path).or_else(|e| if owner.is_some() { Ok(()) } else { Err(e) })?;
-        let at = owner.or_else(|| catalog.games.iter().position(|g| g.id == item.id));
-        let at = match at {
-            Some(at) => at,
-            None => {
+        let target_by_id = catalog.games.iter().position(|g| g.id == item.id);
+        let at = match (owner, target_by_id) {
+            (Some(old_idx), Some(target_idx))
+                if old_idx != target_idx
+                    && item.part_order.is_some()
+                    && parse_part_marker(&catalog.games[old_idx].title)
+                        .is_some_and(|p| group_key(&p.base_title) == group_key(&title)) =>
+            {
+                // Consolidate split release (e.g. Side 2) into the canonical multi-part game.
+                let rel_idx = catalog.games[old_idx]
+                    .releases
+                    .iter()
+                    .position(|r| r.sha256 == item.sha256)
+                    .expect("owner must contain item sha256");
+                let mut moved = catalog.games[old_idx].releases.remove(rel_idx);
+                let next_label = clipped(&item.label, 255);
+                if !next_label.is_empty() {
+                    moved.label = next_label;
+                }
+                let inherited_cover = catalog.games[old_idx].cover;
+                let inherited_mask = catalog.games[old_idx].collection_mask;
+                let inherited_details = catalog.games[old_idx].details.clone();
+                let inherited_controls = catalog.games[old_idx].controls.clone();
+                let target = &mut catalog.games[target_idx];
+                if !target.releases.iter().any(|r| r.sha256 == moved.sha256) {
+                    target.releases.push(moved);
+                }
+                if target.cover.is_none() {
+                    target.cover = inherited_cover;
+                }
+                if target.collection_mask == 0 {
+                    target.collection_mask = inherited_mask;
+                }
+                if target.details.is_empty() && !inherited_details.is_empty() {
+                    target.details = inherited_details;
+                }
+                if target.controls.is_none() {
+                    target.controls = inherited_controls;
+                }
+                target_idx
+            }
+            (Some(old_idx), _) => old_idx,
+            (None, Some(target_idx)) => target_idx,
+            (None, None) => {
                 added += 1;
                 catalog.games.push(Game {
                     id: item.id,
@@ -193,13 +275,31 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
                     default_release: 0,
                     collection_mask: 0,
                     cover: None,
+                    controls: item
+                        .controls
+                        .as_ref()
+                        .map(|c| c.canonicalize().map_err(crate::Error))
+                        .transpose()?,
                 });
                 catalog.games.len() - 1
             }
         };
         let game = &mut catalog.games[at];
+        if item.part_order.is_some()
+            && parse_part_marker(&game.title)
+                .is_some_and(|p| group_key(&p.base_title) == group_key(&title))
+        {
+            game.title = title.clone();
+            game.sort = sort_alias(&title);
+        }
         let release = match game.releases.iter().position(|r| r.sha256 == item.sha256) {
-            Some(i) => i,
+            Some(i) => {
+                let next_label = clipped(&item.label, 255);
+                if item.part_order.is_some() && !next_label.is_empty() {
+                    game.releases[i].label = next_label;
+                }
+                i
+            }
             None => {
                 require(
                     game.releases.len() < usize::from(u16::MAX),
@@ -216,23 +316,85 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
                 game.releases.len() - 1
             }
         };
-        game.default_release = release as u16;
-        if game.details.is_empty() {
-            game.details = clipped(&item.details, 4096);
+        if item.is_default {
+            game.default_release = release as u16;
         }
-        if game.cover.is_none()
-            && let Some(tile) = &item.cover
-        {
-            let art = artwork.get_or_insert_with(new_artwork);
-            if (art.tiles.len() + 1) * TILE_STRIDE + 1024 > MAX_BYTES {
-                covers_dropped += 1;
+        let curated_hit = curated::lookup(&game.title);
+        if game.details.is_empty() {
+            let incoming_details = clipped(&item.details, 4096);
+            game.details = if !incoming_details.is_empty() {
+                incoming_details
+            } else if let Some(entry) = &curated_hit {
+                clipped(entry.details, 4096)
             } else {
-                game.cover = Some(art.tiles.len() as u32);
-                art.tiles.push(tile.clone());
-                covers_added += 1;
+                fallback_details(item.model, &item.extension, &item.label)
+            };
+        }
+        if let Some(tile) = &item.cover {
+            match game.cover {
+                None => {
+                    let art = artwork.get_or_insert_with(new_artwork);
+                    if (art.tiles.len() + 1) * TILE_STRIDE + 1024 > MAX_BYTES {
+                        covers_dropped += 1;
+                    } else {
+                        game.cover = Some(art.tiles.len() as u32);
+                        art.tiles.push(tile.clone());
+                        covers_added += 1;
+                    }
+                }
+                Some(slot) if item.replace_cover => {
+                    let art = artwork.get_or_insert_with(new_artwork);
+                    if let Some(existing) = art.tiles.get_mut(slot as usize)
+                        && existing != tile
+                    {
+                        *existing = tile.clone();
+                        covers_added += 1;
+                    }
+                }
+                Some(_) => {}
             }
         }
+        if let Some(ctl) = &item.controls {
+            let canonical = ctl.canonicalize().map_err(crate::Error)?;
+            if game.controls.as_ref() != Some(&canonical) {
+                game.controls = Some(canonical);
+            }
+        } else if game.controls.is_none()
+            && let Some(entry) = curated_hit
+        {
+            game.controls = Some(entry.controls.canonicalize().map_err(crate::Error)?);
+        }
         touched.insert(game.id);
+    }
+    catalog.games.retain(|g| !g.releases.is_empty());
+    for game in &mut catalog.games {
+        // Order contiguous releases of multi-part sets strictly ascending (Side 1 / Part 1 at index 0).
+        let has_part = game
+            .releases
+            .iter()
+            .any(|r| part_orders.contains_key(&r.sha256));
+        if has_part && game.releases.len() > 1 {
+            let default_sha = game
+                .releases
+                .get(usize::from(game.default_release))
+                .map(|r| r.sha256);
+            let mut indexed: Vec<(usize, Release)> = game.releases.drain(..).enumerate().collect();
+            indexed.sort_by_key(|(idx, r)| {
+                (
+                    part_orders.get(&r.sha256).copied().unwrap_or(u32::MAX),
+                    *idx,
+                )
+            });
+            game.releases = indexed.into_iter().map(|(_, r)| r).collect();
+            game.default_release = default_sha
+                .and_then(|sha| game.releases.iter().position(|r| r.sha256 == sha))
+                .unwrap_or(0) as u16;
+        }
+        if game.controls.is_none()
+            && let Some(entry) = curated::lookup(&game.title)
+        {
+            game.controls = Some(entry.controls.canonicalize().map_err(crate::Error)?);
+        }
     }
     let updated = catalog
         .games
@@ -251,6 +413,11 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
         // Nothing to say: leave the card's own order.
         catalog = before;
     }
+    let controls_count = catalog
+        .games
+        .iter()
+        .filter(|g| g.controls.is_some())
+        .count() as u32;
     Ok(Merged {
         catalog,
         artwork,
@@ -259,5 +426,6 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
         updated,
         covers_added,
         covers_dropped,
+        controls_count,
     })
 }
