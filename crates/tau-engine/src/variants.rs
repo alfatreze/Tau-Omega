@@ -157,23 +157,20 @@ fn parse_part_tag(tag: &str) -> Option<(&'static str, String, u32)> {
     }
     // Glued forms such as `Side1`, `SideB`, `Tape2`, `Disk1` (single token, optionally `of N`).
     let first = &tokens[0];
-    for prefix_len in [4usize] {
-        if first.len() > prefix_len
-            && first.is_char_boundary(prefix_len)
-            && let Some(kind) = canonical_part_kind(&first[..prefix_len])
-        {
-            let rest = &first[prefix_len..];
-            // Only allow glued single letter on `SideA`/`SideB` etc. or digits on any kind (`Side1`, `Disk2`).
-            let glued_ok = rest.chars().all(|c| c.is_ascii_digit())
-                || (kind == "Side"
-                    && rest.len() == 1
-                    && rest.chars().all(|c| c.is_ascii_alphabetic()));
-            if glued_ok {
-                let mut vtokens = vec![rest.to_string()];
-                vtokens.extend(tokens[1..].iter().cloned());
-                if let Some((part_label, order)) = parse_part_value(&vtokens) {
-                    return Some((kind, part_label, order));
-                }
+    let prefix_len = 4usize;
+    if first.len() > prefix_len
+        && first.is_char_boundary(prefix_len)
+        && let Some(kind) = canonical_part_kind(&first[..prefix_len])
+    {
+        let rest = &first[prefix_len..];
+        // Only allow glued single letter on `SideA`/`SideB` etc. or digits on any kind (`Side1`, `Disk2`).
+        let glued_ok = rest.chars().all(|c| c.is_ascii_digit())
+            || (kind == "Side" && rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphabetic()));
+        if glued_ok {
+            let mut vtokens = vec![rest.to_string()];
+            vtokens.extend(tokens[1..].iter().cloned());
+            if let Some((part_label, order)) = parse_part_value(&vtokens) {
+                return Some((kind, part_label, order));
             }
         }
     }
