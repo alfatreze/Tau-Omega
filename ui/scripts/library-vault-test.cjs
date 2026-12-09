@@ -42,8 +42,12 @@ const ok = (msg) => {
   await p.locator('#libv-title').waitFor({ state: 'visible' });
   ok('Library vault view opens from main sidebar');
 
-  // Filter by SNES platform & verify headerless SMC identity evidence
-  await p.locator('[data-testid="lib-systems-nav"] [data-system-id="snes"]').click();
+  // Open SNES platform & verify Chrono Trigger Layer-2 headerless SMC identity evidence
+  await p.locator('[data-testid="lib-platform-browser"]').waitFor({ state: 'visible' });
+  await p.locator('[data-testid="lib-platform-card"][data-platform-id="snes"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="snes"]').waitFor({ state: 'visible' });
+  await p.locator('button[aria-label="Open details for Chrono Trigger"]').click();
+  await p.locator('#libv-detail-title').waitFor({ state: 'visible' });
   const detailTitle = await p.locator('#libv-detail-title').innerText();
   assert.ok(detailTitle.includes('Chrono Trigger'), 'Filtered SNES item shown');
   const factsText = await p.locator('.libv-card', { hasText: 'Layer-2 content identity' }).locator('.libv-facts').innerText();
@@ -51,13 +55,12 @@ const ok = (msg) => {
   assert.ok(factsText.includes('2d201c90'), 'Headerless CRC32 displayed');
   ok('Platform filter and Layer-2 headerless hash identity render cleanly');
 
-  // Preview and apply non-destructive patch inside LibraryView (Patcher tab)
-  await p.locator('[data-testid="lib-systems-nav"] button', { hasText: 'All systems' }).click();
+  // Preview and apply non-destructive patch inside LibraryPlatformDetail (Patcher tab)
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: 'Patcher' }).click();
   await p.locator('input[aria-label="Patch file path"]').fill('/patches/Reloaded.bps');
   await p.locator('button', { hasText: /^Preview$/ }).click();
   await p.locator('.patch-preview').waitFor({ state: 'visible' });
-  await p.locator('button', { hasText: 'Create patched ROM' }).click();
+  await p.getByRole('button', { name: 'Create & link mod' }).click();
   await p.locator('.drv-list li').first().waitFor({ state: 'visible' });
   ok('Non-destructive patch preview and derivation creation work in LibraryView');
 

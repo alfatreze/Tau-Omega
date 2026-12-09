@@ -80,29 +80,42 @@ const ok = (msg) => {
   ok('Pause scan transitions full-view scan to Paused state with Resume scan control');
 
   await scanFull.getByRole('button', { name: 'Resume scan' }).click();
-  const libSummary = p.locator('.libv-summary');
-  await libSummary.filter({ hasText: '3 titles' }).waitFor({ state: 'visible', timeout: 8000 });
-  const populatedText = await p.locator('.libv-list').innerText();
-  assert.ok(populatedText.includes('Golden Sun'), 'Resumed scan finishes and populates Library items');
-  ok('Resume scan completes cleanly into populated Library (3 titles / Golden Sun)');
+  const platBrowser = p.locator('[data-testid="lib-platform-browser"]');
+  await platBrowser.waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"]').count(), 3, 'Expected 3 populated platform cards');
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="gba"]').waitFor({ state: 'visible' });
+  assert.ok((await p.locator('.cf-card').first().innerText()).includes('Golden Sun'), 'Resumed scan finishes and populates GBA Golden Sun');
+  await p.locator('[data-testid="lib-back-to-platforms"]').click();
+  await platBrowser.waitFor({ state: 'visible' });
+  ok('Resume scan completes cleanly into populated Library (3 platforms / Golden Sun)');
 
-  // b2) Searchable Systems left nav
-  const sysNav = p.locator('[data-testid="lib-systems-nav"]');
-  await sysNav.waitFor({ state: 'visible' });
-  await sysNav.getByLabel('Search systems').fill('snes');
-  await sysNav.locator('[data-system-id="snes"]').waitFor({ state: 'visible' });
-  assert.equal(await sysNav.locator('[data-system-id="gba"]').count(), 0, 'Search filters out non-matching systems');
-  await sysNav.locator('[data-system-id="snes"]').click();
+  // b2) Searchable Platforms overview
+  const platSearch = p.locator('[data-testid="lp-search"]');
+  await platSearch.fill('snes');
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="snes"]').waitFor({ state: 'visible' });
+  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').count(), 0, 'Search filters out non-matching platforms');
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="snes"]').click();
+  await p.locator('button[aria-label="Open details for Chrono Trigger"]').click();
   await p.locator('#libv-detail-title', { hasText: 'Chrono Trigger' }).waitFor({ state: 'visible' });
-  await sysNav.getByLabel('Search systems').fill('');
-  await sysNav.locator('button', { hasText: 'All systems' }).click();
-  ok('Searchable Systems left nav filters systems, selects SNES Chrono Trigger, and restores All systems');
+  await p.locator('[data-testid="lib-back-to-platforms"]').click();
+  await platBrowser.waitFor({ state: 'visible' });
+  await platSearch.fill('');
+  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"]').count(), 3, 'Clearing search restores all 3 platforms');
+  ok('Searchable Platforms browser filters platforms, opens SNES Chrono Trigger, and restores all platforms');
 
   // b3) Automatic title/variant detection & provider art/metadata
-  const mkRow = p.locator('[data-testid="libv-title-row"]', { hasText: 'Mario Kart DS' });
-  await mkRow.waitFor({ state: 'visible' });
-  assert.ok((await mkRow.innerText()).includes('2 variants'), 'Mario Kart DS row shows 2 variants badge');
-  await mkRow.click();
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="nds"]').waitFor({ state: 'visible' });
+  const mkCard = p.locator('.cf-card', { hasText: 'Mario Kart DS' });
+  await mkCard.waitFor({ state: 'visible' });
+  assert.ok((await mkCard.innerText()).includes('2 variants'), 'Mario Kart DS card shows 2 variants badge');
+  await p.waitForFunction(() => {
+    const imgs = [...document.querySelectorAll('.cf-card img')];
+    return imgs.length > 0 && imgs.every((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0);
+  });
+  await p.locator('button[aria-label="Open details for Mario Kart DS"]').click();
+  await p.locator('#libv-detail-title', { hasText: 'Mario Kart DS' }).waitFor({ state: 'visible' });
 
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Variants/ }).click();
   const variantsCard = p.locator('[data-testid="libv-variants"]');
@@ -116,14 +129,7 @@ const ok = (msg) => {
 
   await p.waitForFunction(() => {
     const heroImg = document.querySelector('.hero-cover img');
-    const thumbImgs = [...document.querySelectorAll('.libv-thumb img')];
-    return (
-      heroImg instanceof HTMLImageElement &&
-      heroImg.complete &&
-      heroImg.naturalWidth > 0 &&
-      thumbImgs.length > 0 &&
-      thumbImgs.every((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)
-    );
+    return heroImg instanceof HTMLImageElement && heroImg.complete && heroImg.naturalWidth > 0;
   });
   const heroPillsText = await p.locator('.hero-pills').innerText();
   assert.ok(heroPillsText.includes('Racing') && heroPillsText.includes('Nintendo EAD'), `Expected provider metadata in hero-pills, got: ${heroPillsText}`);
@@ -138,7 +144,7 @@ const ok = (msg) => {
   await scanFull.waitFor({ state: 'visible' });
   await scanFull.getByRole('button', { name: 'Cancel scan' }).click();
   await scanFull.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await p.locator('.libv-list').count(), 0, 'Cancelled scan does not populate Library items');
+  assert.equal(await p.locator('[data-testid="lib-platform-browser"]').count(), 0, 'Cancelled scan does not populate Library platforms');
   ok('Cancel scan aborts full-view scan cleanly without populating Library items');
 
   // d) Manage sources -> remove source in Settings -> Library -> back to setup -> Connect RomM
@@ -156,9 +162,11 @@ const ok = (msg) => {
   await rommCard.getByLabel('RomM server URL').fill('http://romm.local:8080');
   await rommCard.getByRole('button', { name: 'Sync RomM library' }).click();
 
-  await p.locator('.libv-list').waitFor({ state: 'visible', timeout: 5000 });
+  await platBrowser.waitFor({ state: 'visible', timeout: 5000 });
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="nds"]').waitFor({ state: 'visible' });
   assert.ok(
-    (await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version'),
+    (await p.locator('.cf-grid').innerText()).includes('Pokemon HeartGold Version'),
     'RomM setup transitions into populated Library showing Pokemon HeartGold Version',
   );
   ok('One-time RomM setup syncs and transitions cleanly into populated Library');

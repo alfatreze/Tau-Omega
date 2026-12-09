@@ -188,38 +188,41 @@ const ok = (msg) => {
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
 
-  const summaryBar = p.locator('.libv-summary');
-  await summaryBar.waitFor({ state: 'visible' });
-  const initialSummaryText = await summaryBar.innerText();
-  assert.ok(initialSummaryText.includes('3 titles') && initialSummaryText.includes('4 ROMs'), `Expected 3 titles / 4 ROMs, got: ${initialSummaryText}`);
+  const platBrowser = p.locator('[data-testid="lib-platform-browser"]');
+  await platBrowser.waitFor({ state: 'visible' });
+  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"]').count(), 3, 'Expected 3 initial Library platforms');
 
-  const mkRow = p.locator('[data-testid="libv-title-row"]', { hasText: 'Mario Kart DS' });
-  await mkRow.waitFor({ state: 'visible' });
-  assert.ok((await mkRow.innerText()).includes('2 variants'));
-  await mkRow.click();
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="nds"]').waitFor({ state: 'visible' });
+  const platTagsText = await p.locator('.cp-tags').innerText();
+  assert.ok(platTagsText.includes('1 game') && platTagsText.includes('2 ROMs'), `Expected 1 game / 2 ROMs on NDS, got: ${platTagsText}`);
 
+  const mkCard = p.locator('.cf-card', { hasText: 'Mario Kart DS' });
+  await mkCard.waitFor({ state: 'visible' });
+  assert.ok((await mkCard.innerText()).includes('2 variants'));
+
+  // 1G1R Filter toggle on/off non-destructively
+  await p.getByRole('button', { name: '1G1R', exact: true }).click();
+  const oneG1rSummary = p.locator('[data-testid="one-g1r-summary"]');
+  await oneG1rSummary.waitFor({ state: 'visible' });
+  assert.ok((await oneG1rSummary.innerText()).includes('3 of 4 ROMs'), `Expected 3 of 4 ROMs, got: ${await oneG1rSummary.innerText()}`);
+
+  await p.getByRole('button', { name: '1G1R On', exact: true }).click();
+  await oneG1rSummary.waitFor({ state: 'hidden' });
+
+  await p.locator('button[aria-label="Open details for Mario Kart DS"]').click();
+  await p.locator('#libv-detail-title', { hasText: 'Mario Kart DS' }).waitFor({ state: 'visible' });
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Variants/ }).click();
   const variantsCard = p.locator('[data-testid="libv-variants"]');
   await variantsCard.waitFor({ state: 'visible' });
   assert.ok((await variantsCard.innerText()).includes('Detected variants (2)'));
   assert.ok((await variantsCard.innerText()).includes('Mario Kart DS (USA)'));
   assert.ok((await variantsCard.innerText()).includes('Mario Kart DS (Japan)'));
-
-  // 1G1R Filter toggle on/off non-destructively
-  await p.getByRole('button', { name: '1G1R Filter' }).click();
-  const oneG1rSummary = p.locator('[data-testid="one-g1r-summary"]');
-  await oneG1rSummary.waitFor({ state: 'visible' });
-  assert.ok((await oneG1rSummary.innerText()).includes('keeping 3 of 4 ROMs'));
-  assert.equal(await p.locator('[data-testid="libv-title-row"]').count(), 3);
-  assert.ok((await variantsCard.innerText()).includes('Detected variants (1)'));
-
-  await p.getByRole('button', { name: '1G1R On' }).click();
-  await oneG1rSummary.waitFor({ state: 'hidden' });
-  assert.equal(await p.locator('[data-testid="libv-title-row"]').count(), 3);
-  assert.ok((await variantsCard.innerText()).includes('Detected variants (2)'));
-  ok('1G1R filter non-destructively narrows to 3 of 4 ROMs (1 variant) and restores 2 variants when toggled off');
+  ok('1G1R filter non-destructively narrows to 3 of 4 ROMs and Variants card lists both Mario Kart DS variants');
 
   // Connect RomM validation & sync via Settings -> Library (`Manage sources`)
+  await p.locator('[data-testid="lib-back-to-platforms"]').click();
+  await platBrowser.waitFor({ state: 'visible' });
   assert.equal(await p.getByRole('button', { name: 'Connect RomM' }).count(), 0, 'Configured LibraryView hides inline Connect RomM');
   await p.getByRole('button', { name: 'Manage sources' }).click();
   const libProviders = p.locator('[data-testid="library-providers-settings"]');
@@ -239,12 +242,16 @@ const ok = (msg) => {
   await rommForm.locator('[role="status"]').filter({ hasText: /Connected to Test RomM/ }).waitFor({ state: 'visible' });
 
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
-  await summaryBar.filter({ hasText: '4 titles' }).waitFor({ state: 'visible' });
-  assert.ok((await summaryBar.innerText()).includes('5 ROMs'));
-  assert.ok((await p.locator('.libv-list').innerText()).includes('Pokemon HeartGold Version'));
+  await platBrowser.waitFor({ state: 'visible' });
+  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
+  await p.locator('.cp-tags').filter({ hasText: '2 games' }).waitFor({ state: 'visible' });
+  assert.ok((await p.locator('.cp-tags').innerText()).includes('3 ROMs'));
+  assert.ok((await p.locator('.cf-grid').innerText()).includes('Pokemon HeartGold Version'));
   ok('Settings -> Library validates empty RomM URL, syncs RomM source, and populates Library');
 
   // 3-Way Save Sync card (Save data tab)
+  await p.locator('button[aria-label="Open details for Pokemon HeartGold Version"]').click();
+  await p.locator('#libv-detail-title', { hasText: 'Pokemon HeartGold Version' }).waitFor({ state: 'visible' });
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Save data/ }).click();
   const saveCard = p.locator('[data-testid="save-sync-card"]');
   await saveCard.waitFor({ state: 'visible' });

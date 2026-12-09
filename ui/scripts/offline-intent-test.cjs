@@ -35,20 +35,27 @@ const ok = (msg) => {
     else if (text.includes('[dev-mock] unmocked')) errors.push(`console.warn: ${text}`);
   });
 
-  // a) Open app, go to Library, verify offline-intent-queue-card and default dest path
+  // a) Open app, go to Library -> GBA -> Golden Sun, verify offline-intent-queue-card and default dest path
   await p.goto(baseUrl, { waitUntil: 'networkidle' });
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await p.locator('#libv-title').waitFor({ state: 'visible' });
+  await p.locator('[data-testid="lib-platform-browser"]').waitFor({ state: 'visible' });
+  await p.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="gba"]').waitFor({ state: 'visible' });
+  await p.locator('button[aria-label="Open details for Golden Sun"]').click();
+  await p.locator('#libv-detail-title', { hasText: 'Golden Sun' }).waitFor({ state: 'visible' });
 
   const queueCard = p.locator('[data-testid="offline-intent-queue-card"]');
   await queueCard.waitFor({ state: 'visible' });
   const destInput = queueCard.getByLabel('Destination path on card');
   const defaultDest = await destInput.inputValue();
   assert.match(defaultDest, /^Assets\/[^/]+\/common\/.+/, `Expected Pocket default dest, got: ${defaultDest}`);
-  ok('LibraryView renders offline-intent-queue-card with Pocket default destination');
+  ok('LibraryPlatformDetail renders offline-intent-queue-card with Pocket default destination');
 
-  // b) Queue an item via UI -> confirm queued-intent-row renders -> Dismiss -> disappears
+  // b) Queue an item via UI -> return to Library overview -> confirm queued-intent-row renders -> Dismiss -> disappears
   await queueCard.getByRole('button', { name: 'Queue to card' }).click();
+  await queueCard.locator('[role="status"]', { hasText: /Queued/ }).waitFor({ state: 'visible' });
+  await p.locator('[data-testid="lib-back-to-platforms"]').click();
   const queueList = p.locator('[data-testid="offline-intent-queue-list"]');
   await queueList.waitFor({ state: 'visible' });
   assert.equal(await queueList.locator('[data-testid="queued-intent-row"]').count(), 1);
@@ -59,8 +66,12 @@ const ok = (msg) => {
   ok('Dismiss removes queued intent from the list');
 
   // c) Queue one normal UI item plus [conflict], [satisfied], and [missing] markers
+  await p.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').click();
+  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="gba"]').waitFor({ state: 'visible' });
+  await p.locator('button[aria-label="Open details for Golden Sun"]').click();
+  await queueCard.waitFor({ state: 'visible' });
   await queueCard.getByRole('button', { name: 'Queue to card' }).click();
-  await queueList.waitFor({ state: 'visible' });
+  await queueCard.locator('[role="status"]', { hasText: /Queued/ }).waitFor({ state: 'visible' });
 
   await p.evaluate(async () => {
     const invoke = window.__TAURI_INTERNALS__.invoke;

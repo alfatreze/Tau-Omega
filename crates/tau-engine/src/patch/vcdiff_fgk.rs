@@ -372,8 +372,8 @@ impl FgkStream {
         if self.nodes[self.decode_ptr].weight == 0 {
             let mut n = 0usize;
             if self.coded_depth > 0 {
-                for i in 0..self.coded_depth - 1 {
-                    n |= self.coded_bits[i] as usize;
+                for &bit in &self.coded_bits[..self.coded_depth - 1] {
+                    n |= bit as usize;
                     n <<= 1;
                 }
                 n |= self.coded_bits[self.coded_depth - 1] as usize;

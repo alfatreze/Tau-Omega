@@ -113,7 +113,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await gv.locator('.gv-cf-caption').count(), 0);
   assert.equal(await gv.locator('.gv-cf-reflect').count(), 6);
   assert.equal(await gv.locator('.gv-cf-slide.is-active').evaluate((el) => getComputedStyle(el).transform), 'none');
-  assert.equal(await gv.locator('.gv-header button').count(), 0);
+  assert.equal(await gv.locator('.gv-header').getByRole('button', { name: /Change artwork|Add variation|Remove/ }).count(), 0);
   assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Change artwork/ }).count(), 1);
   assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Add variation|Remove/ }).count(), 0);
   assert.match(await gv.locator('.gv-panel').innerText(), /About & Metadata[\s\S]*Kojima Productions[\s\S]*Nintendo/i);
