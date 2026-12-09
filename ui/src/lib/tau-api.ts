@@ -101,6 +101,8 @@ export const meterPresetsPlan = (registryJson: string, mediaRoot: string, sets: 
 export const meterPresetsInstall = (registryJson: string, mediaRoot: string, sets: PresetSet[], confirmation: string, backup: string | null) => invoke<PresetInstallReport>('meter_presets_install', { registryJson, mediaRoot, sets, confirmation, backup });
 export const omegaUpdateCheck = () => invoke<OmegaUpdate | null>('omega_update_check');
 export const omegaUpdateInstall = () => invoke<void>('omega_update_install');
+export const omegaBuildInfo = () => invoke<import('./types').OmegaBuildInfo>('omega_build_info');
+export const omegaChangelog = () => invoke<import('./types').OmegaChangelog>('omega_changelog');
 
 export const lameStatus = () => invoke<LameStatus>('lame_status');
 export const checkLame = (path: string) => invoke<string>('check_lame', { path });

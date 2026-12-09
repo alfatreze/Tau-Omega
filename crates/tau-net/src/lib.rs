@@ -252,6 +252,47 @@ mod tests {
         let dir = std::env::temp_dir().join("tau-updates-test");
         assert!(download("v0.0.0", &["tau.rom".into()], dir.clone(), &dir).is_err());
     }
+
+    #[test]
+    fn omega_changelog_refuses_untrusted_urls() {
+        assert_eq!(
+            fetch_omega_changelog("https://example.com/changelog.json")
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidPathReference
+        );
+    }
+}
+
+/// Exact release asset URL allowed for Tau Omega's automated Experimental changelog feed.
+pub const OMEGA_CHANGELOG_FEED_URL: &str =
+    "https://github.com/alfatreze/Tau-Omega/releases/download/experimental-channel/changelog.json";
+
+/// Fetches Tau Omega's public `changelog.json` from the rolling `experimental-channel` release.
+pub fn fetch_omega_changelog(url: &str) -> Result<Vec<u8>, TauError> {
+    if url != OMEGA_CHANGELOG_FEED_URL {
+        return Err(err(
+            ErrorCode::InvalidPathReference,
+            "Omega only reads its update history from the official Tau-Omega release feed.",
+        ));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_global(Some(Duration::from_secs(20)))
+        .user_agent(concat!("Tau-Omega/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut response = agent
+        .get(url)
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|e| err(ErrorCode::Io, explain(&e)))?;
+    response
+        .body_mut()
+        .with_config()
+        .limit(512 * 1024)
+        .read_to_vec()
+        .map_err(|e| err(ErrorCode::Io, explain(&e)))
 }
 
 #[cfg(test)]

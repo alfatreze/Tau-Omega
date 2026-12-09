@@ -395,8 +395,36 @@ const handlers: Record<string, (args: any) => unknown> = {
     warnings: mockAssetsOnCard ? ['The file already there also holds METR, which is not carried over: it will be gone after this install (the backup keeps it).'] : [],
   }),
   appearance_install: (a) => { mockAssetsOnCard = true; return { destination: `${a.mediaRoot}/tau-assets.bin`, bytes_written: 144, replaced: false, backup: a.backup ?? null }; },
-  // the mock runs as a dev build (0.5.1-dev.1): Stable and Preview offer a switch, Dev and Automatic offer nothing
-  omega_update_check: () => { if (prefs.omega_channel === 'stable') return { current: '0.5.1-dev.1', version: '0.5.0', notes: 'Release', date: null, channel: 'stable', switch: true }; if (prefs.omega_channel === 'preview') return { current: '0.5.1-dev.1', version: '0.5.1-preview.1', notes: 'Preview build', date: null, channel: 'preview', switch: true }; throw { code: 7, message: 'Development builds are updated by hand. Choose Preview or Stable above to follow releases.' }; },
+  // the mock runs as a dev build by default (0.5.1-dev.1) unless tau.mock.version overrides it
+  omega_build_info: () => {
+    const version = (() => { try { return localStorage.getItem('tau.mock.version') || '0.5.1-dev.1'; } catch { return '0.5.1-dev.1'; } })();
+    const channel = !version.includes('-') ? 'stable' : (version.includes('-experimental') || version.includes('-preview')) ? 'experimental' : 'dev';
+    return { version, channel, is_experimental: channel === 'experimental' };
+  },
+  omega_changelog: () => ({
+    schema_version: 1,
+    releases_url: 'https://github.com/alfatreze/Tau-Omega/releases',
+    experimental: {
+      version: '0.9.0-experimental.42',
+      date: '2026-12-09',
+      since_stable: 'v0.6.4',
+      compare_url: 'https://github.com/alfatreze/Tau-Omega/compare/v0.6.4...experimental-channel',
+      sections: {
+        added: [
+          'Experimental update channel with rolling main builds and red icon',
+          'Smart Collections, Library parity & Core-Library sync, and Bit assistant',
+        ],
+        changed: ['Pre-migration SQLite snapshots keep user data safe across channel switches'],
+        fixed: ['Preserve user settings when switching between Experimental and Stable'],
+        other: [],
+      },
+    },
+    stable: [
+      { version: 'v0.6.4', date: '2026-12-01', summary: 'Core plugin architecture, 3D Coverflow, and @ui refresh.', url: 'https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.4' },
+      { version: 'v0.6.3', date: '2026-11-28', summary: 'Per-game Libretro artwork, Light/Dark themes, and tabbed Settings.', url: 'https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.3' },
+    ],
+  }),
+  omega_update_check: () => { if (prefs.omega_channel === 'stable') return { current: '0.5.1-dev.1', version: '0.5.0', notes: 'Release', date: null, channel: 'stable', switch: true }; if (prefs.omega_channel === 'experimental' || prefs.omega_channel === 'preview') return { current: '0.5.1-dev.1', version: '0.9.0-experimental.42', notes: '### Added\n- Experimental channel build', date: null, channel: 'experimental', switch: true }; throw { code: 7, message: 'Development builds are updated by hand. Choose Experimental or Stable above to follow releases.' }; },
   omega_update_install: () => undefined,
   meter_presets_read: (a) => mpMeters(a.registryJson).map((m) => {
     if (!(m.id in mpCard) && m.id >= 12 && m.id <= 18) mpCard[m.id] = mpFactory(m);
