@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { open, save } from '@tauri-apps/plugin-dialog';
-  import type { ConnectionKind, BackupPlan, CapacityCheck, Comparison, Core, MediaScan, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, HistoryEntry } from './lib/types';
+  import type { ConnectionKind, BackupPlan, CapacityCheck, Comparison, Core, MediaScan, OmegaBuildInfo, PackageManifest, PackagePlan, PackageReport, Plan, PlaylistPlan, Problem, RemovePlan, RemoveReport, HistoryEntry } from './lib/types';
   import { invoke } from './lib/backend';
-  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executePlaylistImport, executePlaylistRename, executePlaylistWrite, executeRemoveCore, exportPlaylist, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, newJobId, planBackup, planCoreCopy, planPackageInstall, planPlaylistImport, planPlaylistRename, planPlaylistWrite, planRemoveCore, readCoreIcon, readPlatformImage, recordRecentCard, scanMedia, listHistory, pruneHistory } from './lib/tau-api';
+  import { feedbackInfo, cardDetectDevice, gamebubInspectCard, checkStorageCapacity, compareMedia, detectConnection, errorMessage, executeCoreCopy, executeCoreMove, executePackageInstall, executePlaylistImport, executePlaylistRename, executePlaylistWrite, executeRemoveCore, exportPlaylist, findProblems, getRecentCards, getReportsDir, inspectCard, inspectPackage, listMountedCards, newJobId, omegaBuildInfo, planBackup, planCoreCopy, planPackageInstall, planPlaylistImport, planPlaylistRename, planPlaylistWrite, planRemoveCore, readCoreIcon, readPlatformImage, recordRecentCard, scanMedia, listHistory, pruneHistory } from './lib/tau-api';
   import SettingsView from './lib/SettingsView.svelte';
   import HistoryView from './lib/HistoryView.svelte';
   import PlaylistsView from './lib/PlaylistsView.svelte';
@@ -72,7 +72,9 @@
   let reportsDir = ''; let historyEntries: HistoryEntry[] = []; let historyLoading = false; let historyNotice = ''; let historySelect = '';
   /** The Send feedback page is only offered once the feedback service is connected (`feedback_info.enabled`); until then nothing in the menu leads to it. */
   let feedbackOn = false;
+  let buildInfo: OmegaBuildInfo | null = null;
   onMount(async () => {
+    void omegaBuildInfo().then((info) => { buildInfo = info; }, () => {});
     loadSystems();
     void hydrateHostState(() => {
       refreshCoreFavoritesFromStorage();
@@ -443,8 +445,16 @@
   {#if navOpen}<div class="nav-backdrop" role="presentation" on:click={() => (navOpen = false)}></div>{/if}
   <aside id="sidebar" class:open={navOpen} class:collapsed={railCollapsed} aria-label="Primary navigation" use:trap={navOpen}>
   <div class="brand">
-    <span class="mark">τ</span>
-    <span class="brand-text">Tau Omega<small>Library companion</small></span>
+    <span class="mark" class:mark-exp={buildInfo?.is_experimental} title={buildInfo?.is_experimental ? `Tau Omega Experimental (${buildInfo.version})` : undefined}>τ</span>
+    <span class="brand-text">
+      <span class="brand-name-row">
+        <span>Tau Omega</span>
+        {#if buildInfo?.is_experimental}
+          <span class="brand-exp" data-testid="experimental-badge" title={`Experimental build ${buildInfo.version}`}>Experimental</span>
+        {/if}
+      </span>
+      <small>Library companion</small>
+    </span>
     <button
       type="button"
       class="rail-toggle"
@@ -683,4 +693,13 @@
   :global(.move-review-card) > p { color: var(--text-secondary); margin: 0; }
   :global(.move-review-card) label { color: var(--text); font-size: 13px; line-height: 1.5; }
   :global(.move-review-card) input[type='text'] { width: 100%; }
+  .mark.mark-exp { background: var(--danger-text); }
+  .brand-name-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .brand-exp {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.4;
+    color: var(--danger-text);
+    border: 1px solid color-mix(in srgb, var(--danger-text) 38%, transparent);
+    background: color-mix(in srgb, var(--danger-text) 12%, transparent);
+  }
 </style>

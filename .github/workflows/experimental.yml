@@ -1,0 +1,177 @@
+name: Experimental Channel
+# Publishes rolling pre-release builds on every commit to `main` onto the single `experimental-channel` GitHub Release.
+# Swaps `src-tauri/icons-experimental/*` into `src-tauri/icons/` at build time so Experimental builds carry a red app icon,
+# while keeping the same bundle ID (`dev.tau.omega`) and user data directory as Stable.
+# Never creates per-commit tags or Releases: moves the single `experimental-channel` tag, prunes superseded assets,
+# uploads fresh installers + `latest.json` + `changelog.json` + `SHA256SUMS.txt` (`--prerelease --latest=false`),
+# and auto-generates grouped release notes from commits since the latest Stable `v*` tag.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'releases/**'
+  workflow_dispatch:
+
+concurrency:
+  group: experimental-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: |
+          VER=$(python3 tools/experimental_version.py --run-number "${{ github.run_number }}")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Computed experimental version: $VER"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundles: 'app,dmg', arch: aarch64 }
+          - { name: macOS-Intel, os: macos-15-intel, target: x86_64-apple-darwin, bundles: 'app,dmg', arch: x64 }
+          - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundles: 'nsis' }
+          - { name: Linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: 'appimage,deb' }
+    runs-on: ${{ matrix.os }}
+    env:
+      EXP_VERSION: ${{ needs.prepare.outputs.version }}
+      HAVE_APPLE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      HAVE_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> src-tauri/target
+          prefix-key: exp-${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: npm ci && npm run build
+        working-directory: ui
+      - name: Swap in red Experimental icons
+        shell: bash
+        run: cp -f src-tauri/icons-experimental/* src-tauri/icons/
+      - name: Build Experimental installers (signed and notarised)
+        if: runner.os == 'macOS' && env.HAVE_APPLE == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          CFG=$(python3 -c "import json,os;c={'build':{'beforeBuildCommand':''},'version':os.environ['EXP_VERSION']};os.environ.get('HAVE_UPDATER_KEY')=='true' and c.setdefault('bundle',{}).__setitem__('createUpdaterArtifacts',True);print(json.dumps(c))")
+          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles "${{ matrix.bundles }}" --config "$CFG"
+        working-directory: src-tauri
+      - name: Build Experimental installers (unsigned or non-macOS)
+        if: runner.os != 'macOS' || env.HAVE_APPLE != 'true'
+        shell: bash
+        run: |
+          CFG=$(python3 -c "import json,os;c={'build':{'beforeBuildCommand':''},'version':os.environ['EXP_VERSION']};os.environ.get('HAVE_UPDATER_KEY')=='true' and c.setdefault('bundle',{}).__setitem__('createUpdaterArtifacts',True);print(json.dumps(c))")
+          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles "${{ matrix.bundles }}" --config "$CFG"
+        working-directory: src-tauri
+      - name: Collect installers
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          mkdir -p out
+          B=target/${{ matrix.target }}/release/bundle
+          for f in $B/dmg/*.dmg $B/nsis/*.exe $B/nsis/*.exe.sig $B/appimage/*.AppImage $B/appimage/*.AppImage.sig $B/deb/*.deb; do
+            [ -f "$f" ] && cp "$f" "out/$(basename "$f" | tr ' ' '_')"
+          done
+          for f in $B/macos/*.app.tar.gz $B/macos/*.app.tar.gz.sig; do
+            [ -f "$f" ] && cp "$f" "out/Tau_Omega_${{ matrix.arch }}.$(basename "$f" | sed 's/^.*\.app/app/')"
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tau-Omega-Exp-${{ matrix.name }}
+          path: src-tauri/out/*
+          retention-days: 2
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate changelog, updater feed, and checksums
+        run: |
+          python3 tools/gen_experimental_changelog.py \
+            --version "$EXP_VERSION" \
+            --repo "${{ github.repository }}" \
+            --notes-out /tmp/experimental-notes.md \
+            --changelog-out dist/changelog.json
+          if ls dist/*.sig >/dev/null 2>&1; then
+            python3 tools/make_latest_json.py dist experimental-channel "${{ github.repository }}" /tmp/experimental-notes.md --version "$EXP_VERSION" >/dev/null
+          else
+            echo "no updater signatures: latest.json not made, no in-app update is published"
+          fi
+          rm -f dist/*.sig
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Update rolling experimental-channel tag and release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f experimental-channel "${{ github.sha }}"
+          git push origin refs/tags/experimental-channel --force
+
+          TITLE="Tau Omega Experimental (${EXP_VERSION})"
+          if ! gh release view experimental-channel --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create experimental-channel dist/* \
+              --repo "${{ github.repository }}" \
+              --prerelease \
+              --latest=false \
+              --title "$TITLE" \
+              --notes-file /tmp/experimental-notes.md
+          else
+            existing_assets=$(gh release view experimental-channel --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)
+            for asset in $existing_assets; do
+              if [ ! -f "dist/$asset" ]; then
+                gh release delete-asset experimental-channel "$asset" --repo "${{ github.repository }}" --yes
+              fi
+            done
+            gh release upload experimental-channel dist/* --repo "${{ github.repository }}" --clobber
+            gh release edit experimental-channel \
+              --repo "${{ github.repository }}" \
+              --prerelease \
+              --latest=false \
+              --title "$TITLE" \
+              --notes-file /tmp/experimental-notes.md
+          fi

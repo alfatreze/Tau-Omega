@@ -145,6 +145,89 @@ fn migrate_mod_meta_rel(
     Ok(())
 }
 
+/// Current SQLite schema migration version in this binary.
+const LATEST_SCHEMA_VERSION: i64 = 7;
+/// Maximum number of pre-migration snapshots retained alongside the database.
+const MAX_MIGRATION_SNAPSHOTS: usize = 5;
+
+fn backup_pre_migration(db_path: &Path, from_version: i64) -> Result<(), HostError> {
+    if !db_path.is_file() {
+        return Ok(());
+    }
+    let parent = db_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let stem = db_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("tau-omega");
+    let backup_dir = parent.join("migration-backups");
+    fs::create_dir_all(&backup_dir)?;
+
+    let now = unix_now().max(0);
+    let mut seq = 0u32;
+    let dest = loop {
+        let candidate_name = if seq == 0 {
+            format!("{stem}.v{from_version:03}-{now:012}.sqlite")
+        } else {
+            format!("{stem}.v{from_version:03}-{now:012}-{seq}.sqlite")
+        };
+        let candidate = backup_dir.join(candidate_name);
+        if !candidate.exists() {
+            break candidate;
+        }
+        seq = seq.saturating_add(1);
+    };
+
+    let tmp = backup_dir.join(format!(
+        ".{}.tmp",
+        dest.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("snapshot.sqlite")
+    ));
+    fs::copy(db_path, &tmp)?;
+    if let Err(err) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err.into());
+    }
+
+    prune_migration_snapshots(&backup_dir, stem, MAX_MIGRATION_SNAPSHOTS)?;
+    Ok(())
+}
+
+fn prune_migration_snapshots(backup_dir: &Path, stem: &str, keep: usize) -> Result<(), HostError> {
+    let prefix = format!("{stem}.v");
+    let mut entries: Vec<(std::time::SystemTime, String, std::path::PathBuf)> = Vec::new();
+    for entry in fs::read_dir(backup_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with(&prefix) || !name.ends_with(".sqlite") {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        entries.push((modified, name.to_string(), path));
+    }
+    if entries.len() <= keep {
+        return Ok(());
+    }
+    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    for (_, _, old_path) in entries.into_iter().skip(keep) {
+        let _ = fs::remove_file(old_path);
+    }
+    Ok(())
+}
+
 impl HostStore {
     /// Opens or creates a persistent SQLite database at `path` and applies schema migrations.
     pub fn open(path: &Path) -> Result<Self, HostError> {
@@ -156,7 +239,7 @@ impl HostStore {
         let store = Self {
             conn: Mutex::new(conn),
         };
-        store.migrate()?;
+        store.migrate_with_path(Some(path))?;
         Ok(store)
     }
 
@@ -166,7 +249,7 @@ impl HostStore {
         let store = Self {
             conn: Mutex::new(conn),
         };
-        store.migrate()?;
+        store.migrate_with_path(None)?;
         Ok(store)
     }
 
@@ -176,7 +259,7 @@ impl HostStore {
             .map_err(|_| HostError::InvalidState("host SQLite lock poisoned".into()))
     }
 
-    fn migrate(&self) -> Result<(), HostError> {
+    fn migrate_with_path(&self, db_path: Option<&Path>) -> Result<(), HostError> {
         let conn = self.lock_conn()?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(
@@ -193,6 +276,13 @@ impl HostStore {
             })
             .optional()?
             .flatten();
+
+        if let (Some(path), Some(ver)) = (db_path, current)
+            && ver < LATEST_SCHEMA_VERSION
+        {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+            backup_pre_migration(path, ver)?;
+        }
 
         if current.unwrap_or(0) < 1 {
             conn.execute_batch(
@@ -2813,5 +2903,114 @@ mod tests {
         store.derivation_insert(&recipe).unwrap();
         let listed = store.derivation_list(Some("abc")).unwrap();
         assert_eq!(listed, vec![recipe]);
+    }
+
+    #[test]
+    fn pre_migration_snapshot_created_before_upgrade_and_reopen_is_noop() {
+        let root = std::env::temp_dir().join(format!("tau-host-mig-snap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let db = root.join("tau-omega.sqlite");
+
+        // Create a DB, put data in it, and roll back schema_migrations to v6 so the next open migrates to v7.
+        {
+            let store = HostStore::open(&db).unwrap();
+            store.kv_set("prefs", "theme", "crimson").unwrap();
+            store
+                .lock_conn()
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE library_collections; DELETE FROM schema_migrations WHERE version > 6;",
+                )
+                .unwrap();
+        }
+        let backup_dir = root.join("migration-backups");
+        assert!(
+            !backup_dir.exists(),
+            "fresh DB creation must not write a pre-migration snapshot"
+        );
+
+        // Opening the v6 DB creates a v006 snapshot before upgrading to v7.
+        {
+            let upgraded = HostStore::open(&db).unwrap();
+            assert_eq!(
+                upgraded.kv_get("prefs", "theme").unwrap().as_deref(),
+                Some("crimson")
+            );
+            let max_ver: i64 = upgraded
+                .lock_conn()
+                .unwrap()
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(max_ver, LATEST_SCHEMA_VERSION);
+        }
+
+        let snapshots: Vec<_> = fs::read_dir(&backup_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(snapshots.len(), 1);
+        let snap_name = snapshots[0].file_name().unwrap().to_str().unwrap();
+        assert!(snap_name.starts_with("tau-omega.v006-"));
+        assert!(snap_name.ends_with(".sqlite"));
+
+        // Verify the snapshot itself is a valid SQLite DB at schema v6 holding our KV row.
+        let snap_conn = Connection::open(&snapshots[0]).unwrap();
+        let snap_ver: i64 = snap_conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(snap_ver, 6);
+        let snap_val: String = snap_conn
+            .query_row(
+                "SELECT value_json FROM kv_state WHERE namespace = 'prefs' AND key = 'theme'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(snap_val, "crimson");
+        drop(snap_conn);
+
+        // Reopening an already-current DB writes zero additional snapshots.
+        HostStore::open(&db).unwrap();
+        assert_eq!(fs::read_dir(&backup_dir).unwrap().count(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pre_migration_snapshot_retention_keeps_newest_five() {
+        let root = std::env::temp_dir().join(format!("tau-host-mig-prune-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let backup_dir = root.join("migration-backups");
+        fs::create_dir_all(&backup_dir).unwrap();
+
+        for i in 1..=8u64 {
+            let p = backup_dir.join(format!("tau-omega.v006-00000000000{i}.sqlite"));
+            fs::write(&p, format!("snap-{i}")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+
+        prune_migration_snapshots(&backup_dir, "tau-omega", MAX_MIGRATION_SNAPSHOTS).unwrap();
+        let mut remaining: Vec<String> = fs::read_dir(&backup_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        remaining.sort();
+        assert_eq!(
+            remaining,
+            vec![
+                "tau-omega.v006-000000000004.sqlite",
+                "tau-omega.v006-000000000005.sqlite",
+                "tau-omega.v006-000000000006.sqlite",
+                "tau-omega.v006-000000000007.sqlite",
+                "tau-omega.v006-000000000008.sqlite",
+            ]
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
