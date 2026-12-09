@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.27   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 18:43 WET
+Branch       : explore/core-plugins
+Commit       : cfe7de7   Check library files against No-Intro and TOSEC lists, downloaded when asked and matched on this computer
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : b95b87eb9437933fd96702e7bf2b113e1bb9649231e0d7f72b41a846d1776a52  (of Contents/MacOS/tau-omega)
+
+What is in it: Library, Files and Imports: "Check databases…" matches files against No-Intro and TOSEC lists (off until turned on; lists downloaded when asked, matching on this computer).

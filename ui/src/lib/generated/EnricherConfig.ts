@@ -3,4 +3,8 @@
 /**
  * Persistent user configuration for automated vault enrichers.
  */
-export type EnricherConfig = { run_after_scan: boolean, run_after_import: boolean, extract_headers: boolean, compute_hashes: boolean, lookup_hasheous: boolean, auto_link_high_confidence_mods: boolean, prefetch_artwork: boolean, };
+export type EnricherConfig = { run_after_scan: boolean, run_after_import: boolean, extract_headers: boolean, compute_hashes: boolean, lookup_hasheous: boolean, 
+/**
+ * Game databases may be downloaded to check files against (D-041).
+ */
+use_game_databases: boolean, auto_link_high_confidence_mods: boolean, prefetch_artwork: boolean, };

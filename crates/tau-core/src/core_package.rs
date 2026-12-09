@@ -1,9 +1,11 @@
 //! Vetting a third-party core zip BEFORE anything is decompressed or planned: only the zip's central directory
 //! (names, sizes, flags) and its `core.json` are read. A zip that fails is refused with one plain reason.
 //!
-//! What a core package may contain: `Cores/<id>/...`, `Assets/<platform>/...`, `Platforms/...` and nothing else at
-//! the top; one core folder, named exactly as the catalog says and matching `core.json`'s `author.shortname`; no
-//! absolute or parent-relative paths, no symlinks, no names the card's file system cannot hold, bounded size.
+//! What a core package may contain: `Cores/<id>/...`, `Assets/<platform>/...`, `Platforms/...`, `Presets/...`,
+//! plus harmless root documentation/metadata files and non-card metadata directories (`docs/`, `licenses/`,
+//! `.github/`, `__MACOSX/`) that are ignored during vetting and skipped during install; one core folder, named
+//! exactly as the catalog says and matching `core.json`'s `author.shortname`; no absolute or parent-relative
+//! paths, no symlinks, no names the card's file system cannot hold, bounded size.
 
 use crate::{ErrorCode, TauError};
 use serde_json::Value;
@@ -69,46 +71,91 @@ fn safe_path(name: &str) -> Option<String> {
     (!bad).then(|| trimmed.to_string())
 }
 
-/// Harmless top-level release notes/licence files (and macOS archive junk) that community openFPGA
-/// zips often ship alongside `Cores/`, `Assets/`, and `Platforms/`. They are ignored during vetting
-/// and never written to the card root.
+/// Non-card documentation or archive metadata directories that community openFPGA zips may bundle
+/// alongside `Cores/`, `Assets/`, `Platforms/`, and `Presets/`. Ignored during vetting and never
+/// written onto the card.
+fn is_ignored_meta_dir(top: &str) -> bool {
+    matches!(
+        top.to_ascii_lowercase().as_str(),
+        "__macosx" | "docs" | "doc" | "licenses" | "license" | "licences" | "licence" | ".github"
+    )
+}
+
+/// Harmless top-level release notes/licence/metadata files and non-card documentation directories
+/// that community openFPGA zips often ship alongside `Cores/`, `Assets/`, `Platforms/`, and
+/// `Presets/`. They are ignored during vetting and never written to the card root.
 pub fn is_ignored_root_doc(path: &str) -> bool {
-    let p = path.trim_start_matches("./");
-    if p.starts_with("__MACOSX/") || p == "__MACOSX" {
+    let p = path.trim_start_matches("./").trim_end_matches('/');
+    if p.is_empty() {
+        return false;
+    }
+    let top = p.split('/').next().unwrap_or_default();
+    if is_ignored_meta_dir(top) {
         return true;
     }
     if p.contains('/') {
         return false;
     }
     let lower = p.to_ascii_lowercase();
-    if lower == ".ds_store" || lower.starts_with("._") {
+    if lower == ".ds_store"
+        || lower == "thumbs.db"
+        || lower == "desktop.ini"
+        || lower.starts_with("._")
+    {
+        return true;
+    }
+    if matches!(
+        lower.rsplit_once('.').map(|(_, ext)| ext),
+        Some(
+            "txt"
+                | "md"
+                | "markdown"
+                | "rst"
+                | "json"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "csv"
+                | "pdf"
+                | "html"
+                | "htm"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "svg"
+                | "webp"
+                | "ico"
+                | "log"
+        )
+    ) {
         return true;
     }
     matches!(
         lower.as_str(),
         "readme"
-            | "readme.md"
-            | "readme.txt"
             | "install"
-            | "install.md"
-            | "install.txt"
             | "license"
-            | "license.md"
-            | "license.txt"
             | "licence"
-            | "licence.md"
-            | "licence.txt"
             | "changelog"
-            | "changelog.md"
-            | "changelog.txt"
+            | "changes"
             | "copying"
-            | "copying.txt"
             | "notice"
-            | "notice.txt"
             | "credits"
-            | "credits.md"
-            | "credits.txt"
-    )
+            | "authors"
+            | "contributors"
+            | "history"
+            | "thanks"
+            | "patents"
+            | "source"
+            | "version"
+            | "todo"
+    ) || lower.starts_with("license")
+        || lower.starts_with("licence")
+        || lower.starts_with("readme")
+        || lower.starts_with("copying")
+        || lower.starts_with("changelog")
+        || lower.starts_with("notice")
 }
 
 /// Vets `zip_path` for the catalog core `expected_id`.
@@ -131,6 +178,7 @@ pub fn vet_zip(zip_path: &Path, expected_id: &str, limits: Limits) -> Result<Vet
         )));
     }
     let mut total = 0u64;
+    let mut archive_total = 0u64;
     let (mut files, mut asset_files) = (0usize, 0usize);
     let mut core_json_index = None;
     let mut seen = BTreeSet::new();
@@ -146,13 +194,29 @@ pub fn vet_zip(zip_path: &Path, expected_id: &str, limits: Limits) -> Result<Vet
         {
             return Err(refuse(format!("the zip contains a symbolic link: {path}")));
         }
+        if !entry.is_dir() {
+            archive_total = archive_total.saturating_add(entry.size());
+            if entry.size() > (1 << 20)
+                && entry.size() / entry.compressed_size().max(1) > limits.max_ratio
+            {
+                return Err(refuse(format!(
+                    "{path} expands by more than {}x: refusing a possible zip bomb",
+                    limits.max_ratio
+                )));
+            }
+        }
         let top = path.split('/').next().unwrap_or_default();
-        if !matches!(top, "Cores" | "Assets" | "Platforms") {
-            if is_ignored_root_doc(&path) {
+        if !matches!(top, "Cores" | "Assets" | "Platforms" | "Presets") {
+            let ignored = if entry.is_dir() {
+                is_ignored_meta_dir(top)
+            } else {
+                is_ignored_root_doc(&path)
+            };
+            if ignored {
                 continue;
             }
             return Err(refuse(format!(
-                "the zip contains {path:?}, which is outside Cores, Assets and Platforms"
+                "the zip contains {path:?}, which is outside Cores, Assets, Platforms and Presets"
             )));
         }
         // Names that differ only by case would collide on the card's file system.
@@ -178,22 +242,14 @@ pub fn vet_zip(zip_path: &Path, expected_id: &str, limits: Limits) -> Result<Vet
             asset_files += 1;
         }
         total = total.saturating_add(entry.size());
-        if entry.size() > (1 << 20)
-            && entry.size() / entry.compressed_size().max(1) > limits.max_ratio
-        {
-            return Err(refuse(format!(
-                "{path} expands by more than {}x: refusing a possible zip bomb",
-                limits.max_ratio
-            )));
-        }
         if path == format!("{want_prefix}core.json") {
             core_json_index = Some(i);
         }
     }
-    if total > limits.max_total_bytes {
+    if archive_total > limits.max_total_bytes {
         return Err(refuse(format!(
             "the zip unpacks to {} MB, over the {} MB limit",
-            total >> 20,
+            archive_total >> 20,
             limits.max_total_bytes >> 20
         )));
     }
@@ -445,5 +501,128 @@ mod tests {
         fs::write(&p, b"PK nope").unwrap();
         assert!(vet_zip(&p, "agg23.Arduboy", Limits::default()).is_err());
         fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn presets_and_root_docs_vet_and_install_only_card_directories() {
+        let d = scratch("presets-docs");
+        let card = d.join("card");
+        fs::create_dir_all(&card).unwrap();
+        let entries = good(&[
+            ("Presets/", b"", 0o755),
+            ("Presets/agg23.Arduboy/default.bin", b"preset-bytes", 0o644),
+            ("jt1942.txt", b"jotego release notes", 0o644),
+            ("instructions.txt", b"how to install", 0o644),
+            ("Spiritualized_GBA_readme.txt", b"readme", 0o644),
+            ("SOURCE.md", b"# Source", 0o644),
+            ("manifest.json", b"{}", 0o644),
+            ("LICENSE-MIT", b"MIT", 0o644),
+            ("docs/", b"", 0o755),
+            ("docs/guide.md", b"# Guide", 0o644),
+            ("licenses/", b"", 0o755),
+            ("licenses/GPL.txt", b"GPL", 0o644),
+            ("LICENSE/", b"", 0o755),
+            ("LICENSE/Apache.txt", b"Apache", 0o644),
+            (".github/FUNDING.yml", b"github: [agg23]", 0o644),
+            ("__MACOSX/._jt1942.txt", b"junk", 0o644),
+        ]);
+        let refs: Vec<(&str, &[u8], u32)> = entries
+            .iter()
+            .map(|(n, b, m)| (*n, b.as_slice(), *m))
+            .collect();
+        let zip = make(&d, &refs);
+
+        let vetted = vet_zip(&zip, "agg23.Arduboy", Limits::default()).unwrap();
+        assert_eq!(vetted.core_id, "agg23.Arduboy");
+        assert_eq!(vetted.files, 5);
+        assert_eq!(vetted.asset_files, 1);
+
+        let plan = crate::package::plan_install(&zip, &card).unwrap();
+        assert_eq!(plan.new_files, 5);
+        let report = crate::package::execute_install(&zip, &card, &plan, &plan.id).unwrap();
+        assert_eq!(report.written, 5);
+
+        assert!(card.join("Cores/agg23.Arduboy/core.json").is_file());
+        assert!(card.join("Cores/agg23.Arduboy/arduboy.rev").is_file());
+        assert!(card.join("Assets/ardu/common/.gitkeep").is_file());
+        assert!(card.join("Platforms/ardu.json").is_file());
+        assert_eq!(
+            fs::read(card.join("Presets/agg23.Arduboy/default.bin")).unwrap(),
+            b"preset-bytes"
+        );
+
+        for skipped in [
+            "jt1942.txt",
+            "instructions.txt",
+            "Spiritualized_GBA_readme.txt",
+            "SOURCE.md",
+            "manifest.json",
+            "LICENSE-MIT",
+            "docs",
+            "licenses",
+            "LICENSE",
+            ".github",
+            "__MACOSX",
+        ] {
+            assert!(
+                !card.join(skipped).exists(),
+                "non-card entry {skipped} must never be written to the card"
+            );
+        }
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn unknown_directories_and_hostile_entries_in_ignored_docs_are_refused() {
+        assert!(
+            reason(run(
+                good(&[("System/foo.bin", b"bad", 0o644)]),
+                Limits::default()
+            ))
+            .contains("outside Cores")
+        );
+        assert!(
+            reason(run(
+                good(&[("UnknownDir/foo.bin", b"bad", 0o644)]),
+                Limits::default()
+            ))
+            .contains("outside Cores")
+        );
+        assert!(
+            reason(run(good(&[("Evil/", b"", 0o755)]), Limits::default()))
+                .contains("outside Cores")
+        );
+        assert!(
+            reason(run(
+                good(&[("docs/link", b"/etc/passwd", 0o120_777)]),
+                Limits::default()
+            ))
+            .contains("symbolic link")
+        );
+        assert!(
+            run(
+                good(&[("docs/../../evil.txt", b"bad", 0o644)]),
+                Limits::default()
+            )
+            .is_err()
+        );
+        let bomb = vec![0u8; 2 << 20];
+        assert!(
+            reason(run(
+                good(&[("docs/bomb.txt", &bomb, 0o644)]),
+                Limits::default()
+            ))
+            .contains("zip bomb")
+        );
+        assert!(
+            reason(run(
+                good(&[
+                    ("Presets/agg23.Arduboy/a.bin", b"1", 0o644),
+                    ("Presets/agg23.Arduboy/A.bin", b"2", 0o644),
+                ]),
+                Limits::default()
+            ))
+            .contains("differ only by case")
+        );
     }
 }

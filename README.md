@@ -7,7 +7,7 @@
 It starts with the **Analogue Pocket** (and the **Tau** music player core, which it was born for) and is being built to grow past
 both: more devices, more kinds of library, and a plugin-friendly engine that other developers can build on.
 
-> **Status: v0.6.4 Stable · 0.9.0 Experimental.** The app is now a multi-device handheld and library manager built around
+> **Status: v0.6.5 Stable · 0.7.0 Experimental.** The app is now a multi-device handheld and library manager built around
 > **reviewed, non-destructive card updates**. Expect screens to continue evolving on the Experimental channel; nothing that touches a card
 > changes files without a reviewed plan.
 

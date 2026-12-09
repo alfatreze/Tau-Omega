@@ -4,4 +4,4 @@ import type { BitCollectionDraft } from "./BitCollectionDraft";
 import type { BitMatchedGame } from "./BitMatchedGame";
 import type { BitMissingCore } from "./BitMissingCore";
 
-export type BitActionPlan = { kind: BitActionKind, summary: string, query: string, target_card_id: string | null, target_card_label: string | null, target_device: string | null, matched_games: Array<BitMatchedGame>, missing_cores: Array<BitMissingCore>, unsupported_platforms: Array<string>, collection_draft: BitCollectionDraft | null, trash_count: number | null, enricher_summary: string | null, warnings: Array<string>, };
+export type BitActionPlan = { kind: BitActionKind, summary: string, query: string, target_card_id: string | null, target_card_label: string | null, target_device: string | null, matched_games: Array<BitMatchedGame>, missing_cores: Array<BitMissingCore>, unsupported_platforms: Array<string>, collection_draft: BitCollectionDraft | null, trash_count: number | null, enricher_summary: string | null, compare_core_ids: Array<string>, compare_platform_name: string | null, warnings: Array<string>, };

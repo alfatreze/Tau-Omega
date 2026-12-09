@@ -14,7 +14,7 @@ use tau_engine::{
     staging::ApprovedTempRoot,
 };
 use tau_providers::{
-    LocalVaultAdapter, LocalVaultWalkProgress, VAULT_SCAN_CANCELLED, VaultScanControl,
+    LocalVaultAdapter, LocalVaultWalkProgress, ScanRules, VAULT_SCAN_CANCELLED, VaultScanControl,
 };
 
 fn make_local_config(root: &Path) -> LibrarySourceConfig {
@@ -55,7 +55,9 @@ fn list_items_with_progress_tracks_top_dirs_roms_and_bytes_for_nested_folders() 
 
     let mut snapshots: Vec<LocalVaultWalkProgress> = Vec::new();
     let items = LocalVaultAdapter
-        .list_items_with_progress(&cfg, None, |p| snapshots.push(p.clone()))
+        .list_items_with_progress(&cfg, None, &ScanRules::default(), |p| {
+            snapshots.push(p.clone())
+        })
         .expect("scan should succeed");
 
     assert_eq!(items.len(), 3);
@@ -104,13 +106,18 @@ fn vault_scan_control_pauses_blocks_and_resumes_from_background_thread() {
     let (paused_tx, paused_rx) = mpsc::channel();
     let handle = thread::spawn(move || {
         let mut paused_once = false;
-        let res = LocalVaultAdapter.list_items_with_progress(&cfg, Some(&ctrl_worker), |_| {
-            if !paused_once {
-                paused_once = true;
-                ctrl_worker.set_paused(true);
-                let _ = paused_tx.send(());
-            }
-        });
+        let res = LocalVaultAdapter.list_items_with_progress(
+            &cfg,
+            Some(&ctrl_worker),
+            &ScanRules::default(),
+            |_| {
+                if !paused_once {
+                    paused_once = true;
+                    ctrl_worker.set_paused(true);
+                    let _ = paused_tx.send(());
+                }
+            },
+        );
         finished_worker.store(true, Ordering::Release);
         res
     });
@@ -147,7 +154,7 @@ fn vault_scan_control_cancel_aborts_running_or_paused_scan_with_sentinel() {
     // 1. Cancelling mid-scan from progress callback aborts with VAULT_SCAN_CANCELLED.
     let ctrl = Arc::new(VaultScanControl::new());
     let err = LocalVaultAdapter
-        .list_items_with_progress(&cfg, Some(&ctrl), |_| {
+        .list_items_with_progress(&cfg, Some(&ctrl), &ScanRules::default(), |_| {
             ctrl.cancel();
         })
         .expect_err("cancelled scan must return Err");
@@ -164,7 +171,12 @@ fn vault_scan_control_cancel_aborts_running_or_paused_scan_with_sentinel() {
     let cfg_clone = cfg.clone();
 
     let handle = thread::spawn(move || {
-        LocalVaultAdapter.list_items_with_progress(&cfg_clone, Some(&ctrl_worker), |_| {})
+        LocalVaultAdapter.list_items_with_progress(
+            &cfg_clone,
+            Some(&ctrl_worker),
+            &ScanRules::default(),
+            |_| {},
+        )
     });
 
     thread::sleep(Duration::from_millis(40));

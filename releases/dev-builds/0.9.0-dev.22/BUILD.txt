@@ -1,0 +1,12 @@
+Tau Omega test build 0.9.0-dev.22   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 14:27 WET
+Branch       : explore/core-plugins
+Commit       : a065eca   Send Spectrum games from the Library through SpectrumDeck's game list, and name the folders a plain send uses
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : 79f23ba0e40d7234c1c47f9782f0660db44f66dc00edde4eeea00691649861f2  (of Contents/MacOS/tau-omega)
+
+What is in it: as dev.21, with the Library's send window offering SpectrumDeck for Spectrum games (it opens the
+Spectrum send review), showing the card's core choices again, and naming the folders a plain send uses.

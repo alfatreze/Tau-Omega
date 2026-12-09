@@ -1,8 +1,13 @@
 //! Capability-scoped source adapters and pluggable library backends (`D-027`, `D-030`).
 
+pub mod lookup;
 pub mod metadata;
 
+pub mod intake;
+pub mod transfer;
+
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::Path,
@@ -10,11 +15,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tau_engine::{
+    filetypes::{self, Catalog, Choices, Evidence},
+    gamedb::Recorded,
     library_source::{
         LibraryItemSummary, LibrarySourceAdapter, LibrarySourceCapabilities, LibrarySourceConfig,
         LibrarySourceKind,
     },
-    platforms, rom_header,
+    rom_header,
 };
 
 /// Sentinel error returned by `LocalVaultAdapter::list_items_with_progress` when cancelled.
@@ -186,14 +193,38 @@ pub fn builtin_providers() -> Vec<ProviderDescriptor> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LocalVaultAdapter;
 
+/// A file a scan saw and did not list, so nothing disappears without a word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unlisted {
+    pub rel_path: String,
+    /// None when an import kept it out of the list.
+    pub left_out: Option<filetypes::LeftOut>,
+}
+
 impl LocalVaultAdapter {
     /// Streams live folder/file progress and supports cooperative Pause / Resume / Cancel.
     pub fn list_items_with_progress<F>(
         &self,
         config: &LibrarySourceConfig,
         control: Option<&VaultScanControl>,
-        mut on_progress: F,
+        rules: &ScanRules,
+        on_progress: F,
     ) -> Result<Vec<LibraryItemSummary>, String>
+    where
+        F: FnMut(&LocalVaultWalkProgress),
+    {
+        self.walk_source(config, control, rules, on_progress)
+            .map(|(items, _)| items)
+    }
+
+    /// The same scan, also giving the files it did not list.
+    pub fn walk_source<F>(
+        &self,
+        config: &LibrarySourceConfig,
+        control: Option<&VaultScanControl>,
+        rules: &ScanRules,
+        mut on_progress: F,
+    ) -> Result<(Vec<LibraryItemSummary>, Vec<Unlisted>), String>
     where
         F: FnMut(&LocalVaultWalkProgress),
     {
@@ -227,7 +258,9 @@ impl LocalVaultAdapter {
                 continue;
             }
             if meta.is_dir() {
-                top_dirs.push(path);
+                if !is_app_bundle(&name) {
+                    top_dirs.push(path);
+                }
             } else if meta.is_file() {
                 root_files.push((path, name, meta.len()));
             }
@@ -235,6 +268,7 @@ impl LocalVaultAdapter {
         top_dirs.sort();
 
         let mut walk = WalkState {
+            rules,
             root,
             source_id: &config.id,
             control,
@@ -245,6 +279,7 @@ impl LocalVaultAdapter {
                 ..LocalVaultWalkProgress::default()
             },
             out: Vec::new(),
+            unlisted: Vec::new(),
             last_emit: Instant::now(),
             on_progress: &mut on_progress,
         };
@@ -261,7 +296,8 @@ impl LocalVaultAdapter {
         }
 
         walk.out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        Ok(walk.out)
+        walk.unlisted.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+        Ok((walk.out, walk.unlisted))
     }
 }
 
@@ -280,16 +316,68 @@ impl LibrarySourceAdapter for LocalVaultAdapter {
     }
 
     fn list_items(&self, config: &LibrarySourceConfig) -> Result<Vec<LibraryItemSummary>, String> {
-        self.list_items_with_progress(config, None, |_| {})
+        self.list_items_with_progress(config, None, &ScanRules::default(), |_| {})
+    }
+}
+
+/// What a scan files by: everything known about file types, and the user's choices for this source.
+#[derive(Debug, Clone)]
+pub struct ScanRules {
+    pub catalog: Catalog,
+    pub choices: Choices,
+    /// What game databases have said about files of this source, by path (D-041).
+    pub matches: BTreeMap<String, Recorded>,
+    /// Files an import left out of a linked folder (D-042).
+    pub kept_out: BTreeSet<String>,
+}
+
+impl Default for ScanRules {
+    /// What is declared, with no cores seen and no choices made.
+    fn default() -> Self {
+        Self {
+            catalog: tau_modules::catalog(),
+            choices: Choices::default(),
+            matches: BTreeMap::new(),
+            kept_out: BTreeSet::new(),
+        }
+    }
+}
+
+/// When a file was last changed, in seconds; 0 when the disk does not say.
+pub fn modified_unix(meta: &fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+impl ScanRules {
+    /// The database's word on a file, as long as the file is still the one it looked at.
+    pub fn known(&self, rel: &str, path: &Path) -> Option<&Recorded> {
+        let found = self.matches.get(rel)?;
+        let meta = fs::metadata(path).ok()?;
+        (meta.len() == found.bytes && modified_unix(&meta) == found.modified).then_some(found)
+    }
+
+    /// Whether a file could belong in a list of games, judged before opening it.
+    fn may_list(&self, rel: &str) -> bool {
+        // `.md` is looked into: only its folder or header can make it a game.
+        if filetypes::extension_of(rel) == "md" {
+            return true;
+        }
+        let verdict = self.catalog.resolve(rel, None, &self.choices);
+        self.catalog.may_be_game(rel, &verdict)
     }
 }
 
 struct WalkState<'a, F: FnMut(&LocalVaultWalkProgress)> {
+    rules: &'a ScanRules,
     root: &'a Path,
     source_id: &'a str,
     control: Option<&'a VaultScanControl>,
     progress: LocalVaultWalkProgress,
     out: Vec<LibraryItemSummary>,
+    unlisted: Vec<Unlisted>,
     last_emit: Instant,
     on_progress: &'a mut F,
 }
@@ -310,6 +398,11 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         }
     }
 
+    fn leave(&mut self, rel_path: String, left_out: Option<filetypes::LeftOut>) {
+        self.unlisted.push(Unlisted { rel_path, left_out });
+        self.emit_throttled();
+    }
+
     fn emit_force(&mut self) {
         self.last_emit = Instant::now();
         (self.on_progress)(&self.progress);
@@ -323,97 +416,34 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             self.emit_throttled();
             return Ok(());
         }
-        let ext_lc = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if matches!(
-            ext_lc.as_str(),
-            "txt"
-                | "md"
-                | "nfo"
-                | "pdf"
-                | "jpg"
-                | "jpeg"
-                | "png"
-                | "bmp"
-                | "webp"
-                | "gif"
-                | "svg"
-                | "json"
-                | "xml"
-                | "dat"
-                | "sav"
-                | "srm"
-                | "sta"
-                | "rtc"
-                | "ips"
-                | "bps"
-                | "ups"
-                | "xdelta"
-                | "delta"
-                | "vcdiff"
-                | "ppf"
-                | "aps"
-                | "rup"
-                | "m3u"
-                | "log"
-                | "html"
-                | "css"
-                | "js"
-                | "db"
-                | "ds_store"
-        ) {
-            self.emit_throttled();
-            return Ok(());
-        }
-
         let rel = path
             .strip_prefix(self.root)
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
+        if self.rules.kept_out.contains(&rel) {
+            self.leave(rel, None);
+            return Ok(());
+        }
+        if !self.rules.may_list(&rel) {
+            let by_name = self.rules.catalog.resolve(&rel, None, &self.rules.choices);
+            let why = self.rules.catalog.left_out(&rel, &by_name, None);
+            self.leave(rel, Some(why.unwrap_or(filetypes::LeftOut::Unused)));
+            return Ok(());
+        }
         self.progress.current_file = Some(rel.clone());
 
-        let ext_platform = if ext_lc.is_empty() {
-            None
-        } else {
-            platforms::PLATFORMS
-                .iter()
-                .find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext_lc)))
-                .map(|p| p.id.to_string())
-        };
-        let is_ambiguous_ext = matches!(
-            ext_lc.as_str(),
-            "iso" | "bin" | "rom" | "chd" | "cue" | "img" | "gb"
-        );
-        let header_hint = if is_ambiguous_ext {
-            None
-        } else {
-            ext_platform.as_deref()
-        };
-
-        // Read up to 64 KiB header slice to identify internal codes/titles and ambiguous binary dumps.
-        let header_info = fs::File::open(path).ok().and_then(|mut f| {
-            let mut buf = vec![0u8; (len as usize).min(65536)];
-            if buf.is_empty() {
-                return None;
-            }
-            let n = f.read(&mut buf).ok()?;
-            rom_header::inspect_rom_header(&buf[..n], header_hint)
-        });
-
-        let resolved_plat = match (
-            ext_platform,
-            header_info.as_ref().and_then(|h| h.platform_id.as_ref()),
-        ) {
-            (_, Some(hdr_p)) if is_ambiguous_ext => Some(hdr_p.clone()),
-            (Some(ext_p), Some(hdr_p)) if ext_p == "gb" && hdr_p == "gbc" => Some(hdr_p.clone()),
-            (Some(ext_p), _) => Some(ext_p),
-            (None, Some(hdr_p)) => Some(hdr_p.clone()),
-            (None, None) => None,
-        };
+        let Evaluation {
+            verdict,
+            header: header_info,
+            left_out,
+            ..
+        } = evaluate(self.rules, &rel, path, len);
+        if left_out.is_some() {
+            self.leave(rel, left_out);
+            return Ok(());
+        }
+        let resolved_plat = verdict.system;
 
         let is_recognized = resolved_plat.is_some();
         self.progress.roms_found += 1;
@@ -436,6 +466,62 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         self.emit_throttled();
         Ok(())
     }
+}
+
+/// What reading a file says about it: the one step a library scan and an import share.
+#[derive(Debug, Clone)]
+pub struct Evaluation {
+    pub verdict: filetypes::Verdict,
+    pub header: Option<rom_header::RomHeaderInfo>,
+    /// The names inside a ZIP.
+    pub inside: Option<Vec<String>>,
+    /// Why it is no game to list.
+    pub left_out: Option<filetypes::LeftOut>,
+}
+
+/// Judges the file at `path`, known to the rules as `rel`.
+pub fn evaluate(rules: &ScanRules, rel: &str, path: &Path, len: u64) -> Evaluation {
+    let by_name = rules.catalog.resolve(rel, None, &rules.choices);
+    // Documents, pictures, saves and loose audio are not worth opening.
+    if !rules.may_list(rel) {
+        return Evaluation {
+            left_out: rules.catalog.left_out(rel, &by_name, None),
+            verdict: by_name,
+            header: None,
+            inside: None,
+        };
+    }
+    let hint = rules.catalog.header_hint(rel);
+    // Up to 64 KiB identify internal codes and titles, and files their name cannot settle.
+    let header = fs::File::open(path).ok().and_then(|mut f| {
+        let mut buf = vec![0u8; (len as usize).min(65536)];
+        if buf.is_empty() {
+            return None;
+        }
+        let n = f.read(&mut buf).ok()?;
+        rom_header::inspect_rom_header(&buf[..n], hint.as_deref())
+    });
+    let inside = filetypes::archive_names(path);
+    let verdict = rules.catalog.resolve_with(
+        rel,
+        &Evidence {
+            database: rules.known(rel, path).map(|m| m.system.as_str()),
+            header: header.as_ref().and_then(|h| h.platform_id.as_deref()),
+            inside: inside.as_deref(),
+        },
+        &rules.choices,
+    );
+    Evaluation {
+        left_out: rules.catalog.left_out(rel, &verdict, inside.as_deref()),
+        verdict,
+        header,
+        inside,
+    }
+}
+
+/// A Mac program is a folder; nothing inside it is a game.
+fn is_app_bundle(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".app")
 }
 
 fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
@@ -466,7 +552,9 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
             continue;
         }
         if meta.is_dir() {
-            scan_dir_recursive(&path, walk)?;
+            if !is_app_bundle(&name) {
+                scan_dir_recursive(&path, walk)?;
+            }
             continue;
         }
         if !meta.is_file() {
@@ -481,6 +569,80 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
 mod tests {
     use super::*;
     use tau_engine::staging::ApprovedTempRoot;
+
+    #[test]
+    fn local_vault_scan_leaves_out_what_is_inside_mac_programs() {
+        let root = ApprovedTempRoot::new_in_system_temp("vault-app").unwrap();
+        for rel in [
+            "Tool.app/Contents/a.nib",
+            "zx/Other.APP/b.plist",
+            "zx/Game.tzx",
+        ] {
+            let path = root.path().join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"x").unwrap();
+        }
+        let config: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v",
+            "location": root.path().to_string_lossy(), "enabled": true,
+            "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        let found: Vec<String> = LocalVaultAdapter
+            .list_items(&config)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.rel_path)
+            .collect();
+        assert_eq!(found, ["zx/Game.tzx"]);
+    }
+
+    #[test]
+    fn local_vault_scan_files_mega_drive_md_and_leaves_shared_extensions_unknown() {
+        let root = ApprovedTempRoot::new_in_system_temp("vault-detect").unwrap();
+        let at = |rel: &str, bytes: &[u8]| {
+            let p = root.resolve_rel(Path::new(rel)).unwrap();
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        };
+        let mut rom = vec![0u8; 0x400];
+        rom[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+        at("v/dumps/Sonic.md", &rom);
+        at("v/Mega Drive/Homebrew.md", b"ROM");
+        at("v/dumps/NOTES.md", b"# notes");
+        at("v/dumps/unknown.bin", b"ROM");
+        at("v/psx/game.bin", b"ROM");
+        let cfg = LibrarySourceConfig {
+            id: "local".into(),
+            kind: LibrarySourceKind::LocalVault,
+            name: "Vault".into(),
+            location: root
+                .resolve_rel(Path::new("v"))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            enabled: true,
+            capabilities: LocalVaultAdapter.capabilities(),
+        };
+        let mut got: Vec<(String, Option<String>)> = LocalVaultAdapter
+            .list_items(&cfg)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.rel_path, i.platform_id))
+            .collect();
+        got.sort();
+        let want = |rel: &str, p: Option<&str>| (rel.to_string(), p.map(str::to_string));
+        assert_eq!(
+            got,
+            vec![
+                want("Mega Drive/Homebrew.md", Some("genesis")),
+                want("dumps/Sonic.md", Some("genesis")),
+                want("dumps/unknown.bin", None),
+                want("psx/game.bin", Some("psx")),
+            ]
+        );
+    }
 
     #[test]
     fn local_vault_adapter_scans_canonical_roms_and_ignores_hidden_files() {

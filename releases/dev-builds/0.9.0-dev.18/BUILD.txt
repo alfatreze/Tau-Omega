@@ -1,0 +1,12 @@
+Tau Omega test build 0.9.0-dev.18   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 13:12 WET
+Branch       : explore/core-plugins
+Commit       : e7a479a   Draft the note to SpectrumDeck about layout, index and tape differences
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : f59e5c0008ae8a0aa80087276e6893ec5015dc39ae93fb51e40307449eec22aa  (of Contents/MacOS/tau-omega)
+
+What is in it: core plugins (main-menu sections, one platform list), the Spectrum games screen and sending to a card,
+tape and snapshot conversions, and the optional ZXInfo lookup. Not yet tried with a real card or on a Pocket.

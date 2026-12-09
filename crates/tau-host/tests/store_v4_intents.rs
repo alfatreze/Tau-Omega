@@ -354,6 +354,7 @@ fn v7_patch_recipes_trash_quarantine_and_collections_persist() {
         parent_rel_path: None,
         mod_label: None,
         is_recognized: true,
+        system_file: false,
     };
     store.vault_upsert_item(&item).unwrap();
     let trash = TrashQuarantineRecord {

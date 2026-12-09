@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryDest } from './cardDest';
   // On-demand Sync / Pull modal letting a Core or Game view inspect and pull new ROMs from the Library.
   import { onMount } from 'svelte';
   import { Badge, Button, Modal } from '@ui';
@@ -90,14 +91,7 @@
   }
 
   function destRelFor(fname: string): string {
-    const cleanDir = destFolderRel.trim().replace(/^\/+|\/+$/g, '');
-    if (cleanDir) return `${cleanDir}/${fname}`;
-    const plat = (platformId || 'common').trim() || 'common';
-    if (hardwareId === 'dspico') {
-      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
-    }
-    if (hardwareId === 'game_bub') return `ROMs/${fname}`;
-    return `Assets/${plat}/common/${fname}`;
+    return libraryDest({ hardwareId: hardwareId || 'analogue_pocket', itemPlatform: platformId, fileName: fname, folder: destFolderRel });
   }
 
   async function pullSelected() {

@@ -262,6 +262,8 @@ pub struct CoreDetail {
     pub sleep_supported: Option<bool>,
     pub platforms: Vec<PlatformInfo>,
     pub slots: Vec<SlotInfo>,
+    /// The file types the user can load into this core.
+    pub loads: Vec<String>,
     pub has_icon: bool,
     pub has_interact: bool,
 }
@@ -364,6 +366,12 @@ pub fn core_detail(card: &Path, core_id: &str) -> Result<CoreDetail, TauError> {
     let flag = |p: &str| core.pointer(p).and_then(Value::as_bool);
     let platform_ids = cardlayout::platform_ids(&core);
     let data = json_at(&dir.join("data.json"));
+    let slots = slots(data.as_ref(), &platform_ids);
+    let loads = tau_engine::filetypes::loadable(
+        slots
+            .iter()
+            .map(|s| (s.extensions.as_slice(), s.filename.as_str(), s.nonvolatile)),
+    );
     Ok(CoreDetail {
         id: core_id.to_string(),
         shortname: text("shortname"),
@@ -384,7 +392,8 @@ pub fn core_detail(card: &Path, core_id: &str) -> Result<CoreDetail, TauError> {
             .iter()
             .map(|p| platform_info(card, p))
             .collect(),
-        slots: slots(data.as_ref(), &platform_ids),
+        slots,
+        loads,
         has_icon: dir.join("icon.bin").is_file(),
         has_interact: dir.join("interact.json").is_file(),
     })

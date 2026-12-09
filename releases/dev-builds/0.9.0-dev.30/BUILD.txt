@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.30   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-06 12:31 WET
+Branch       : explore/core-plugins
+Commit       : 0f9e417   Align tau-spectrum with SpectrumDeck sd-catalog-contract.v1.json (1.0.0)
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : 332db845feef8b1d7ef4a612b219872bf83cb4a1f6d249f4b2fb407e6d66c05a  (of Contents/MacOS/tau-omega)
+
+What is in it: Align tau-spectrum with SpectrumDeck sd-catalog-contract.v1.json (v1.0.0): contracted UUIDv5 namespace, empty 0x32 TZX block check, 227/234-byte path limits, and automated contract drift tests.

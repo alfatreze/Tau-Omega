@@ -3972,6 +3972,7 @@ dependencies = [
  "sha2",
  "tau-audio",
  "tau-engine",
+ "tau-modules",
  "unicode-normalization",
  "zip 8.6.0",
  "zune-jpeg",
@@ -4003,6 +4004,7 @@ name = "tau-modules"
 version = "0.6.4"
 dependencies = [
  "tau-engine",
+ "tau-spectrum",
 ]
 
 [[package]]
@@ -4031,6 +4033,7 @@ dependencies = [
  "tau-modules",
  "tau-net",
  "tau-providers",
+ "tau-spectrum",
  "tau-targets",
  "tauri",
  "tauri-build",
@@ -4043,6 +4046,19 @@ name = "tau-providers"
 version = "0.6.4"
 dependencies = [
  "serde",
+ "serde_json",
+ "tau-engine",
+ "tau-modules",
+]
+
+[[package]]
+name = "tau-spectrum"
+version = "0.6.4"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "serde",
+ "serde_json",
  "tau-engine",
 ]
 

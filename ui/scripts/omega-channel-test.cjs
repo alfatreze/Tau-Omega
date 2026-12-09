@@ -26,7 +26,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.equal(await card.getByRole('button', { name: 'Switch to 0.5.0' }).count(), 1);
   ok('choosing Stable on a dev build offers a switch to the newest release instead of saying it is up to date');
   await sel.selectOption('experimental'); await p.waitForTimeout(500);
-  assert.match(await card.innerText(), /Switch to experimental: version 0\.9\.0-experimental\.42/);
+  assert.match(await card.innerText(), /Switch to experimental: version 0\.7\.0-experimental\.42/);
   assert.match(await card.innerText(), /red app icon/);
   ok('choosing Experimental offers the newest experimental build and explains shared data + red icon');
   await sel.selectOption('dev'); await p.waitForTimeout(500);
@@ -38,7 +38,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   await card.getByRole('button', { name: /View history/ }).click();
   const hist = p.getByTestId('ou-history');
   await hist.waitFor();
-  assert.match(await hist.innerText(), /0\.9\.0-experimental\.42/);
+  assert.match(await hist.innerText(), /0\.7\.0-experimental\.42/);
   assert.match(await hist.innerText(), /Added/i);
   assert.match(await hist.innerText(), /Stable releases/);
   assert.match(await hist.innerText(), /v0\.6\.4/);
@@ -46,11 +46,11 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   ok('View history opens changelog modal with Experimental sections and Stable releases');
 
   // Experimental build indicator badge
-  await p.evaluate(() => localStorage.setItem('tau.mock.version', '0.9.0-experimental.42'));
+  await p.evaluate(() => localStorage.setItem('tau.mock.version', '0.7.0-experimental.42'));
   await p.reload(); await p.waitForTimeout(700);
   assert.equal((await p.getByTestId('experimental-badge').innerText()).trim(), 'Experimental');
   await p.getByRole('button', { name: /Tools & settings/ }).click(); await p.getByRole('button', { name: 'Settings', exact: true }).click(); await p.waitForTimeout(400);
-  assert.match(await p.locator('.ou-card').innerText(), /Experimental 0\.9\.0-experimental\.42/);
+  assert.match(await p.locator('.ou-card').innerText(), /Experimental 0\.7\.0-experimental\.42/);
   ok('running an experimental build shows the subtle Experimental badge in sidebar and Settings');
 
   assert.deepEqual(errors, []); ok('no page errors and no unmocked commands');

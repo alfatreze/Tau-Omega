@@ -10,15 +10,16 @@
     setPrefs,
   } from './tau-api';
   import type { MarkerStatus, Prefs, PrefsView } from './types';
-  import { musicFeatures, musicFlagsConfig, setHarpMuddMode, setTauAlphaMode, type MusicCoreMode } from './musicFlagsStore';
   import { showToast } from './toastStore';
   import { Button, ToggleSwitch } from '@ui';
+  import JotegoRenameModal from './JotegoRenameModal.svelte';
 
   export let card = '';
 
   let marker: MarkerStatus | null = null;
   let prefs: PrefsView | null = null;
   let errorMsg = '';
+  let showJotego = false;
 
   async function loadMarker() {
     try {
@@ -119,6 +120,26 @@
 
     <div class="ls-row">
       <div>
+        <b>Manage clean Jotego names on card</b>
+        <small>Replace stock jt* platform slugs in Platforms/jt*.json with clean game names after installs and updates. Never touches Cores/ or custom names.</small>
+      </div>
+      <div class="ls-btns">
+        {#if card}
+          <Button variant="ghost" size="xs" on:click={() => (showJotego = true)}>Review card names...</Button>
+        {/if}
+        <ToggleSwitch
+          checked={prefs.manage_jotego_names}
+          label="Manage clean Jotego names on card"
+          on:click={() => {
+            const on = !prefs?.manage_jotego_names;
+            void update({ manage_jotego_names: on }, on ? 'Clean Jotego names will be kept up to date.' : 'Jotego names are left alone.');
+          }}
+        />
+      </div>
+    </div>
+
+    <div class="ls-row">
+      <div>
         <b>Check for Tau updates</b>
         <small>When the app starts, ask GitHub for the public release list (nothing about you or your card is sent). Installing is always your action.</small>
       </div>
@@ -155,65 +176,12 @@
       </div>
     </div>
   </section>
-
-  <section class="gs-card" aria-labelledby="gs-music-title">
-    <h2 id="gs-music-title">Music core support</h2>
-    <div class="ls-row gs-first">
-      <div>
-        <b>Tau Alpha</b>
-        <small>
-          Enables Music, Playlists, Meter Lab, Appearance, and Halcyon EQ.
-          {$musicFeatures.detectedTauAlpha ? 'Detected on this card.' : 'Not detected on this card.'}
-        </small>
-      </div>
-      <div>
-        <label class="ls-sel">
-          <span class="sr">Tau Alpha support</span>
-          <select
-            aria-label="Tau Alpha support"
-            value={$musicFlagsConfig.tauAlpha}
-            on:change={(e) => {
-              setTauAlphaMode(e.currentTarget.value as MusicCoreMode);
-              showToast('Saved.');
-            }}
-          >
-            <option value="auto">Auto (detect from card)</option>
-            <option value="on">Always on</option>
-            <option value="off">Always off</option>
-          </select>
-        </label>
-      </div>
-    </div>
-
-    <div class="ls-row">
-      <div>
-        <b>HarpMudd (Mp3Player)</b>
-        <small>
-          Enables Music sync and playlist export for HarpMudd.Mp3Player.
-          {$musicFeatures.detectedHarpMudd ? 'Detected on this card.' : 'Not detected on this card.'}
-        </small>
-      </div>
-      <div>
-        <label class="ls-sel">
-          <span class="sr">HarpMudd support</span>
-          <select
-            aria-label="HarpMudd support"
-            value={$musicFlagsConfig.harpmudd}
-            on:change={(e) => {
-              setHarpMuddMode(e.currentTarget.value as MusicCoreMode);
-              showToast('Saved.');
-            }}
-          >
-            <option value="auto">Auto (detect from card)</option>
-            <option value="on">Always on</option>
-            <option value="off">Always off</option>
-          </select>
-        </label>
-      </div>
-    </div>
-  </section>
 {:else if !errorMsg}
   <section class="gs-card"><p class="gs-loading">Loading preferences…</p></section>
+{/if}
+
+{#if showJotego && card}
+  <JotegoRenameModal {card} onClose={() => (showJotego = false)} onApplied={() => window.dispatchEvent(new CustomEvent('tau-cores-changed'))} />
 {/if}
 
 <style>

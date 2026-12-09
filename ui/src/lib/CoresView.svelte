@@ -13,6 +13,7 @@
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
   import GameView from './GameView.svelte';
+  import JotegoRenameModal from './JotegoRenameModal.svelte';
   import ArtworkPickerSheet from './ArtworkPickerSheet.svelte';
   import RemoveFilesSheet from './RemoveFilesSheet.svelte';
   import UserDirTransferSheet from './UserDirTransferSheet.svelte';
@@ -33,7 +34,7 @@
     type CorePluginHost,
   } from './coreExtensions';
   import { errorMessage } from './backend';
-  import { artworkReadOverride, coreKeep, gamebubSetRomFolder, readPlatformImage } from './tau-api';
+  import { artworkReadOverride, coreKeep, gamebubSetRomFolder, jotegoRenameDrift, readPlatformImage } from './tau-api';
   import { gameArtCacheKey, gameArtMap } from './gameArtStore';
   import { disabledList, refreshDisabled, setCoresEnabled } from './coreStateStore';
   import {
@@ -50,11 +51,12 @@
   import { categoryIcon } from './iconFor';
   import { coreUpdateCount } from './marketStore';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
+  import { pluginSettings } from './pluginSettingsStore';
   import { coresGroups, coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './coresStore';
   import { plural } from './coresFormat';
   import { platformFallbackArt } from './platformArt';
   import { showToast } from './toastStore';
-  import type { Core, DeviceKind, FileEntry, FolderListing, PlatformNode } from './types';
+  import type { Core, DeviceKind, FileEntry, FolderListing, JotegoDriftReport, PlatformNode } from './types';
   export let card = '';
   /** The card-level core records (library facts) and what to do with them. */
   export let cores: Core[] = [];
@@ -83,6 +85,24 @@
     | { mode: 'add'; sources: string[]; destFolder: string }
     | { mode: 'remove'; relPaths: string[] }
     | null = null;
+
+  // Jotego raw-slug drift: a quiet background check when a card is open (errors are ignored: not every card has Jotego cores).
+  let jtDrift: JotegoDriftReport | null = null;
+  let jtCheckedFor = '';
+  let jtDismissed = '';
+  let showJotegoRename = false;
+  async function checkJotegoDrift() {
+    const c = card;
+    if (!c) { jtDrift = null; return; }
+    try {
+      const d = await jotegoRenameDrift(c);
+      if (c === card) jtDrift = d;
+    } catch { if (c === card) jtDrift = null; }
+  }
+  $: if (card !== jtCheckedFor) { jtCheckedFor = card; jtDrift = null; if (card) void checkJotegoDrift(); }
+  const JT_EXAMPLES: Record<string, string> = { jtbiocom: 'Bionic Commando', jtkicker: 'Kicker', jtcps1: 'Capcom CPS1' };
+  $: jtSampleSlug = jtDrift?.sample_slugs?.[0] ?? '';
+  $: jtShowBanner = !!card && !!jtDrift && jtDrift.stock_count > 0 && !jtDrift.external_manager_detected && jtDismissed !== card;
 
   $: detail = unified?.detail ?? null;
   $: files = unified?.files ?? null;
@@ -174,14 +194,14 @@
   $: node = $coresTreeStore.find((n) => n.platform.id === $coresSelection.platform);
   $: activeDevice = ($coresSelection.platform === 'gamebub' ? 'game_bub' : 'analogue_pocket') as DeviceKind;
   $: matchedLib = detail ? (cores.find((c) => c.id === detail.id) ?? null) : null;
-  $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id) : [];
+  $: platExts = node ? extensionsForPlatform(activeDevice, node.platform.id, $pluginSettings) : [];
   $: coreExts = detail
     ? extensionsForCore({
         device: activeDevice,
         coreId: detail.id,
         platformIds: detail.platforms.map((p) => p.id),
         core: matchedLib,
-        musicFeatures: $musicFeatures,
+        pluginSettings: $pluginSettings,
       })
     : [];
   $: visibleTabs = [
@@ -304,7 +324,7 @@
         coreId: res.detail.id,
         platformIds: res.detail.platforms.map((p) => p.id),
         core: cores.find((c) => c.id === res.detail.id) ?? null,
-        musicFeatures: get(musicFeatures),
+        pluginSettings: get(pluginSettings),
       });
       const sel = get(coresSelection);
       const reqTab = sel.core === id ? sel.tab : undefined;
@@ -553,6 +573,16 @@
   onDestroy(() => {});
 </script>
 <section class="page cores" class:has-core={!!$coresSelection.core && !!card} aria-labelledby="cores-title">
+  {#if jtShowBanner && jtDrift}
+    <div class="jt-banner" role="status" data-testid="jt-banner">
+      <Icon name="info" size={16} />
+      <span>
+        <strong>{plural(jtDrift.stock_count, 'Jotego core')} {jtDrift.stock_count === 1 ? 'is' : 'are'} using raw slugs</strong>{#if jtSampleSlug} (e.g. <code>{jtSampleSlug}</code>{#if JT_EXAMPLES[jtSampleSlug]} <Icon name="arrow-right" size={12} /> {JT_EXAMPLES[jtSampleSlug]}{/if}){/if}. Review and give them clean game names on the Pocket menu.
+      </span>
+      <Button variant="primary" size="xs" on:click={() => (showJotegoRename = true)}>Review &amp; rename</Button>
+      <Button variant="ghost" size="xs" on:click={() => (jtDismissed = card)}>Dismiss</Button>
+    </div>
+  {/if}
   {#if !card}
     <header><div><p class="eyebrow">CORES</p><h1 id="cores-title">Cores</h1><p class="lede">Open a card to see the cores on it, organised by platform.</p></div></header>
   {:else if $coresSelection.core}
@@ -1199,6 +1229,13 @@
     {/key}
   </Modal>
 {/if}
+{#if showJotegoRename && card}
+  <JotegoRenameModal
+    {card}
+    onClose={() => (showJotegoRename = false)}
+    onApplied={() => { void checkJotegoDrift(); window.dispatchEvent(new CustomEvent('tau-cores-changed')); }}
+  />
+{/if}
 <style>
   .cores-note{font-size:13px;color:var(--text-muted)}
   .cp-head{flex:none;display:block;margin-bottom:2px}
@@ -1221,6 +1258,9 @@
   :global(.cp-fav-btn.active){color:var(--accent)!important;border-color:var(--accent-soft-border)!important;background:var(--accent-soft-bg)!important}
   .dis-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:13px;line-height:1.5}.dis-bar-btns{display:flex;gap:8px}
   .dis-banner{display:flex;gap:14px;align-items:center}
+  .jt-banner{display:flex;gap:10px;align-items:center;margin:0 0 12px;padding:9px 14px;border:1px solid var(--border);background:var(--bg-card);border-radius:10px;font-size:12.5px;line-height:1.5;color:var(--text)}
+  .jt-banner span{flex:1;min-width:0}
+  .jt-banner code{font-size:12px}
   .pv-list li.has-en{display:flex;align-items:center;gap:10px;padding-right:14px}.pv-list li.has-en .pv-open{flex:1;min-width:0}
   .dis-banner,.dis-warn{margin:0 0 12px;padding:10px 14px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:10px;font-size:12.5px;line-height:1.55}.dis-warn :global(button){margin-left:6px}
   .dis .dis-lede{font-size:12.5px;color:var(--text-muted);margin:0 0 10px}.dis-row{display:flex;align-items:center;gap:13px;padding:11px 16px}.dis-row .core-icon{opacity:.6}

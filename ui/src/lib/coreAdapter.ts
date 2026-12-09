@@ -138,6 +138,7 @@ function buildGameBubModel(
       },
     ],
     slots,
+    loads: [...new Set(slots.filter((s) => !s.filename).flatMap((s) => s.extensions.map((e) => e.toLowerCase())))].sort(),
     has_icon: false,
     has_interact: info.settings.length > 0,
   };

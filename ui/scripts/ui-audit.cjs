@@ -109,6 +109,13 @@ for (const abs of files) {
   }
 }
 
+// 6. Which cores a screen applies to comes from plugin manifests: the files that decide it name no core (D-040).
+for (const name of ['musicFlagsStore.ts', 'pluginMatch.ts', 'coreExtensions.ts', 'CoreMusicPlugin.svelte', 'PluginSectionView.svelte']) {
+  const text = fs.readFileSync(path.join(__dirname, '../src/lib', name), 'utf8');
+  const found = text.match(/harpmudd|alfatreze|mp3player|spectrumdeck/i);
+  if (found) errors.push(`src/lib/${name}: names a core or plugin ("${found[0]}"); declare it in a plugin manifest`);
+}
+
 if (errors.length) {
   console.error(`ui-audit failed with ${errors.length} issue(s):`);
   for (const err of errors) console.error(`  - ${err}`);

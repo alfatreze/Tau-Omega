@@ -534,6 +534,12 @@ export function clearGameArtEntry(platformId: string, romName: string) {
   }
 }
 
+/** Clear cached in-memory artwork entries (e.g. after changing global cover conditioning settings). */
+export function clearAllGameArtCache() {
+  gameArtMap.set({});
+  gameEnrichStatusMap.set({});
+}
+
 /** Svelte action that immediately promotes visible/near-viewport game cards to Tier 1 priority. */
 export function lazyGameArt(
   node: HTMLElement,

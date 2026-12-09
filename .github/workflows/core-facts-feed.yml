@@ -1,0 +1,75 @@
+name: Core facts feed
+
+# Builds `data/core-facts.json`: the deterministic capability facts of every core in the openFPGA Library, extracted
+# from the release zips with the same Rust extractor the app uses. Only releases that are not already in the file
+# are downloaded, so a normal day costs a catalog fetch and a handful of zips. The app reads the file when
+# TAU_CORE_FACTS_FEED_URL points at it (see DEFAULT_FACTS_FEED_URL) and extracts locally otherwise.
+#
+# The result is always uploaded as an artifact. To also publish it, set the repository variable
+# CORE_FACTS_FEED_COMMIT to `true`: the file is then committed back, only when it actually changed.
+
+on:
+  schedule:
+    - cron: '15 6 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Only look at the first N cores (smoke test; leave empty for all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: core-facts-feed
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: core-facts-feed-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: core-facts-feed-${{ runner.os }}-
+      # Downloaded zips survive between runs of the same day's retries; `data/core-facts.json` itself comes from the
+      # checkout, so a run never starts from nothing once the file is committed.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/core-facts-zips
+          key: core-facts-zips-${{ github.run_id }}
+          restore-keys: core-facts-zips-
+      - name: Build the feed
+        env:
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          mkdir -p data
+          args=(--output data/core-facts.json --cache-dir .cache/core-facts-zips)
+          if [ -f data/core-facts.json ]; then args+=(--input data/core-facts.json); fi
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          cargo run --release --locked -p tau-net --bin core_facts_feed -- "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-facts
+          path: data/core-facts.json
+          if-no-files-found: error
+      - name: Commit the feed when it changed
+        if: ${{ vars.CORE_FACTS_FEED_COMMIT == 'true' && inputs.limit == '' }}
+        run: |
+          if git diff --quiet -- data/core-facts.json && git ls-files --error-unmatch data/core-facts.json >/dev/null 2>&1; then
+            echo "core-facts.json unchanged; nothing to commit"
+            exit 0
+          fi
+          git config user.name "Abel Santos"
+          git config user.email "alfatreze@gmail.com"
+          git add data/core-facts.json
+          git commit -m "Update core facts feed"
+          git push

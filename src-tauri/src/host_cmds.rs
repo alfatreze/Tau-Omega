@@ -7,7 +7,7 @@ use tau_core::ErrorCode;
 use tau_engine::{
     durability::{ActivityRecord, ActivityStatus, DurabilityStage},
     library_source::LibrarySourceConfig,
-    plugin::CoreModuleDescriptor,
+    plugin::PluginManifest,
 };
 use tau_host::{HostError, HostStore, OsKeychainStore, SecretStore};
 
@@ -147,8 +147,8 @@ pub fn activity_advance_stage(
 }
 
 #[tauri::command]
-pub fn core_modules_list() -> Vec<CoreModuleDescriptor> {
-    tau_modules::builtin_modules()
+pub fn core_plugins_list() -> Vec<PluginManifest> {
+    tau_modules::plugins()
 }
 
 #[tauri::command(async)]

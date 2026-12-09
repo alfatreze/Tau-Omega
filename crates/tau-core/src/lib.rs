@@ -27,6 +27,7 @@ pub mod compare;
 pub mod compat;
 pub mod convert;
 pub mod core_add;
+pub mod core_facts;
 pub mod core_files;
 pub mod core_health;
 pub mod core_lint;
@@ -42,6 +43,7 @@ pub mod core_update;
 pub mod core_version;
 pub mod corehub;
 pub mod cover;
+pub mod cover_enhance;
 pub mod details;
 pub use tau_engine::{
     bound_artifacts, device, durability, identity, library_source, patch, platforms, plugin,
@@ -61,6 +63,8 @@ pub mod icon;
 pub mod image;
 pub mod install_exec;
 pub mod install_plan;
+pub mod jotego_card;
+pub mod jotego_names;
 pub mod journal;
 pub mod ledger;
 pub mod ledger_host;

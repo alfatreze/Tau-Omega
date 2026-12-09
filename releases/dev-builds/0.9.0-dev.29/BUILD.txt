@@ -1,0 +1,11 @@
+Tau Omega test build 0.9.0-dev.29   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-04 01:15 WET
+Branch       : explore/core-plugins
+Commit       : 278b0ed   A system picked before an import answers only for files that have none of their own
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : fceee8ac9387ae7ad403bb145db1020b941cb283a595f7e2b04b1acc0eb09f66  (of Contents/MacOS/tau-omega)
+
+What is in it: Import review: Import... in Library (Files and Imports), drag and drop, or first-time setup shows what was found before anything changes; copy, move or leave in place; undo. A scan now says what it did not list. Database v12 only adds two tables.

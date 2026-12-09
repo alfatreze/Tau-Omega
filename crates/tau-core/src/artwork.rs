@@ -189,25 +189,7 @@ pub fn list_pack_platforms(zip_path: &Path) -> Result<Vec<String>, TauError> {
 
 /// Resolves a platform ID or community image pack `.bin` stem to a canonical [`platforms::PlatformSpec`].
 pub fn resolve_platform_spec(stem: &str) -> Option<&'static platforms::PlatformSpec> {
-    let raw_lower = stem.trim().to_ascii_lowercase();
-    let normalized_id = match raw_lower.as_str() {
-        "gameboy" => "gb",
-        "gameboycolor" => "gbc",
-        "gameboyadvance" => "gba",
-        "pokemon_mini" => "poke_mini",
-        "ngmvs" | "ngaes" => "ng",
-        "pcengine" => "pce",
-        "tgcd" | "turbografx_cd" => "pcecd",
-        "486pc" => "dos",
-        "ps1" => "psx",
-        "nintendo_64" => "n64",
-        "pc_engine" => "pce",
-        "master_system" => "sms",
-        "mega_drive" => "genesis",
-        "game_gear" => "gg",
-        other => other,
-    };
-    platforms::find(normalized_id)
+    platforms::find(stem)
 }
 
 /// Candidate `.bin` stems for `platform_id` in priority order (exact first, then canonical + aliases).

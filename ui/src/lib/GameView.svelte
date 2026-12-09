@@ -1396,7 +1396,7 @@
     cardLabel={$cardBindingStore?.card_label ?? (card.split(/[/\\]/).filter(Boolean).pop() || card)}
     hardwareId={$cardBindingStore?.hardware_id ?? 'analogue_pocket'}
     platformId={activeGame.platformId}
-    destFolderRel={activeVariant.folderRel || `Assets/${activeGame.platformId}/common`}
+    destFolderRel={activeVariant.folderRel || ''}
     existingFilenames={activeGame.variants.map((v) => v.name)}
     gameGroup={activeGame}
     onClose={() => (pullModalOpen = false)}

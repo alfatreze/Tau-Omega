@@ -47,5 +47,8 @@ Instead of opening a new alpha for every change, run the live app: `cd src-tauri
 - After UI changes, run `node ui/scripts/ui-audit.cjs` alongside `cd ui && npm run check && npm run build`.
 
 ## Core plugins
-
-- Register all core-specific feature tabs declaratively in `ui/src/lib/coreExtensions.ts` (`CORE_EXTENSIONS`) using the `CoreExtension` contract rather than hardcoding per-core branches in `CoresView.svelte` or `App.svelte`.
+- A plugin is declared once, as a data-only manifest in `crates/tau-modules` (one file each; types in `tau-engine/src/plugin.rs`, D-033, D-034): matching rules, views, sections. After a change run `UPDATE_GENERATED=1 cargo test -p tau-modules` to rewrite `ui/src/lib/generated/corePlugins.json`.
+- The interface only maps a view id to its component, in `ui/src/lib/coreExtensions.ts`. No per-core branches in `CoresView.svelte` or `App.svelte`.
+- A plugin that keeps a library adds a `LibraryBackend` (`tau-engine/src/backend.rs`, D-039) beside its manifest in the `tau-modules` registry. The shared commands (`src-tauri/src/plugins`) and screens (`PluginLibraryView`, `PluginSendModal`) never name a plugin; what differs goes in the manifest or the backend.
+- One core's own conventions stay inside its plugin; they do not shape the manifest.
+- **File types and core capabilities (D-040, `docs/FILE_TYPES_AND_CAPABILITIES.md`):** what system a file is, and what a core loads, is answered only by `tau-engine::filetypes` (declared: platform table and plugin manifests; observed: cores on cards; above all, the user's choices in `file_system_choices`). Never add a second extension list, a folder rule or an audio list elsewhere; declare a plugin's types and folder names in its manifest. Music screens and rules name no core: they match manifests (`musicFlagsStore.ts`, a fallback plugin). The audio types are `filetypes::PLAYABLE_AUDIO` only. A scan, import or patch must file through the resolver; add a real-scan test for any new declared format. Game databases (D-041) are listed only in `tau-engine::gamedb`; anything that downloads them or sends a file fingerprint takes its consent type (`DatabaseConsent`, `HashLookupConsent`).

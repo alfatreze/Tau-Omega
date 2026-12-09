@@ -37,6 +37,8 @@ jobs:
       - run: cargo check -p tau-core --locked --features serde
       - run: cargo check -p tau-core --locked --target wasm32-wasip1
       - run: cargo check -p tau-core --locked --target wasm32-wasip1 --features serde
+      - run: cargo check -p tau-modules --locked --target wasm32-wasip1
+      - run: cargo check -p tau-spectrum --locked --target wasm32-wasip1
       # It compiles for WebAssembly; this shows it also RUNS there: the scan tests, built for wasm32-wasip1, inside Node's WASI host
       # (tools/run-wasi-tests.mjs). A scan that used threads compiled but aborted at run time (Tau Alpha 016).
       - uses: actions/setup-node@v4
@@ -78,6 +80,11 @@ jobs:
           NODE_PATH=$(npm root -g) node scripts/theme-test.cjs
           NODE_PATH=$(npm root -g) node scripts/scrollbar-test.cjs
           NODE_PATH=$(npm root -g) node scripts/music-flags-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/plugin-match-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/plugin-sections-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/platform-ids-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/card-dest-test.cjs
+          NODE_PATH=$(npm root -g) node scripts/spectrum-library-test.cjs
           NODE_PATH=$(npm root -g) node scripts/activity-test.cjs
           NODE_PATH=$(npm root -g) node scripts/library-vault-test.cjs
           NODE_PATH=$(npm root -g) node scripts/library-setup-scan-test.cjs

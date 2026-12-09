@@ -1,12 +1,143 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-09): Automated Experimental channel, red icon & downgrade-safe SQLite snapshots
-**State.** Replaces the manual Preview channel with an automated rolling **Experimental** channel built on every push to `main`:
+## LATEST (2026-12-09): Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
+**State.** `main` combines the automated rolling **Experimental** channel + **v0.6.5** Stable release (`v0.6.4` backport with Experimental switcher & View history) alongside the full `explore/core-plugins` feature set (`tau-spectrum` CTL1 v1.2 controls + multi-tape grouping + cover auto-framing, Marketplace Core Comparison + Bit AI comparison, Jotego clean names + opt-in SD renaming, and D-040..D-042 file-type/database/import workflows):
 - **Rolling CI & single release ([.github/workflows/experimental.yml](.github/workflows/experimental.yml)):** Computes `<base>-experimental.<run_number>` via `tools/experimental_version.py`, swaps `src-tauri/icons-experimental/*` into `src-tauri/icons/` at build time, builds Windows NSIS-only alongside macOS (aarch64/x64) and Linux installers, generates grouped notes + `changelog.json` (`tools/gen_experimental_changelog.py`) and `latest.json`, force-moves the single `experimental-channel` tag, prunes superseded assets, and updates the rolling pre-release in place (`--prerelease --latest=false`).
-- **Updater, UI & History (`src-tauri/src/omega_update.rs`, `ui/src/lib/OmegaUpdate.svelte`, `ui/src/App.svelte`):** Switches `experimental` feed to read `[EXPERIMENTAL_FEED]` directly while keeping `"preview"` as a backward-compatible alias; adds crimson in-app **Experimental** indicator badges, **View history** changelog modal, and updated `omega-channel-test.cjs` checks.
-- **Downgrade-safe persistence (`crates/tau-host/src/store.rs`, `CLAUDE.md`):** Shares `dev.tau.omega` data cleanly across Stable and Experimental, creates WAL-checkpointed pre-migration snapshots (`migration-backups/`, retaining newest 5), and documents the additive-only schema/prefs rule.
+- **Updater, UI & History (`src-tauri/src/omega_update.rs`, `ui/src/lib/OmegaUpdate.svelte`, `ui/src/App.svelte`):** Switches `experimental` feed to read `[EXPERIMENTAL_FEED]` directly while keeping `"preview"` as a backward-compatible alias; adds crimson in-app **Experimental** indicator badges, **View history** changelog modal, and `omega-channel-test.cjs` checks.
+- **Downgrade-safe persistence (`crates/tau-host/src/store.rs`, `CLAUDE.md`):** Shares `dev.tau.omega` data cleanly across Stable and Experimental, creates WAL-checkpointed pre-migration snapshots (`migration-backups/`, retaining newest 5, `LATEST_SCHEMA_VERSION = 13`), and documents the additive-only schema/prefs rule.
 
-## (older) 2026-12-01: Collapsible rail nav, Library 3-pane variant/art parity & Core ↔ Library Sync
+## 2026-12-04: import review (D-042)
+
+Planned with the owner and built on `explore/core-plugins`:
+
+- **Import…** (Files & Imports, drop, first-time setup): groups with reasons, one answer for a folder of the same type,
+  copy / move / leave in place (default in Settings, Library), exact plan, undo. Code: `tau-engine/src/intake.rs`,
+  `tau-providers/src/{intake,transfer}.rs`, `src-tauri/src/import_cmds.rs`, `ui/src/lib/ImportReview.svelte`.
+- **Fixed on the way:** importing could replace a different library file with the same name. Found by reading the code;
+  whether released versions have it was not checked. The fix is not on `main`.
+- **Files not listed:** after a scan, the Files screen counts them and says why; ones an import left out can be brought back.
+- Database v12 (`kept_out`, `import_jobs`).
+- Tested with temporary folders and the browser mock. **Not tried:** the screens inside the packaged app, or any of the
+  owner's own folders.
+- **Not built:** grouping discs into one game (so discs can only be left in place), choosing a system for a file a scan
+  did not list (import it instead), a list of past imports to undo later (undo is offered on the report only), BIOS
+  checklist, 7z.
+
+## 2026-12-03: fewer wrong files in mixed folders
+
+Asked by the owner after a mixed-folder test (made-up files, current rules). Rules in
+`docs/FILE_TYPES_AND_CAPABILITIES.md`.
+
+- Vague endings (`sv`, `st`, `gen`, `min`, `col`, `exe` and a few more) no longer file a file by name alone.
+- ZIPs holding no possible game, and types no system or core uses, are no longer listed.
+- BIOS and boot files get a BIOS label and are not treated as games (`VaultItemRecord.system_file`, told from the path).
+- A folder must be rescanned for this to apply.
+- **Still listed as unplaced** in a mixed folder: vague endings without evidence, and any `.bin`, `.iso`, `.img`, ZIP.
+- **Next, proposed, not agreed:** an import review for mixed folders (certain / likely / needs you / ignored, copy into
+  the library), with disc sets grouped into one game.
+
+## 2026-12-03, night: game databases (D-041)
+
+- Library, Files and Imports: **Check databases…**. Off until turned on (there or in the library settings, "Use game
+  databases"); shows which No-Intro and TOSEC lists would be downloaded and roughly how large; matches on this computer.
+- Order: user choice > database match > contents/folder/extension. Database v11 (`database_matches`).
+- Verified: the reader reads every record of two real lists (Game Boy No-Intro 2,144; Amstrad CPC TOSEC 5,058) and the
+  real download of two lists works. **Not tried:** a match against the owner's real files, or inside the packaged app.
+- Not built: Redump, MD5/SHA-1, progress or cancel during a check, a way to forget matches.
+- List sizes in `tau-engine/src/gamedb.rs` are as of 2026-12-03 and only inform the user.
+
+## 2026-12-03, later still: fingerprints stay local unless turned on
+
+- **Fault fixed:** with "Verify titles online via Hasheous" off, file fingerprints could still go to hasheous.org from
+  both Identify actions **and from artwork search** (library covers, game details, cover prefetch) when no cover was
+  found by name. Found by reading code; network traffic was not watched. All of them now need the setting
+  (`HashLookupConsent`, `tau-engine/src/enricher.rs`).
+- **Also fixed:** Identify, the enrichers and mod detection could set a file's system from its header, over the user's
+  choice. They now go through the D-040 resolver; `vault_update_internal_meta` can no longer change a system.
+- Covers found only through Hasheous will no longer appear unless the setting is on. Answers and covers already
+  downloaded stay in the cache.
+- No tagged release contains the Hasheous lookup (it arrived with the 0.9.0 work in progress, commit `483b925`, which
+  is on `main` and this branch); dev builds before this one have the fault.
+
+## 2026-12-03, later: file types and music grounded in one model (D-040)
+
+Asked by the owner after the SpectrumDeck review: fix how files get to a plugin, and make the rules part of one model.
+Model: `docs/FILE_TYPES_AND_CAPABILITIES.md`; code: `crates/tau-engine/src/filetypes.rs`.
+
+- **Fault fixed:** the scan ignored plugin formats, and the system table filed MGT as SAM Coupé, VHD as MS-DOS and DSK/IMG
+  nowhere, so a CSW/WAV tape or a disk image never reached SpectrumDeck by a real scan. The scan, imports and patch
+  results now use one resolver; a folder named after a system (or a plugin's own folder name, e.g. `SpectrumDeck`) wins for
+  those types. A loose ZIP is unknown now (was Arcade); a ZIP in a system folder belongs to that system.
+- **My earlier statement was wrong:** I said there was no way to assign a system yourself. There was (Library, Files and
+  Imports, "Move platform"). The real faults were that a rescan kept an old guess when detection gave no answer and
+  dropped your choice when detection had its own. Choices are now stored apart (database v10, existing hand moves are
+  kept on upgrade) and a rescan applies the current rules plus your choices. A choice can cover one file or a folder,
+  and can be handed back ("Let Omega decide"). The row menu stayed greyed after any action; fixed.
+- **Cores teach file types:** the types a core's open slots load are remembered when its card is read; they only count
+  for types nothing else declares. Library send warns when the chosen core does not list a file's type.
+- **Music:** no core names in the music screens; `musicFlagsStore.ts` matches manifests; a fallback "audio" plugin gives
+  basic music features to any core that declares MP3/FLAC; the audio list is `filetypes::PLAYABLE_AUDIO` (a test rejects a
+  second copy); playlist limits moved from `tau-core` into the HarpMudd manifest.
+- **Order differs from what I first listed:** file contents still outrank a folder name for ambiguous types (as before).
+- **Owner must rescan** each library folder once: the stored systems come from the old rules until then.
+- Tests: real scans of every declared plugin format, choices and migration (`tau-host`), CSW from folder to converted
+  library (`src-tauri`), core learning, browser suite `file-types`. Test build `0.9.0-dev.24`.
+
+**Follow-up, same day (dev.25):** detection improved without changing the order. Spectrum tape/snapshot signatures
+(TZX, PZX, SZX, CSW) are read from the first bytes; a ZIP is filed by the names inside it when they all point to one
+system (table of contents only, no unpacking; 7z not read); the Files screen suggests a system for a folder's unfiled
+files when the filed ones beside them agree (never applied unasked). Not done: database matching (No-Intro, Redump,
+TOSEC; needs downloads, owner to decide), signatures declared in plugin manifests, DSK/disc-size checks (a DSK header
+cannot tell Amstrad from Spectrum +3, so it is not used).
+
+## LATEST-1 (2026-12-03): core plugins and SpectrumDeck, branch `explore/core-plugins` (worktree `../tau-omega-plugins`)
+
+**Done and committed (not pushed, not on `main`):** plugin manifests (D-033), main-menu sections (D-034), one platform
+registry and destination resolver (D-035), the `tau-spectrum` codec, the Spectrum games screen, sending to a card,
+conversions (PZX, CSW, SCL, TZX repair, SZX, RZX, WAV), the ZXInfo lookup (off by default) and covers: box picture
+first, else the game's loading screen (from `.scr`, TAP, TZX, SNA or Z80), shown on the games screen too. Test build
+`releases/dev-builds/0.9.0-dev.22` (not dev.18: it would copy a card's own files again).
+
+**Library faults found by the owner, fixed in dev.21:** removing a folder left its scanned games stored (database v9
+clears the leftovers on first open); the Library's Rescan only scanned the first folder; the scan listed what is
+inside Mac programs. A `.scr` named after the game (brackets and spaces aside) now counts as its screen.
+
+**Library send, fixed in dev.22:** it offers SpectrumDeck for Spectrum games and opens its send review (a copy beside
+the game list never shows); the core choice had never appeared (cores were asked for before the card was known to be
+connected); a plain send names its folders. The owner's first send went to `Assets/zxspectrum/common/` on Pock
+(Manic Miner, Macadam Bumper; left there). They also deleted `Assets/spectrumdeck/common/Manic Miner.tzx` from the
+core's files (backup verified in app data); that delete is not listed in Activity.
+
+**Covers on the Pock snapshot:** loading screens come out of 8 of its 17 game files, checked by eye (Auf Wiedersehen
+Monty, Chase H.Q., Cybernoid, F-16, Jack the Nipper, Space Crusade). Manic Miner's tape has none; whether the online
+box pictures have it has not been checked. Opening the games screen asks the online box art source, as Library does.
+
+**Pock dry run (2026-12-03, read only):** snapshot of its Spectrum folders in `../card-snapshots/pock-spectrum-2026-12-03`
+(47 files, SHA-256). Two faults found and fixed. Nothing has been written to the card.
+
+**Pocket pass (2026-12-03):** the owner sent from the app to `Pock`, tried it on the Pocket and reports it worked fine.
+Compared with the snapshot afterwards (read only): the 9 games already there are unchanged, 5 were added (14 in all,
+library generation 2 to 3), the new files are byte copies of the originals, Manic Miner and Macadam Bumper got covers,
+and the saved controls from before are unchanged inside `controls.sav`, which the Pocket has since added to. macOS
+left 7 `._` files beside what was written; the library does not list them.
+
+**Rework (same day, D-039):** SpectrumDeck was wired in by name; it now sits behind a manifest plus a
+`LibraryBackend`, the commands and screens are generic, and a made-up second plugin runs through them in the tests.
+Byte-for-byte check: the old and new code wrote the same two copied cards, and plan the same (nothing to send) for
+`Pock`, which was only read. All 35 browser suites pass. Test build `releases/dev-builds/0.9.0-dev.23`; it has not
+been used to send to a real card.
+
+**Next:** owner to read `docs/spectrumdeck/INTEROP_DRAFT.md`; decide on merging the branch into `main`.
+
+**Hazards:** only unconverted TZX tapes have been sent to a Pocket: converted files, other formats and a first-time
+send to an empty library are untried. The ZXInfo answer is read from its server source and has not been checked
+against the live service. Converted files are preferred over originals, including WAV guesses (marked untested; the
+user can choose another file). ZXInfo covers and player counts are not fetched.
+
+**Not built:** merging or splitting games by hand; a manual "convert" action when automatic conversion is off. Failed
+conversions are tried again on each refresh. Tapes that load through their own routines may give no loading screen.
+
+## Earlier (2026-12-01): Collapsible rail nav, Library 3-pane variant/art parity & Core ↔ Library Sync
 **State.** `origin/main` sits at `b377f7f`. Local `main` includes `8b0fb74` (Cores Save & Screenshot management actions), `4a49cf3` (Offline Intent queueing & auto-reconciliation, `D-032`), plus:
 - **Collapsible rail-type navigation (`App.svelte` / `NavTree.svelte` / `styles.css`):** Added `[data-testid="nav-rail-toggle"]` collapsing `#sidebar` smoothly (`244px ↔ 68px`, persisted via `tau.nav.railCollapsed`) into a compact icon rail while keeping quick card switching cleanly positioned beside the rail.
 - **3-pane Library with searchable Systems nav, variant grouping, provider art & `GameView` parity (`LibraryView.svelte` / `gameVariants.ts`):** Added a sticky searchable Systems left-nav panel (`[data-testid="lib-systems-nav"]`), automatic base-title grouping (`primaryScore` ranking verified dumps cleanly ahead of hacks/fixes), windowed title list + lazy provider boxart/genres for 8,000+ ROM libraries, `GameArtworkPickerSheet` integration, and tabbed `GameView`-aligned details (`Overview`, `Variants`, `Media`, `Notes` synced via `gameNotesStore`, `Save data`, `Patcher`, `Layer-2 identity`).

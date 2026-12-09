@@ -487,7 +487,7 @@ fn parse_lynx_7800(bytes: &[u8]) -> Option<RomHeaderInfo> {
     }
     if bytes.len() >= 128 && &bytes[1..10] == b"ATARI7800" {
         return Some(RomHeaderInfo {
-            platform_id: Some("a7800".into()),
+            platform_id: Some("7800".into()),
             internal_id: None,
             internal_title: clean_ascii(&bytes[17..49]),
             maker_code: Some("Atari".into()),
@@ -770,12 +770,34 @@ fn parse_disc_serial(bytes: &[u8], hint: Option<&str>) -> Option<RomHeaderInfo> 
     None
 }
 
+/// Spectrum tape and snapshot files begin with their format's name. Tapes of other 8-bit machines use some of these
+/// formats too, but a file that says so in its first bytes is at least not something else.
+fn parse_spectrum_media(bytes: &[u8]) -> Option<RomHeaderInfo> {
+    let note = [
+        (&b"ZXTape!\x1a"[..], "TZX tape"),
+        (b"PZXT", "PZX tape"),
+        (b"ZXST", "SZX snapshot"),
+        (b"Compressed Square Wave\x1a", "CSW tape recording"),
+    ]
+    .into_iter()
+    .find(|(magic, _)| bytes.starts_with(magic))?
+    .1;
+    Some(RomHeaderInfo {
+        platform_id: Some("zxspectrum".into()),
+        format_note: Some(note.into()),
+        ..RomHeaderInfo::default()
+    })
+}
+
 /// Inspects raw ROM bytes (at least first 64 KiB recommended) and extracts internal ID,
 /// internal title, maker code, region, and platform classification when recognizable.
 pub fn inspect_rom_header(bytes: &[u8], platform_hint: Option<&str>) -> Option<RomHeaderInfo> {
     let hint = platform_hint.map(|s| s.trim().to_ascii_lowercase());
     let h = hint.as_deref();
 
+    if let Some(info) = parse_spectrum_media(bytes) {
+        return Some(info);
+    }
     if let Some(info) = parse_nes(bytes) {
         return Some(info);
     }
@@ -933,6 +955,21 @@ pub fn verify_rom_checksum(bytes: &[u8], platform_hint: Option<&str>) -> Option<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn spectrum_tape_and_snapshot_formats_are_told_by_their_first_bytes() {
+        for (bytes, note) in [
+            (&b"ZXTape!\x1a\x01\x14"[..], "TZX tape"),
+            (b"PZXT\x02\0\0\0", "PZX tape"),
+            (b"ZXST\x01\x04", "SZX snapshot"),
+            (b"Compressed Square Wave\x1a\x01", "CSW tape recording"),
+        ] {
+            let info = super::inspect_rom_header(bytes, None).unwrap();
+            assert_eq!(info.platform_id.as_deref(), Some("zxspectrum"));
+            assert_eq!(info.format_note.as_deref(), Some(note));
+        }
+        assert!(super::inspect_rom_header(b"ZXTape", None).is_none());
+    }
+
     use super::*;
 
     #[test]

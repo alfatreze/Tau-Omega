@@ -6,6 +6,9 @@
   import AddFilesSheet from './AddFilesSheet.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
   import LibraryPullModal from './LibraryPullModal.svelte';
+  import CardToLibraryModal from './CardToLibraryModal.svelte';
+  import { vaultCardMissingRoms } from './tau-api';
+  import type { CardMissingRom } from './generated';
   import { cardBindingStore } from './systemStore';
   import { showToast } from './toastStore';
   import { Badge, Button, Icon, Input, OverflowMenu, Select, ViewToggle } from '@ui';
@@ -56,6 +59,66 @@
   let picked: Record<string, string[]> = {};
   let artTarget: { platformId: string; platformName: string; romName: string } | null = null;
   let pullFolder: FolderListing | null = null;
+  let missingByFolder: Record<string, CardMissingRom[]> = {};
+  let dismissedMissingFolder: Record<string, string> = {};
+  let missingCheckSeq: Record<string, number> = {};
+  let syncToLibraryTarget: {
+    platformId: string;
+    platformName: string;
+    missingRoms: CardMissingRom[];
+  } | null = null;
+
+  const joinCardRel = (folderRel: string, entryRel: string) =>
+    folderRel ? `${folderRel.replace(/\/+$/, '')}/${entryRel.replace(/^\/+/, '')}` : entryRel;
+
+  const missingFor = (folderRel: string, map: Record<string, CardMissingRom[]>) =>
+    map[folderRel] ?? [];
+
+  async function checkMissingInCardFolders(cardPath: string, folders: FolderListing[]) {
+    if (!cardPath) {
+      missingByFolder = {};
+      return;
+    }
+    await Promise.all(
+      folders.map(async (f) => {
+        const key = f.folder.rel_path;
+        const gameEntries = f.entries.filter(isGameEntry);
+        if (!f.folder.platform || !gameEntries.length) {
+          if (key in missingByFolder) {
+            const next = { ...missingByFolder };
+            delete next[key];
+            missingByFolder = next;
+          }
+          return;
+        }
+        const seq = (missingCheckSeq[key] ?? 0) + 1;
+        missingCheckSeq[key] = seq;
+        try {
+          const missing = await vaultCardMissingRoms(
+            cardPath,
+            f.folder.platform,
+            gameEntries.map((e) => ({
+              name: e.name,
+              card_rel_path: joinCardRel(f.folder.rel_path, e.rel_path),
+              folder_rel: f.folder.rel_path,
+              bytes: e.bytes,
+              kind: e.kind,
+              modified: e.modified,
+            })),
+          );
+          if (missingCheckSeq[key] !== seq) return;
+          missingByFolder = { ...missingByFolder, [key]: missing };
+        } catch {
+          if (missingCheckSeq[key] !== seq) return;
+          if (key in missingByFolder) {
+            const next = { ...missingByFolder };
+            delete next[key];
+            missingByFolder = next;
+          }
+        }
+      }),
+    );
+  }
 
   const isGameEntry = (item: FileEntry) =>
     item.kind === 'Rom' || item.kind === 'Disk' || item.kind === 'Tape';
@@ -105,6 +168,7 @@
     const romNames = f.entries.filter(isGameEntry).map((e) => e.name);
     if (romNames.length) void requestGameGenres(f.folder.platform, romNames);
   }
+  $: void checkMissingInCardFolders(card, assets);
 
   const zoneId = (f: FolderListing) => `${f.folder.role}:${f.folder.platform}`;
   const dest = (f: FolderListing): AddDestination =>
@@ -349,6 +413,21 @@
           <ViewToggle value={$coreFilesViewMode} onChange={(v) => coreFilesViewMode.set(v)} />
         {/if}
         <span class="cf-actions">
+          {#if card && f.folder.platform && missingFor(f.folder.rel_path, missingByFolder).length}
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="cf-sync-to-library-btn"
+              on:click={() =>
+                (syncToLibraryTarget = {
+                  platformId: f.folder.platform,
+                  platformName: f.folder.label || f.folder.platform,
+                  missingRoms: missingFor(f.folder.rel_path, missingByFolder),
+                })}
+            >
+              Sync to Library…
+            </Button>
+          {/if}
           {#if card && f.folder.platform}
             <Button variant="ghost" size="sm" data-testid="cf-pull-library-btn" on:click={() => (pullFolder = f)}>
               Pull from Library…
@@ -362,6 +441,43 @@
           {/if}
         </span>
       </div>
+
+      {#if card && f.folder.platform && missingFor(f.folder.rel_path, missingByFolder).length && dismissedMissingFolder[f.folder.rel_path] !== `${card}:${missingFor(f.folder.rel_path, missingByFolder).length}`}
+        {@const missingList = missingFor(f.folder.rel_path, missingByFolder)}
+        <div class="cf-pull-banner" role="region" aria-label={`ROMs in ${f.folder.label} not in library`} data-testid="cf-card-only-banner">
+          <div class="cf-pull-copy">
+            <strong>
+              {missingList.length} {missingList.length === 1 ? 'ROM' : 'ROMs'} on this card {missingList.length === 1 ? 'is' : 'are'} not in your library.
+            </strong>
+            <span>Review and select files to copy safely into Tau Omega.</span>
+          </div>
+          <div class="cf-pull-actions">
+            <Button
+              variant="primary"
+              size="sm"
+              on:click={() =>
+                (syncToLibraryTarget = {
+                  platformId: f.folder.platform,
+                  platformName: f.folder.label || f.folder.platform,
+                  missingRoms: missingList,
+                })}
+            >
+              Review &amp; sync to library…
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              on:click={() =>
+                (dismissedMissingFolder = {
+                  ...dismissedMissingFolder,
+                  [f.folder.rel_path]: `${card}:${missingList.length}`,
+                })}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      {/if}
 
       {#if f.entries.length}
 
@@ -654,6 +770,22 @@
   />
 {/if}
 
+{#if syncToLibraryTarget && card}
+  <CardToLibraryModal
+    mode="core"
+    {card}
+    platformId={syncToLibraryTarget.platformId}
+    platformName={syncToLibraryTarget.platformName}
+    missingRoms={syncToLibraryTarget.missingRoms}
+    onClose={() => (syncToLibraryTarget = null)}
+    onSynced={() => {
+      syncToLibraryTarget = null;
+      void checkMissingInCardFolders(card, assets);
+      changed();
+    }}
+  />
+{/if}
+
 <style>
   .cf{display:grid;gap:16px;position:relative}
   .cf-need{border:1px solid var(--warn-border);background:var(--warn-bg);border-radius:11px;padding:12px 14px}.cf-need h3{margin:0 0 6px;font-size:13px;color:var(--warn-text)}
@@ -715,4 +847,7 @@
   code{font-size:11.5px;background:var(--bg-input);border-radius:5px;padding:1px 5px}
   @media(max-width:760px){.cf-tools{flex-wrap:wrap}}
   @media(max-width:720px){.cf-date{display:none}}
+  .cf-pull-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;margin:0 0 12px;padding:10px 13px;border:1px solid color-mix(in srgb,var(--accent) 42%,var(--border));border-radius:10px;background:var(--accent-soft-bg)}
+  .cf-pull-copy{display:flex;flex-direction:column;gap:2px;font-size:12.5px;min-width:0}.cf-pull-copy strong{color:var(--text)}.cf-pull-copy span{color:var(--text-muted)}
+  .cf-pull-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none}
 </style>

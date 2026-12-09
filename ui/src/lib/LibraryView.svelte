@@ -34,6 +34,7 @@
   import LibraryPlatformDetail from './LibraryPlatformDetail.svelte';
   import LibraryCollectionsView from './LibraryCollectionsView.svelte';
   import LibraryFilesView from './LibraryFilesView.svelte';
+  import ImportReview from './ImportReview.svelte';
   import {
     ALL_CATALOG_PLATFORMS,
     normalizePlatformIdForCoreMatch,
@@ -130,6 +131,8 @@
   }
 
   let showRommForm = false;
+  /** Open from first-time setup; kept outside it, since a first import ends the setup screen. */
+  let importOpen = false;
   let rommName = 'Home RomM';
   let rommUrl = '';
   let rommUser = '';
@@ -218,7 +221,7 @@
   }
 
   function startPostSyncCoverSweep(vaultRows: VaultItemRecord[]) {
-    const topGames = vaultRows.filter((it) => !it.parent_rel_path && it.platform_id && it.is_recognized !== false);
+    const topGames = vaultRows.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
     if (!topGames.length) return;
     const grouped = groupGameEntries(
       topGames.map((it) => {
@@ -289,28 +292,44 @@
     }
   }
 
-  async function scanSource(src: LibrarySourceConfig | null) {
-    if (!src) return;
+  const scanSource = (src: LibrarySourceConfig | null) => scanFolders(src ? [src] : []);
+
+  const rescanAll = () => scanFolders(sources.filter((s) => s.kind === 'local_vault' && s.enabled));
+
+  async function scanFolders(folders: LibrarySourceConfig[]) {
+    if (!folders.length || $activeVaultScan.running) return;
     notice = '';
-    const scanned = await startVaultScan(src, computeHashes, async () => {
-      await loadAll();
-    });
-    if (scanned) {
+    let count = 0;
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const src of folders) {
+      const scanned = await startVaultScan(src, computeHashes, async () => {
+        await loadAll();
+      });
+      if (scanned) {
+        count += scanned.length;
+        done.push(src.id);
+      } else if ($activeVaultScan.cancelled) {
+        notice = 'Scan cancelled.';
+        return;
+      } else if ($activeVaultScan.error) {
+        failed.push(folders.length > 1 ? `${src.name}: ${$activeVaultScan.error}` : $activeVaultScan.error);
+      }
+    }
+    const parts: string[] = [];
+    if (done.length) {
       startPostSyncCoverSweep(items);
       const dups = findVaultDuplicates(items);
       postScanDuplicateBanner = dups.groupCount > 0 ? dups : null;
-      notice =
-        dups.groupCount > 0
-          ? `Scanned ${scanned.length} item${scanned.length === 1 ? '' : 's'} into your library · Found ${dups.groupCount} duplicate group${dups.groupCount === 1 ? '' : 's'}.`
-          : `Scanned ${scanned.length} item${scanned.length === 1 ? '' : 's'} into your library.`;
+      const from = folders.length > 1 ? ` from ${done.length} folder${done.length === 1 ? '' : 's'}` : '';
+      const found = dups.groupCount > 0 ? ` · Found ${dups.groupCount} duplicate group${dups.groupCount === 1 ? '' : 's'}` : '';
+      parts.push(`Scanned ${count} item${count === 1 ? '' : 's'}${from} into your library${found}.`);
       if (enricherConfig?.run_after_scan) {
-        void runEnrichPass(src.id);
+        void runEnrichPass(done.length === 1 ? done[0] : null);
       }
-    } else if ($activeVaultScan.cancelled) {
-      notice = 'Scan cancelled.';
-    } else if ($activeVaultScan.error) {
-      notice = `Scan failed: ${$activeVaultScan.error}`;
     }
+    if (failed.length) parts.push(`Scan failed: ${failed.join(' · ')}`);
+    notice = parts.join(' ');
   }
 
   async function runEnrichPass(sourceId: string | null = null) {
@@ -380,10 +399,10 @@
   $: vaultByKey = new Map(items.map((it) => [`${it.source_id}:${it.rel_path}`, it]));
   $: modMetaByKey = new Map(modMetadataList.map((m) => [`${m.source_id}:${m.rel_path}`, m]));
 
-  $: unrecognizedCount = items.filter((it) => !it.is_recognized || !it.platform_id).length;
+  $: unrecognizedCount = items.filter((it) => !it.system_file && (!it.is_recognized || !it.platform_id)).length;
   $: duplicateSummary = findVaultDuplicates(items);
 
-  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && it.platform_id && it.is_recognized !== false);
+  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
   $: modItems = items.filter((it) => !!it.parent_rel_path);
 
   $: allGroupedTitles = groupGameEntries(
@@ -640,6 +659,17 @@
           </div>
         </article>
 
+        <article class="setup-card" data-testid="setup-import-card">
+          <div class="setup-card-icon"><Icon name="download-simple" size={22} /></div>
+          <div class="setup-card-body">
+            <h2>Import into a new library</h2>
+            <p>For a mixed folder: see what Omega finds, choose what comes in, then copy, move or leave the files in place.</p>
+          </div>
+          <div class="setup-card-actions">
+            <Button variant="secondary" size="md" on:click={() => (importOpen = true)}>Import files…</Button>
+          </div>
+        </article>
+
         <article class="setup-card" data-testid="setup-romm-card">
           <div class="setup-card-icon"><Icon name="desktop-tower" size={22} /></div>
           <div class="setup-card-body">
@@ -772,7 +802,7 @@
       {primaryLocalSource}
       scanning={$activeVaultScan.running}
       onBack={() => { selectedPlatformId = ''; selectedInitialGroupKey = ''; }}
-      onRescan={() => scanSource(primaryLocalSource)}
+      onRescan={rescanAll}
       onOpenSettings={openLibrarySettings}
       onChanged={loadAll}
       onNotice={(msg) => (notice = msg)}
@@ -787,7 +817,7 @@
       </div>
       <div class="libv-actions">
         {#if primaryLocalSource}
-          <Button variant="secondary" on:click={() => scanSource(primaryLocalSource)} disabled={$activeVaultScan.running}>
+          <Button variant="secondary" on:click={rescanAll} disabled={$activeVaultScan.running}>
             <Icon name="hard-drive" size={14} />
             {$activeVaultScan.running ? 'Scanning…' : 'Rescan'}
           </Button>
@@ -989,6 +1019,10 @@
     {/if}
   {/if}
 </section>
+
+{#if importOpen}
+  <ImportReview startNewLibrary onChanged={loadAll} onClose={() => (importOpen = false)} />
+{/if}
 
 <style>
   .libv { display: flex; flex-direction: column; gap: 18px; }

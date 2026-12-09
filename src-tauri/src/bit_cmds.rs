@@ -11,9 +11,13 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tau_core::{catalog::CatalogCore, device::DeviceKind};
+use tau_core::{
+    catalog::{Catalog, CatalogCore, Filter, Sort},
+    device::DeviceKind,
+};
 use tau_host::secrets::SecretStore;
 use tau_engine::{
+    layout::{DestRequest, library_dest},
     bit_ai::{
         BitActionKind, BitActionPlan, BitChatResponse, BitCollectionDraft,
         BitConfig, BitConnectionTestResult, BitMatchedGame, BitMessage,
@@ -401,11 +405,13 @@ pub fn bit_queue_to_card(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.rom", item.title));
-        let norm_plat = normalize_platform_id(item.platform_id.as_deref().unwrap_or("other"));
-        let raw_dest = match target_id.as_str() {
-            "gamebub" => format!("roms/{norm_plat}/{filename}"),
-            "dspico" => format!("Games/{filename}"),
-            _ => format!("Assets/{norm_plat}/common/{filename}"),
+        let Some(raw_dest) = library_dest(&DestRequest {
+            hardware_id: &target_id,
+            item_platform: item.platform_id.as_deref(),
+            file_name: &filename,
+            ..DestRequest::default()
+        }) else {
+            continue;
         };
         let Ok(clean_dest) = validate_intent_dest_rel(&raw_dest) else {
             continue;
@@ -468,6 +474,8 @@ fn build_action_plan(
                 collection_draft: None,
                 trash_count: None,
                 enricher_summary: None,
+                compare_core_ids: Vec::new(),
+                compare_platform_name: None,
                 warnings: Vec::new(),
             }),
             intent.reply.clone(),
@@ -496,6 +504,8 @@ fn build_action_plan(
                     collection_draft: None,
                     trash_count: Some(count),
                     enricher_summary: None,
+                    compare_core_ids: Vec::new(),
+                    compare_platform_name: None,
                     warnings: Vec::new(),
                 }),
                 msg,
@@ -520,6 +530,8 @@ fn build_action_plan(
                     collection_draft: None,
                     trash_count: None,
                     enricher_summary: Some(summary.clone()),
+                    compare_core_ids: Vec::new(),
+                    compare_platform_name: None,
                     warnings: Vec::new(),
                 }),
                 format!("Ready to run Auto-Enrichers. {summary}"),
@@ -576,11 +588,21 @@ fn build_action_plan(
                     collection_draft: Some(draft),
                     trash_count: None,
                     enricher_summary: None,
+                    compare_core_ids: Vec::new(),
+                    compare_platform_name: None,
                     warnings: Vec::new(),
                 }),
                 reply,
             ))
         }
+        BitActionKind::CompareCores => build_compare_cores_plan(
+            app,
+            intent,
+            all_items,
+            bindings,
+            active_card,
+            active_device,
+        ),
         BitActionKind::SearchOnly | BitActionKind::AddToCard => {
             let mut matches = match_vault_games(all_items, intent, max_results);
             if intent.kind == BitActionKind::SearchOnly {
@@ -616,6 +638,8 @@ fn build_action_plan(
                         collection_draft: None,
                         trash_count: None,
                         enricher_summary: None,
+                        compare_core_ids: Vec::new(),
+                        compare_platform_name: None,
                         warnings: Vec::new(),
                     }),
                     reply,
@@ -652,6 +676,8 @@ fn build_action_plan(
                         collection_draft: None,
                         trash_count: None,
                         enricher_summary: None,
+                        compare_core_ids: Vec::new(),
+                        compare_platform_name: None,
                         warnings,
                     }),
                     format!(
@@ -665,6 +691,18 @@ fn build_action_plan(
                 &target,
                 &mut matches,
             );
+            let (compare_core_ids, compare_platform_name) = missing_cores
+                .iter()
+                .find(|mc| !mc.alternatives.is_empty())
+                .map(|mc| {
+                    let mut ids = Vec::with_capacity(4);
+                    ids.push(mc.recommended.id.clone());
+                    for alt in mc.alternatives.iter().take(3) {
+                        ids.push(alt.id.clone());
+                    }
+                    (ids, Some(mc.platform_name.clone()))
+                })
+                .unwrap_or_else(|| (Vec::new(), None));
 
             let supported_count = matches.iter().filter(|g| g.supported_on_target).count();
             let total_matches = matches.len();
@@ -714,6 +752,8 @@ fn build_action_plan(
                     collection_draft: None,
                     trash_count: None,
                     enricher_summary: None,
+                    compare_core_ids,
+                    compare_platform_name,
                     warnings,
                 }),
                 reply_parts.join(" "),
@@ -811,7 +851,7 @@ fn match_vault_games(
     let plat_filter: BTreeSet<String> = intent
         .platform_ids
         .iter()
-        .map(|p| normalize_platform_id(p))
+        .map(|p| platforms::canonical_id(p))
         .collect();
 
     let mut matched: Vec<BitMatchedGame> = Vec::new();
@@ -826,7 +866,7 @@ fn match_vault_games(
             continue;
         }
 
-        let norm_plat = normalize_platform_id(it.platform_id.as_deref().unwrap_or("other"));
+        let norm_plat = platforms::canonical_id(it.platform_id.as_deref().unwrap_or("other"));
         if !plat_filter.is_empty() && !plat_filter.contains(&norm_plat) {
             continue;
         }
@@ -961,7 +1001,7 @@ fn inspect_cores_for_matches(
         let view = tau_core::gamebub::inspect_card(Path::new(&target.card_key));
         let mut set = BTreeSet::new();
         for c in view.cores {
-            let cid = normalize_platform_id(
+            let cid = platforms::canonical_id(
                 c.core
                     .id
                     .strip_prefix("gamebub-")
@@ -977,12 +1017,12 @@ fn inspect_cores_for_matches(
                 for node in nodes {
                     let enabled_count = node.cores.iter().filter(|c| !c.disabled).count();
                     if enabled_count > 0 {
-                        set.insert(normalize_platform_id(&node.platform.id));
+                        set.insert(platforms::canonical_id(&node.platform.id));
                         for core in &node.cores {
                             if !core.disabled {
-                                set.insert(normalize_platform_id(&core.platform));
+                                set.insert(platforms::canonical_id(&core.platform));
                                 for p in &core.platforms {
-                                    set.insert(normalize_platform_id(p));
+                                    set.insert(platforms::canonical_id(p));
                                 }
                             }
                         }
@@ -1047,23 +1087,7 @@ fn inspect_cores_for_matches(
 
         let inputs: Vec<CoreRankingInput<'_>> = matching_cores
             .iter()
-            .map(|c| CoreRankingInput {
-                id: c.id.as_str(),
-                name: c.name.as_str(),
-                author: c.author.as_str(),
-                version: c.version.as_str(),
-                requires_license: c.requires_license,
-                license_filename: (!c.license_filename.is_empty())
-                    .then_some(c.license_filename.as_str()),
-                firmware_required: !c.firmware_required.trim().is_empty(),
-                dock_supported: c.dock_supported.unwrap_or(false),
-                sleep_supported: c.sleep_supported.unwrap_or(false),
-                replaces: c.replaces.first().map(String::as_str),
-                is_official_or_flagship: c.author.eq_ignore_ascii_case("spiritualized")
-                    || c.author.eq_ignore_ascii_case("agg23")
-                    || c.author.to_ascii_lowercase().contains("game bub")
-                    || c.id.to_ascii_lowercase().contains("official"),
-            })
+            .map(|c| core_to_ranking_input(c))
             .collect();
 
         if let Some((recommended, alternatives)) = rank_cores_for_platform(&inputs) {
@@ -1109,39 +1133,268 @@ fn inspect_cores_for_matches(
     )
 }
 
+fn core_to_ranking_input(c: &CatalogCore) -> CoreRankingInput<'_> {
+    CoreRankingInput {
+        id: c.id.as_str(),
+        name: c.name.as_str(),
+        author: c.author.as_str(),
+        version: c.version.as_str(),
+        requires_license: c.requires_license,
+        license_filename: (!c.license_filename.is_empty()).then_some(c.license_filename.as_str()),
+        bios_required: c.assets.iter().any(|a| !a.filename.trim().is_empty()),
+        dock_supported: c.dock_supported.unwrap_or(false),
+        sleep_supported: c.sleep_supported.unwrap_or(false),
+        replaces: c.replaces.first().map(String::as_str),
+        release_date: (!c.release_date.trim().is_empty()).then_some(c.release_date.as_str()),
+        extra_features_count: u32::from(c.link_port.unwrap_or(false)),
+    }
+}
+
+fn normalize_catalog_platform(raw: &str) -> String {
+    let canon = platforms::canonical_id(raw);
+    if canon == "spectrum" {
+        "zxspectrum".to_string()
+    } else {
+        canon
+    }
+}
+
 fn catalog_core_matches_platform(core: &CatalogCore, norm_plat: &str) -> bool {
+    let target = normalize_catalog_platform(norm_plat);
     if !core.platform_id.trim().is_empty()
-        && normalize_platform_id(&core.platform_id) == norm_plat
+        && normalize_catalog_platform(&core.platform_id) == target
     {
         return true;
     }
     let id_tail = core.id.rsplit('.').next().unwrap_or(&core.id);
-    normalize_platform_id(id_tail) == norm_plat
+    normalize_catalog_platform(id_tail) == target
 }
 
-fn normalize_platform_id(raw: &str) -> String {
-    let lc = raw.trim().to_ascii_lowercase();
-    match lc.as_str() {
-        "gameboy" => "gb".to_string(),
-        "gameboycolor" => "gbc".to_string(),
-        "gameboyadvance" => "gba".to_string(),
-        "supernintendo" | "sfc" => "snes".to_string(),
-        "famicom" => "nes".to_string(),
-        "megadrive" | "md" => "genesis".to_string(),
-        "tg16" | "pcengine" => "pce".to_string(),
-        "gamegear" => "gg".to_string(),
-        "mastersystem" => "sms".to_string(),
-        "ngpc" => "ngp".to_string(),
-        "wsc" => "ws".to_string(),
-        "nintendo ds" => "nds".to_string(),
-        _ => {
-            if let Some(spec) = platforms::find(&lc) {
-                spec.id.to_string()
-            } else {
-                lc
+struct PreparedCompareSelection {
+    platform_id: String,
+    platform_name: String,
+    missing_core: BitMissingCore,
+    compare_ids: Vec<String>,
+}
+
+fn prepare_compare_selection(
+    catalog: &Catalog,
+    target_kind: DeviceKind,
+    platform_ids: &[String],
+    query: &str,
+    all_items: &[VaultItemRecord],
+) -> Option<PreparedCompareSelection> {
+    let norm_plats: Vec<String> = platform_ids
+        .iter()
+        .map(|p| normalize_catalog_platform(p))
+        .filter(|p| !p.is_empty())
+        .collect();
+
+    let matching_cores: Vec<&CatalogCore> = if !norm_plats.is_empty() {
+        catalog
+            .cores
+            .iter()
+            .filter(|c| {
+                c.device == target_kind
+                    && norm_plats
+                        .iter()
+                        .any(|p| catalog_core_matches_platform(c, p))
+            })
+            .collect()
+    } else if !query.trim().is_empty() {
+        catalog
+            .search(
+                &Filter {
+                    query: query.trim().to_string(),
+                    ..Default::default()
+                },
+                Sort::Newest,
+            )
+            .into_iter()
+            .filter(|c| c.device == target_kind)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    if matching_cores.is_empty() {
+        return None;
+    }
+
+    let primary_pid = norm_plats
+        .first()
+        .cloned()
+        .unwrap_or_else(|| normalize_catalog_platform(&matching_cores[0].platform_id));
+    let platform_name = platforms::find(&primary_pid)
+        .map(|p| p.name.to_string())
+        .or_else(|| {
+            (!matching_cores[0].category.is_empty()).then(|| matching_cores[0].category.clone())
+        })
+        .unwrap_or_else(|| primary_pid.to_ascii_uppercase());
+
+    let inputs: Vec<CoreRankingInput<'_>> = matching_cores
+        .iter()
+        .map(|c| core_to_ranking_input(c))
+        .collect();
+    let (recommended, alternatives) = rank_cores_for_platform(&inputs)?;
+
+    let mut compare_ids = Vec::with_capacity(4);
+    compare_ids.push(recommended.id.clone());
+    for alt in alternatives.iter().take(3) {
+        compare_ids.push(alt.id.clone());
+    }
+
+    let affected_game_count = all_items
+        .iter()
+        .filter(|it| {
+            it.platform_id
+                .as_deref()
+                .is_some_and(|p| normalize_catalog_platform(p) == primary_pid)
+        })
+        .count() as u32;
+
+    Some(PreparedCompareSelection {
+        platform_id: primary_pid.clone(),
+        platform_name: platform_name.clone(),
+        missing_core: BitMissingCore {
+            platform_id: primary_pid,
+            platform_name,
+            affected_game_count,
+            recommended,
+            alternatives,
+            install_selected: true,
+        },
+        compare_ids,
+    })
+}
+
+fn build_compare_cores_plan(
+    app: &tauri::AppHandle,
+    intent: &BitParsedIntent,
+    all_items: &[VaultItemRecord],
+    bindings: &[CardBindingRecord],
+    active_card: Option<&str>,
+    active_device: Option<&str>,
+) -> Result<(Option<BitActionPlan>, String), TauError> {
+    let target_id = intent
+        .target_hint
+        .as_deref()
+        .or(active_device)
+        .map(normalize_target_id)
+        .unwrap_or_else(|| "pocket".to_string());
+    let target_kind = if target_id == "gamebub" {
+        DeviceKind::GameBub
+    } else {
+        DeviceKind::AnaloguePocket
+    };
+    let resolved_target = resolve_target_card(
+        intent.target_hint.as_deref(),
+        active_card,
+        active_device,
+        bindings,
+    );
+
+    let catalog = match crate::marketplace_cmds::full_catalog(app, false) {
+        Ok(res) => res.catalog,
+        Err(e) => {
+            return Ok((
+                None,
+                format!(
+                    "I couldn't load the Marketplace catalog to compare cores ({}). Try opening Marketplace online once.",
+                    e.message
+                ),
+            ));
+        }
+    };
+
+    let Some(prepared) = prepare_compare_selection(
+        &catalog,
+        target_kind,
+        &intent.platform_ids,
+        &intent.query,
+        all_items,
+    ) else {
+        return Ok((
+            None,
+            "I couldn't find matching cores for that system or game. Try asking for a platform like GBA, SNES, NES, GB, GBC, Genesis, or a specific arcade game.".to_string(),
+        ));
+    };
+
+    let mc = &prepared.missing_core;
+    let rec = &mc.recommended;
+    let pname = &prepared.platform_name;
+    let compare_count = prepared.compare_ids.len();
+
+    let mut reply_parts = vec![format!(
+        "Top pick for {}: {} by {} (v{}) — {}.",
+        pname, rec.name, rec.author, rec.version, rec.reason
+    )];
+
+    if compare_count >= 2 {
+        if let Ok(compare_resp) = crate::marketplace_cmds::compare_cores_inner(
+            app,
+            prepared.compare_ids.clone(),
+            false,
+        ) {
+            let summary = crate::marketplace_cmds::synthesize_offline_summary(&compare_resp);
+            reply_parts.push(format!(
+                "Key differences across {} {} cores:\n{}",
+                compare_resp.cores.len(),
+                pname,
+                summary
+            ));
+        } else {
+            let alt_names: Vec<String> = mc
+                .alternatives
+                .iter()
+                .take(3)
+                .map(|a| format!("{} (v{})", a.id, a.version))
+                .collect();
+            if !alt_names.is_empty() {
+                reply_parts.push(format!("Other options: {}.", alt_names.join(", ")));
             }
         }
+        reply_parts.push(
+            "Open the side-by-side comparison below to inspect BIOS, RTC, display modes, menu options, and release notes."
+                .to_string(),
+        );
     }
+
+    let summary = if compare_count >= 2 {
+        format!("Compare {compare_count} {pname} cores")
+    } else {
+        format!("{pname} core details")
+    };
+    let plan_query = if intent.query.trim().is_empty() {
+        prepared.platform_id.clone()
+    } else {
+        intent.query.clone()
+    };
+
+    Ok((
+        Some(BitActionPlan {
+            kind: BitActionKind::CompareCores,
+            summary,
+            query: plan_query,
+            target_card_id: resolved_target.as_ref().map(|t| t.card_key.clone()),
+            target_card_label: resolved_target.as_ref().map(|t| t.label.clone()),
+            target_device: Some(target_id),
+            matched_games: Vec::new(),
+            missing_cores: vec![prepared.missing_core],
+            unsupported_platforms: Vec::new(),
+            collection_draft: None,
+            trash_count: None,
+            enricher_summary: None,
+            compare_core_ids: if compare_count >= 2 {
+                prepared.compare_ids
+            } else {
+                Vec::new()
+            },
+            compare_platform_name: Some(prepared.platform_name),
+            warnings: Vec::new(),
+        }),
+        reply_parts.join("\n\n"),
+    ))
 }
 
 fn normalize_target_id(raw: &str) -> String {
@@ -1197,5 +1450,77 @@ fn summarize_targets(
         "No cards mounted or bound yet.".to_string()
     } else {
         parts.join("; ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_gba_core(id: &str, author: &str, version: &str, release_date: &str, link: bool) -> CatalogCore {
+        CatalogCore {
+            id: id.into(),
+            name: format!("GBA ({author})"),
+            author: author.into(),
+            platform_id: "gba".into(),
+            version: version.into(),
+            release_date: release_date.into(),
+            device: DeviceKind::AnaloguePocket,
+            link_port: Some(link),
+            sleep_supported: Some(true),
+            dock_supported: Some(true),
+            ..CatalogCore::default()
+        }
+    }
+
+    #[test]
+    fn prepare_compare_selection_ranks_and_collects_up_to_four_cores() {
+        let catalog = Catalog {
+            cores: vec![
+                sample_gba_core("Spiritualized.GBA", "Spiritualized", "1.2.0", "2022-08-29", false),
+                sample_gba_core("mincer_ray.GBA", "mincer_ray", "1.5.0", "2026-02-15", true),
+                sample_gba_core("BitBird.GBA", "BitBird", "0.9.0", "2026-01-10", true),
+                sample_gba_core("K3V.GBA", "K3V", "1.0.0", "2025-11-01", false),
+                sample_gba_core("extra.GBA", "Extra", "0.1.0", "2021-01-01", false),
+            ],
+        };
+        let items = vec![VaultItemRecord {
+            source_id: "src1".into(),
+            rel_path: "gba/Minish Cap.gba".into(),
+            platform_id: Some("gba".into()),
+            title: "Minish Cap".into(),
+            canonical_title: None,
+            region: Some("USA".into()),
+            bytes: 1024,
+            hash_method: None,
+            raw_crc32: None,
+            raw_sha256: Some("abc".into()),
+            normalized_crc32: None,
+            normalized_sha256: None,
+            dat_verified: false,
+            updated_at_unix: 0,
+            internal_id: None,
+            internal_title: None,
+            parent_rel_path: None,
+            mod_label: None,
+            is_recognized: true,
+            system_file: false,
+        }];
+
+        let sel = prepare_compare_selection(
+            &catalog,
+            DeviceKind::AnaloguePocket,
+            &["gba".to_string()],
+            "gba",
+            &items,
+        )
+        .expect("should build GBA compare selection");
+
+        assert_eq!(sel.platform_id, "gba");
+        assert_eq!(sel.platform_name, "Game Boy Advance");
+        assert_eq!(sel.compare_ids.len(), 4);
+        assert_eq!(sel.missing_core.recommended.id, "mincer_ray.GBA");
+        assert_eq!(sel.compare_ids[0], "mincer_ray.GBA");
+        assert_eq!(sel.missing_core.affected_game_count, 1);
     }
 }

@@ -22,7 +22,9 @@ pub fn execute_package_install(app: tauri::AppHandle,
     let zip_path = Path::new(&path);
     let card_root = Path::new(&card);
     let plan = tau_core::package::plan_install(zip_path, card_root)?;
-    tau_core::package::execute_install(zip_path, card_root, &plan, &confirmation)
+    let report = tau_core::package::execute_install(zip_path, card_root, &plan, &confirmation)?;
+    crate::jotego_cmds::auto_reapply(&app, card_root);
+    Ok(report)
 }
 
 /// Plans removing an installed core; re-inspects the card so the plan always

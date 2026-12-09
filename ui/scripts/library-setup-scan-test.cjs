@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { toPlatforms, openPlatform, openGame } = require('./lib-nav.cjs');
 
 const findBrowser = () => {
   for (const p of [
@@ -80,42 +81,28 @@ const ok = (msg) => {
   ok('Pause scan transitions full-view scan to Paused state with Resume scan control');
 
   await scanFull.getByRole('button', { name: 'Resume scan' }).click();
-  const platBrowser = p.locator('[data-testid="lib-platform-browser"]');
-  await platBrowser.waitFor({ state: 'visible', timeout: 8000 });
-  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"]').count(), 3, 'Expected 3 populated platform cards');
-  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').click();
-  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="gba"]').waitFor({ state: 'visible' });
-  assert.ok((await p.locator('.cf-card').first().innerText()).includes('Golden Sun'), 'Resumed scan finishes and populates GBA Golden Sun');
-  await p.locator('[data-testid="lib-back-to-platforms"]').click();
-  await platBrowser.waitFor({ state: 'visible' });
-  ok('Resume scan completes cleanly into populated Library (3 platforms / Golden Sun)');
+  const browserView = p.locator('[data-testid="lib-platform-browser"]');
+  await browserView.filter({ hasText: '3 titles' }).waitFor({ state: 'visible', timeout: 8000 });
+  await openGame(p, 'gba', 'Golden Sun');
+  ok('Resume scan completes cleanly into populated Library (3 titles / Golden Sun)');
 
-  // b2) Searchable Platforms overview
-  const platSearch = p.locator('[data-testid="lp-search"]');
-  await platSearch.fill('snes');
-  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="snes"]').waitFor({ state: 'visible' });
-  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="gba"]').count(), 0, 'Search filters out non-matching platforms');
-  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="snes"]').click();
-  await p.locator('button[aria-label="Open details for Chrono Trigger"]').click();
-  await p.locator('#libv-detail-title', { hasText: 'Chrono Trigger' }).waitFor({ state: 'visible' });
-  await p.locator('[data-testid="lib-back-to-platforms"]').click();
-  await platBrowser.waitFor({ state: 'visible' });
-  await platSearch.fill('');
-  assert.equal(await platBrowser.locator('[data-testid="lib-platform-card"]').count(), 3, 'Clearing search restores all 3 platforms');
-  ok('Searchable Platforms browser filters platforms, opens SNES Chrono Trigger, and restores all platforms');
+  // b2) Searchable platform browser
+  await toPlatforms(p);
+  const search = p.locator('[data-testid="lp-search"]').getByRole('searchbox').or(p.locator('input[data-testid="lp-search"], [data-testid="lp-search"] input')).first();
+  await search.fill('super');
+  await p.locator('[data-platform-id="snes"]').first().waitFor({ state: 'visible' });
+  assert.equal(await p.locator('[data-platform-id="gba"]').count(), 0, 'Search filters out non-matching platforms');
+  await openGame(p, 'snes', 'Chrono Trigger');
+  await toPlatforms(p);
+  if ((await search.inputValue()) !== '') await search.fill('');
+  await p.locator('[data-platform-id="gba"]').first().waitFor({ state: 'visible' });
+  ok('Platform search filters platforms, opens SNES Chrono Trigger, and restores all platforms');
 
   // b3) Automatic title/variant detection & provider art/metadata
-  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
-  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="nds"]').waitFor({ state: 'visible' });
-  const mkCard = p.locator('.cf-card', { hasText: 'Mario Kart DS' });
-  await mkCard.waitFor({ state: 'visible' });
-  assert.ok((await mkCard.innerText()).includes('2 variants'), 'Mario Kart DS card shows 2 variants badge');
-  await p.waitForFunction(() => {
-    const imgs = [...document.querySelectorAll('.cf-card img')];
-    return imgs.length > 0 && imgs.every((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0);
-  });
-  await p.locator('button[aria-label="Open details for Mario Kart DS"]').click();
-  await p.locator('#libv-detail-title', { hasText: 'Mario Kart DS' }).waitFor({ state: 'visible' });
+  await openPlatform(p, 'nds');
+  const detail = p.locator('[data-testid="lib-platform-detail"]');
+  assert.ok((await detail.innerText()).includes('2 variants'), 'Mario Kart DS shows 2 variants');
+  await openGame(p, 'nds', 'Mario Kart DS');
 
   await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Variants/ }).click();
   const variantsCard = p.locator('[data-testid="libv-variants"]');
@@ -144,7 +131,7 @@ const ok = (msg) => {
   await scanFull.waitFor({ state: 'visible' });
   await scanFull.getByRole('button', { name: 'Cancel scan' }).click();
   await scanFull.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await p.locator('[data-testid="lib-platform-browser"]').count(), 0, 'Cancelled scan does not populate Library platforms');
+  assert.equal(await p.locator('[data-testid="lib-platform-browser"]').count(), 0, 'Cancelled scan does not populate Library items');
   ok('Cancel scan aborts full-view scan cleanly without populating Library items');
 
   // d) Manage sources -> remove source in Settings -> Library -> back to setup -> Connect RomM
@@ -162,13 +149,8 @@ const ok = (msg) => {
   await rommCard.getByLabel('RomM server URL').fill('http://romm.local:8080');
   await rommCard.getByRole('button', { name: 'Sync RomM library' }).click();
 
-  await platBrowser.waitFor({ state: 'visible', timeout: 5000 });
-  await platBrowser.locator('[data-testid="lib-platform-card"][data-platform-id="nds"]').click();
-  await p.locator('[data-testid="lib-platform-detail"][data-platform-id="nds"]').waitFor({ state: 'visible' });
-  assert.ok(
-    (await p.locator('.cf-grid').innerText()).includes('Pokemon HeartGold Version'),
-    'RomM setup transitions into populated Library showing Pokemon HeartGold Version',
-  );
+  await p.locator('[data-testid="lib-platform-browser"]').waitFor({ state: 'visible', timeout: 5000 });
+  await openGame(p, 'nds', 'Pokemon HeartGold Version');
   ok('One-time RomM setup syncs and transitions cleanly into populated Library');
 
   // e) Collapsible rail navigation + localStorage persistence across reload

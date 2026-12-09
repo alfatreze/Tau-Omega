@@ -7,7 +7,9 @@ description = "Capability-scoped metadata/artwork providers and pluggable Librar
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 tau-engine = { path = "../tau-engine", features = ["serde"] }
+tau-modules = { path = "../tau-modules" }
 
 [lints]
 workspace = true

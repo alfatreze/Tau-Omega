@@ -3,6 +3,8 @@
  * for the Library Platform Browser and Systems navigation.
  */
 
+import ALIASES from './generated/platformAliases.json';
+
 export type PlatformCategory = 'Handheld' | 'Console' | 'Computer' | 'Arcade' | 'Other';
 
 export interface PlatformMeta {
@@ -27,9 +29,8 @@ const CATALOG_LIST: PlatformMeta[] = [
   { id: 'lynx', name: 'Atari Lynx', shortName: 'Lynx', manufacturer: 'Atari', category: 'Handheld', year: 1989, aliases: ['atarilynx'] },
   { id: 'ngp', name: 'Neo Geo Pocket', shortName: 'NGP', manufacturer: 'SNK', category: 'Handheld', year: 1998, aliases: [] },
   { id: 'ngpc', name: 'Neo Geo Pocket Color', shortName: 'NGPC', manufacturer: 'SNK', category: 'Handheld', year: 1999, aliases: [] },
-  { id: 'ws', name: 'WonderSwan', shortName: 'WS', manufacturer: 'Bandai', category: 'Handheld', year: 1999, aliases: [] },
-  { id: 'wsc', name: 'WonderSwan Color', shortName: 'WSC', manufacturer: 'Bandai', category: 'Handheld', year: 2000, aliases: [] },
-  { id: 'vb', name: 'Virtual Boy', shortName: 'VB', manufacturer: 'Nintendo', category: 'Handheld', year: 1995, aliases: ['virtualboy'] },
+  { id: 'wonderswan', name: 'WonderSwan', shortName: 'WS', manufacturer: 'Bandai', category: 'Handheld', year: 1999, aliases: ['ws', 'wsc'] },
+  { id: 'virtualboy', name: 'Virtual Boy', shortName: 'VB', manufacturer: 'Nintendo', category: 'Handheld', year: 1995, aliases: ['vb'] },
   { id: 'poke_mini', name: 'Pokémon Mini', shortName: 'Mini', manufacturer: 'Nintendo', category: 'Handheld', year: 2001, aliases: ['pokemini', 'pokemonmini'] },
   { id: 'gamate', name: 'Gamate', shortName: 'Gamate', manufacturer: 'Bit Corp', category: 'Handheld', year: 1990, aliases: [] },
   { id: 'supervision', name: 'Watara Supervision', shortName: 'Supervision', manufacturer: 'Watara', category: 'Handheld', year: 1992, aliases: ['watara'] },
@@ -43,16 +44,16 @@ const CATALOG_LIST: PlatformMeta[] = [
   { id: 'switch', name: 'Nintendo Switch', shortName: 'Switch', manufacturer: 'Nintendo', category: 'Console', year: 2017, aliases: ['nsw', 'nintendo switch', 'nintendoswitch'] },
   { id: 'genesis', name: 'Sega Mega Drive / Genesis', shortName: 'Genesis', manufacturer: 'Sega', category: 'Console', year: 1988, aliases: ['md', 'megadrive', 'mega drive'] },
   { id: 'sms', name: 'Sega Master System / Mark III', shortName: 'SMS', manufacturer: 'Sega', category: 'Console', year: 1985, aliases: ['master_system', 'master system', 'mark iii'] },
-  { id: 'segacd', name: 'Sega CD', shortName: 'Sega CD', manufacturer: 'Sega', category: 'Console', year: 1991, aliases: ['mega_cd', 'megacd'] },
+  { id: 'megacd', name: 'Sega CD', shortName: 'Sega CD', manufacturer: 'Sega', category: 'Console', year: 1991, aliases: ['mega_cd', 'segacd'] },
   { id: '32x', name: 'Sega 32X', shortName: '32X', manufacturer: 'Sega', category: 'Console', year: 1994, aliases: ['sega32x'] },
   { id: 'saturn', name: 'Sega Saturn', shortName: 'Saturn', manufacturer: 'Sega', category: 'Console', year: 1994, aliases: [] },
   { id: 'dreamcast', name: 'Sega Dreamcast', shortName: 'DC', manufacturer: 'Sega', category: 'Console', year: 1998, aliases: ['dc'] },
-  { id: 'ps1', name: 'PlayStation', shortName: 'PS1', manufacturer: 'Sony', category: 'Console', year: 1994, aliases: ['psx', 'ps'] },
+  { id: 'psx', name: 'PlayStation', shortName: 'PS1', manufacturer: 'Sony', category: 'Console', year: 1994, aliases: ['ps1', 'ps'] },
   { id: 'ps2', name: 'PlayStation 2', shortName: 'PS2', manufacturer: 'Sony', category: 'Console', year: 2000, aliases: ['playstation 2'] },
   { id: 'pce', name: 'PC Engine / TurboGrafx-16', shortName: 'PCE', manufacturer: 'NEC', category: 'Console', year: 1987, aliases: ['tg16', 'turbografx', 'pcecd', 'pce_cd'] },
-  { id: 'a2600', name: 'Atari 2600', shortName: '2600', manufacturer: 'Atari', category: 'Console', year: 1977, aliases: ['atari2600', '2600'] },
-  { id: 'a5200', name: 'Atari 5200', shortName: '5200', manufacturer: 'Atari', category: 'Console', year: 1982, aliases: ['atari5200', '5200'] },
-  { id: 'a7800', name: 'Atari 7800', shortName: '7800', manufacturer: 'Atari', category: 'Console', year: 1986, aliases: ['atari7800', '7800'] },
+  { id: '2600', name: 'Atari 2600', shortName: '2600', manufacturer: 'Atari', category: 'Console', year: 1977, aliases: ['atari2600', 'a2600'] },
+  { id: '5200', name: 'Atari 5200', shortName: '5200', manufacturer: 'Atari', category: 'Console', year: 1982, aliases: ['atari5200', 'a5200'] },
+  { id: '7800', name: 'Atari 7800', shortName: '7800', manufacturer: 'Atari', category: 'Console', year: 1986, aliases: ['atari7800', 'a7800'] },
   { id: 'intv', name: 'Intellivision', shortName: 'INTV', manufacturer: 'Mattel', category: 'Console', year: 1979, aliases: ['intellivision'] },
   { id: 'coleco', name: 'ColecoVision', shortName: 'Coleco', manufacturer: 'Coleco', category: 'Console', year: 1982, aliases: ['colecovision'] },
   { id: 'vectrex', name: 'Vectrex', shortName: 'Vectrex', manufacturer: 'GCE', category: 'Console', year: 1982, aliases: [] },
@@ -71,7 +72,7 @@ const CATALOG_LIST: PlatformMeta[] = [
 
   // ---- Arcade ----
   { id: 'arcade', name: 'Arcade', shortName: 'Arcade', manufacturer: 'Various', category: 'Arcade', aliases: ['mame', 'fba', 'fbneo', 'cps1', 'cps2'] },
-  { id: 'neogeo', name: 'Neo Geo', shortName: 'Neo Geo', manufacturer: 'SNK', category: 'Arcade', year: 1990, aliases: ['ng', 'aes', 'mvs'] },
+  { id: 'ng', name: 'Neo Geo', shortName: 'Neo Geo', manufacturer: 'SNK', category: 'Arcade', year: 1990, aliases: ['neogeo', 'aes', 'mvs'] },
 ];
 
 export const ALL_CATALOG_PLATFORMS: readonly PlatformMeta[] = CATALOG_LIST;
@@ -89,7 +90,7 @@ export function resolvePlatformMeta(id: string | null | undefined): PlatformMeta
   if (!clean) {
     return { id: 'other', name: 'Other', shortName: 'OTHER', manufacturer: 'Other', category: 'Other', aliases: [] };
   }
-  const hit = BY_KEY.get(clean);
+  const hit = BY_KEY.get(clean) ?? BY_KEY.get((ALIASES as Record<string, string>)[clean] ?? '');
   if (hit) {
     return { ...hit, id: clean };
   }
@@ -104,38 +105,16 @@ export function resolvePlatformMeta(id: string | null | undefined): PlatformMeta
   };
 }
 
-const CORE_MATCH_CANONICAL: Record<string, string> = {
-  sfc: 'snes',
-  super_famicom: 'snes',
-  md: 'genesis',
-  megadrive: 'genesis',
-  psx: 'ps1',
-  tg16: 'pce',
-  pcecd: 'pce',
-  pce_cd: 'pce',
-  atari2600: 'a2600',
-  atari5200: 'a5200',
-  atari7800: 'a7800',
-  virtualboy: 'vb',
-  famicom: 'nes',
-  fds: 'nes',
-  gamegear: 'gg',
-  master_system: 'sms',
-  mega_cd: 'segacd',
-  pokemini: 'poke_mini',
-  ng: 'neogeo',
-  n3ds: '3ds',
-  gc: 'gamecube',
-  ngc: 'gamecube',
-  nsw: 'switch',
-};
+/** Add-ons whose games are filed with the console they extend. */
+const FAMILY: Record<string, string> = { pcecd: 'pce', fds: 'nes' };
 
+/** The platform an id or any of its spellings stands for. The spellings are the engine's table (D-035); the catalogue
+ * above adds a few that only the interface meets. */
 export function normalizePlatformIdForCoreMatch(id: string | null | undefined): string {
   const clean = (id ?? '').trim().toLowerCase();
   if (!clean) return 'other';
-  if (CORE_MATCH_CANONICAL[clean]) return CORE_MATCH_CANONICAL[clean];
-  const hit = BY_KEY.get(clean);
-  return hit ? hit.id : clean;
+  const canon = (ALIASES as Record<string, string>)[clean] ?? BY_KEY.get(clean)?.id ?? clean;
+  return FAMILY[canon] ?? canon;
 }
 
 const ICON_CACHE = new Map<string, string>();
@@ -144,8 +123,7 @@ function hardwareBodySvg(canonId: string, category: PlatformCategory): string {
   switch (canonId) {
     case 'gb':
     case 'gbc':
-    case 'ws':
-    case 'wsc':
+    case 'wonderswan':
     case 'poke_mini':
     case 'supervision': {
       const shell = canonId === 'gbc' ? '#1c8ea8' : canonId === 'poke_mini' ? '#4a6fe3' : '#cfd4dc';
@@ -273,14 +251,14 @@ function hardwareBodySvg(canonId: string, category: PlatformCategory): string {
         `<circle cx="62" cy="40" r="3" fill="#d9dfe8"/>` +
         `<circle cx="71" cy="40" r="3" fill="#d9dfe8"/>`
       );
-    case 'a2600':
+    case '2600':
       return (
         `<rect x="24" y="18" width="48" height="48" rx="6" fill="#23262e" stroke="#0e1015" stroke-width="1.6"/>` +
         `<circle cx="33" cy="27" r="4" fill="#d93829"/>` +
         `<circle cx="48" cy="44" r="14" fill="#15181e" stroke="#f0b63a" stroke-width="1.2" stroke-dasharray="2 2"/>` +
         `<circle cx="48" cy="44" r="5" fill="#393f4d"/>`
       );
-    case 'a7800':
+    case '7800':
       return (
         `<rect x="33" y="10" width="30" height="58" rx="5" fill="#252932" stroke="#101218" stroke-width="1.6"/>` +
         `<rect x="36" y="13" width="24" height="18" rx="2" fill="#c9ced6"/>` +
@@ -288,7 +266,7 @@ function hardwareBodySvg(canonId: string, category: PlatformCategory): string {
         `<rect x="38" y="37" width="4" height="10" rx="1.5" fill="#d63a2f"/>` +
         `<rect x="54" y="37" width="4" height="10" rx="1.5" fill="#d63a2f"/>`
       );
-    case 'ps1':
+    case 'psx':
     case 'ps2':
       return (
         `<path d="M27 25h12l4 4h10l4-4h12c7 0 12 7 14 21 1 7-4 12-9 9l-8-8H30l-8 8c-5 3-10-2-9-9 2-14 7-21 14-21Z" fill="${canonId === 'ps2' ? '#242832' : '#b9c0cc'}" stroke="#5e6573" stroke-width="1.5"/>` +
@@ -330,7 +308,7 @@ function hardwareBodySvg(canonId: string, category: PlatformCategory): string {
         `<circle cx="70" cy="29" r="2" fill="#d13b2e"/>`
       );
     case 'arcade':
-    case 'neogeo':
+    case 'ng':
       return (
         `<path d="M27 12h42l4 16-6 10v28H29V38l-6-10Z" fill="#2c3342" stroke="#11151d" stroke-width="1.6"/>` +
         `<rect x="31" y="15" width="34" height="7" rx="1.5" fill="#e69238"/>` +

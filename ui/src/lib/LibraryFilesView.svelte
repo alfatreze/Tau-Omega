@@ -1,9 +1,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import LibraryDatabaseCheck from './LibraryDatabaseCheck.svelte';
+  import LibrarySystemRow from './LibrarySystemRow.svelte';
+  import ImportReview from './ImportReview.svelte';
+  import LibraryUnlisted from './LibraryUnlisted.svelte';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
+    Suggestion,
     LibrarySourceConfig,
     TrashQuarantineRecord,
     VaultItemRecord,
@@ -11,9 +16,10 @@
   import {
     vaultExecuteReorganize,
     vaultIdentifyInternal,
-    vaultImportFiles,
     vaultLinkMod,
     vaultMoveToPlatform,
+    vaultSetSystem,
+    vaultSuggestSystems,
     vaultPlanReorganize,
     vaultRenameFile,
     vaultTrashEmpty,
@@ -86,6 +92,7 @@
   let reorgPlan: VaultReorgPlan | null = null;
   let reorgBusy = false;
   let modDetectOpen = false;
+  let databaseCheckOpen = false;
 
   $: localSources = sources.filter((s) => s.kind === 'local_vault');
   let selectedSourceId = '';
@@ -104,7 +111,7 @@
 
   $: totalTrashBytes = scopedTrashItems.reduce((sum, t) => sum + t.bytes, 0);
 
-  $: unrecognizedCount = scopedItems.filter((it) => !it.is_recognized || !it.platform_id).length;
+  $: unrecognizedCount = scopedItems.filter(needsSystem).length;
   $: duplicateSummary = findVaultDuplicates(scopedItems);
   $: filteredDuplicateGroups = (() => {
     const q = query.trim().toLowerCase();
@@ -143,7 +150,7 @@
   $: visibleItems = (() => {
     const q = query.trim().toLowerCase();
     return scopedItems.filter((it) => {
-      if (scope === 'unrecognized' && it.is_recognized && it.platform_id) return false;
+      if (scope === 'unrecognized' && !needsSystem(it)) return false;
       if (scope === 'all' && platFilter && normalizePlatformIdForCoreMatch(it.platform_id) !== platFilter) {
         return false;
       }
@@ -182,6 +189,11 @@
       }));
   })();
 
+  // A BIOS or boot file is not a game, so it never waits for a system.
+  function needsSystem(it: VaultItemRecord): boolean {
+    return !it.system_file && (!it.is_recognized || !it.platform_id);
+  }
+
   function itemKey(it: VaultItemRecord): string {
     return `${it.source_id}:${it.rel_path}`;
   }
@@ -196,32 +208,12 @@
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
-  async function importFromPicker() {
-    if (!activeSourceId) {
-      onNotice('Add a Local ROM folder source first before importing files.');
-      return;
-    }
-    try {
-      const picked = await open({
-        multiple: true,
-        directory: false,
-        title: 'Import ROMs or files into Library',
-      });
-      if (!picked) return;
-      const paths = Array.isArray(picked) ? picked : [picked];
-      if (!paths.length) return;
-      busy = true;
-      const added = await vaultImportFiles(activeSourceId, paths, importPlat || null);
-      await onChanged();
-      onNotice(`Imported ${added.length} ${added.length === 1 ? 'file' : 'files'} into your library.`);
-      if (enricherConfig?.run_after_import) {
-        void startVaultEnrich({ sourceId: activeSourceId, onComplete: onChanged });
-      }
-    } catch (err) {
-      onNotice(`Import failed: ${errorMessage(err)}`);
-    } finally {
-      busy = false;
-    }
+  /** The files an open import review starts from; null while it is closed. */
+  let importing: string[] | null = null;
+
+  async function enrichImported(ids: string[]) {
+    if (!enricherConfig?.run_after_import) return;
+    for (const sourceId of ids) await startVaultEnrich({ sourceId, onComplete: onChanged });
   }
 
   const offDrop = onFileDrop((e) => {
@@ -235,18 +227,8 @@
     }
     if (e.type === 'drop') {
       dragging = false;
-      if (!activeSourceId || !e.paths.length) return;
-      busy = true;
-      void vaultImportFiles(activeSourceId, e.paths, importPlat || null)
-        .then(async (added) => {
-          await onChanged();
-          onNotice(`Imported ${added.length} dropped ${added.length === 1 ? 'file' : 'files'}.`);
-          if (enricherConfig?.run_after_import) {
-            void startVaultEnrich({ sourceId: activeSourceId, onComplete: onChanged });
-          }
-        })
-        .catch((err) => onNotice(`Drop import failed: ${errorMessage(err)}`))
-        .finally(() => (busy = false));
+      if (importing || !e.paths.length) return;
+      importing = e.paths;
     }
   });
   onDestroy(offDrop);
@@ -328,6 +310,44 @@
     }
   }
 
+  let suggestions: Suggestion[] = [];
+  $: if (scope === 'unrecognized' && activeSourceId) void loadSuggestions(activeSourceId, items);
+  async function loadSuggestions(sourceId: string, _items: VaultItemRecord[]) {
+    const found = await vaultSuggestSystems(sourceId).catch(() => [] as Suggestion[]);
+    if (sourceId === activeSourceId) suggestions = found;
+  }
+
+  async function acceptSuggestion(s: Suggestion) {
+    busy = true;
+    try {
+      await vaultSetSystem(activeSourceId, s.path, s.platform_id);
+      await onChanged();
+      onNotice(`Files in ${s.path}: ${resolvePlatformMeta(s.platform_id).name}.`);
+    } catch (err) {
+      onNotice(`Could not change the system: ${errorMessage(err)}`);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const folderOf = (relPath: string) => relPath.slice(0, relPath.lastIndexOf('/') + 1);
+
+  /** Records a choice about a file or folder without moving anything, or with `null` takes it back. */
+  async function commitSystem(it: VaultItemRecord, path: string, platformId: string | null) {
+    busy = true;
+    try {
+      await vaultSetSystem(it.source_id, path, platformId);
+      moveTargetKey = '';
+      await onChanged();
+      const what = path.endsWith('/') ? `Files in ${path}` : `"${fileNameOnly(path)}"`;
+      onNotice(platformId ? `${what}: ${resolvePlatformMeta(platformId).name}.` : `${what}: filed by Omega again.`);
+    } catch (err) {
+      onNotice(`Could not change the system: ${errorMessage(err)}`);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function commitMovePlatform(it: VaultItemRecord) {
     if (!movePlat) return;
     busy = true;
@@ -375,7 +395,7 @@
   async function identifyOne(it: VaultItemRecord) {
     busy = true;
     try {
-      const res = await vaultIdentifyInternal(it.source_id, it.rel_path, true);
+      const res = await vaultIdentifyInternal(it.source_id, it.rel_path);
       await onChanged();
       const bits: string[] = [];
       if (res.item.internal_id) bits.push(`ID ${res.item.internal_id}`);
@@ -396,7 +416,7 @@
     try {
       for (const it of list.slice(0, 40)) {
         try {
-          const res = await vaultIdentifyInternal(it.source_id, it.rel_path, true);
+          const res = await vaultIdentifyInternal(it.source_id, it.rel_path);
           if (res.item.internal_id || res.hasheous_title || res.item.platform_id) identified++;
         } catch {
           // continue batch
@@ -471,6 +491,7 @@
     }
   }
 
+  // The menu itself is disabled while work runs. Items must not be: they are built once per row and would stay greyed.
   function fileRowMenuItems(
     it: VaultItemRecord,
     opts: { isDuplicate?: boolean; isKept?: boolean; onKeep?: () => void } = {},
@@ -481,7 +502,6 @@
       menu.push({
         id: 'keep',
         label: 'Keep this copy',
-        disabled: busy,
         onSelect: opts.onKeep,
       });
     }
@@ -489,13 +509,11 @@
       {
         id: 'identify',
         label: 'Identify header & hash',
-        disabled: busy,
         onSelect: () => void identifyOne(it),
       },
       {
         id: 'rename',
         label: 'Rename',
-        disabled: busy,
         onSelect: () => {
           moveTargetKey = '';
           modTargetKey = '';
@@ -505,8 +523,7 @@
       },
       {
         id: 'move',
-        label: 'Move platform…',
-        disabled: busy,
+        label: it.platform_id ? 'Change system…' : 'Choose system…',
         onSelect: () => {
           modTargetKey = '';
           moveTargetKey = moveTargetKey === k ? '' : k;
@@ -518,14 +535,12 @@
       menu.push({
         id: 'unlink-mod',
         label: 'Unlink mod',
-        disabled: busy,
         onSelect: () => void unlinkMod(it),
       });
     } else {
       menu.push({
         id: 'set-mod',
         label: 'Set as mod…',
-        disabled: busy,
         onSelect: () => {
           moveTargetKey = '';
           modTargetKey = modTargetKey === k ? '' : k;
@@ -539,7 +554,6 @@
       id: 'trash',
       label: 'Move to Trash',
       danger: true,
-      disabled: busy,
       onSelect: () => void moveToTrash(it),
     });
     return menu;
@@ -551,8 +565,8 @@
     <div class="lfv-drop-copy">
       <Icon name="download-simple" size={20} className="lfv-drop-ic" />
       <div>
-        <strong>Drop ROMs here or import files</strong>
-        <small> tau inspects internal ROM headers &amp; file extensions automatically, flags unrecognized files, and lets you move or reorganize folders safely.</small>
+        <strong>Drop files or folders here, or import them</strong>
+        <small>You see what Omega found, and what it will do, before anything changes.</small>
       </div>
     </div>
     <div class="lfv-drop-ctrls">
@@ -565,9 +579,13 @@
           {/each}
         </Select>
       </label>
-      <Button variant="primary" size="sm" disabled={busy || !activeSourceId} on:click={importFromPicker}>
+      <Button variant="primary" size="sm" disabled={busy} on:click={() => (importing = [])}>
         <Icon name="plus" size={13} />
-        Import files…
+        Import…
+      </Button>
+      <Button variant="secondary" size="sm" disabled={busy || !activeSourceId} on:click={() => (databaseCheckOpen = true)}>
+        <Icon name="check" size={13} />
+        Check databases…
       </Button>
       <Button variant="secondary" size="sm" disabled={busy || !activeSourceId} on:click={() => (modDetectOpen = true)}>
         <Icon name="stack" size={13} />
@@ -583,6 +601,8 @@
       </Button>
     </div>
   </div>
+
+  <LibraryUnlisted {sources} {items} {onChanged} />
 
   <div class="lfv-bar">
     <div class="lfv-seg" role="group" aria-label="File view">
@@ -662,6 +682,22 @@
       {/if}
     </div>
   </div>
+
+  {#if scope === 'unrecognized' && suggestions.length > 0}
+    <ul class="lfv-suggest" data-testid="lfv-suggestions" aria-label="Suggested systems">
+      {#each suggestions as s (s.path)}
+        <li>
+          <span>
+            <strong>{s.path}</strong>: {s.agree} of {s.of} filed files here are {resolvePlatformMeta(s.platform_id).name}. Put the
+            {s.files} unfiled {s.files === 1 ? 'file' : 'files'} there too?
+          </span>
+          <Button variant="primary" size="xs" disabled={busy} on:click={() => acceptSuggestion(s)}>
+            Use {resolvePlatformMeta(s.platform_id).name}
+          </Button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if scope === 'trash'}
     <div class="lfv-trash-head">
@@ -793,7 +829,7 @@
                         <strong>{fileNameOnly(it.rel_path)}</strong>
                         <Badge tone={isKept ? 'accent' : 'neutral'} size="sm">{isKept ? 'Keep' : 'Extra copy'}</Badge>
                         {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
-                        {#if it.dat_verified}<Badge tone="accent" size="sm">DAT</Badge>{/if}
+                        {#if it.dat_verified}<span title={it.canonical_title ?? undefined}><Badge tone="accent" size="sm">Verified</Badge></span>{/if}
                       </div>
                       <small class="mono lfv-path">
                         {it.rel_path} · {fmtBytes(it.bytes)}
@@ -818,22 +854,16 @@
                   </div>
                 </li>
                 {#if moveTargetKey === k}
-                  <li class="lfv-subrow">
-                    <label>
-                      <span>Target platform</span>
-                      <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                        {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                          <option value={p.id}>{p.name}</option>
-                        {/each}
-                      </Select>
-                    </label>
-                    <label class="lfv-chk">
-                      <input type="checkbox" bind:checked={moveOnDisk} />
-                      <span>Move file into <code>{movePlat}/</code> on disk</span>
-                    </label>
-                    <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Move</Button>
-                    <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-                  </li>
+                  <LibrarySystemRow
+                    relPath={it.rel_path}
+                    bind:platform={movePlat}
+                    bind:moveOnDisk
+                    {busy}
+                    on:apply={() => commitMovePlatform(it)}
+                    on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+                    on:auto={(e) => commitSystem(it, e.detail.path, null)}
+                    on:cancel={() => (moveTargetKey = '')}
+                  />
                 {/if}
                 {#if modTargetKey === k}
                   {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}
@@ -901,9 +931,12 @@
                   {:else}
                     <strong>{fileNameOnly(it.rel_path)}</strong>
                     <div class="lfv-badges">
-                      <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
-                        {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
-                      </Badge>
+                      {#if it.platform_id || !it.system_file}
+                        <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
+                          {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
+                        </Badge>
+                      {/if}
+                      {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
                       {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                       {#if it.parent_rel_path}<Badge tone="neutral" size="sm">Mod of {fileNameOnly(it.parent_rel_path)}</Badge>{/if}
                       <small class="mono">{fmtBytes(it.bytes)}</small>
@@ -921,22 +954,16 @@
                 </div>
               </li>
               {#if moveTargetKey === k}
-                <li class="lfv-subrow">
-                  <label>
-                    <span>Platform</span>
-                    <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                      {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                        <option value={p.id}>{p.name}</option>
-                      {/each}
-                    </Select>
-                  </label>
-                  <label class="lfv-chk">
-                    <input type="checkbox" bind:checked={moveOnDisk} />
-                    <span>Move file into <code>{movePlat}/</code> on disk</span>
-                  </label>
-                  <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Apply move</Button>
-                  <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-                </li>
+                <LibrarySystemRow
+                  relPath={it.rel_path}
+                  bind:platform={movePlat}
+                  bind:moveOnDisk
+                  {busy}
+                  on:apply={() => commitMovePlatform(it)}
+                  on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+                  on:auto={(e) => commitSystem(it, e.detail.path, null)}
+                  on:cancel={() => (moveTargetKey = '')}
+                />
               {/if}
               {#if modTargetKey === k}
                 {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}
@@ -985,9 +1012,12 @@
             {:else}
               <div class="lfv-title-line">
                 <strong>{fileNameOnly(it.rel_path)}</strong>
-                <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
-                  {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
-                </Badge>
+                {#if it.platform_id || !it.system_file}
+                  <Badge tone={it.platform_id ? 'accent' : 'warn'} size="sm">
+                    {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
+                  </Badge>
+                {/if}
+                {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
                 {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                 {#if it.parent_rel_path}
                   <Badge tone="neutral" size="sm">Mod: {fileNameOnly(it.parent_rel_path)}</Badge>
@@ -1011,22 +1041,16 @@
           </div>
         </li>
         {#if moveTargetKey === k}
-          <li class="lfv-subrow">
-            <label>
-              <span>Target platform</span>
-              <Select ariaLabel="Move to platform" bind:value={movePlat}>
-                {#each ALL_CATALOG_PLATFORMS as p (p.id)}
-                  <option value={p.id}>{p.name}</option>
-                {/each}
-              </Select>
-            </label>
-            <label class="lfv-chk">
-              <input type="checkbox" bind:checked={moveOnDisk} />
-              <span>Move file into <code>{movePlat}/</code> on disk</span>
-            </label>
-            <Button variant="primary" size="xs" disabled={busy} on:click={() => commitMovePlatform(it)}>Move</Button>
-            <Button variant="ghost" size="xs" on:click={() => (moveTargetKey = '')}>Cancel</Button>
-          </li>
+          <LibrarySystemRow
+            relPath={it.rel_path}
+            bind:platform={movePlat}
+            bind:moveOnDisk
+            {busy}
+            on:apply={() => commitMovePlatform(it)}
+            on:folder={() => commitSystem(it, folderOf(it.rel_path), movePlat)}
+            on:auto={(e) => commitSystem(it, e.detail.path, null)}
+            on:cancel={() => (moveTargetKey = '')}
+          />
         {/if}
         {#if modTargetKey === k}
           {@const baseCandidates = items.filter((x) => !x.parent_rel_path && x.rel_path !== it.rel_path)}
@@ -1090,6 +1114,14 @@
       </Button>
     </svelte:fragment>
   </Modal>
+{/if}
+
+{#if importing}
+  <ImportReview paths={importing} preferSystem={importPlat} {onChanged} onImported={enrichImported} onClose={() => (importing = null)} />
+{/if}
+
+{#if databaseCheckOpen}
+  <LibraryDatabaseCheck sourceId={activeSourceId} {onChanged} onClose={() => (databaseCheckOpen = false)} />
 {/if}
 
 {#if modDetectOpen}
@@ -1220,6 +1252,12 @@
   .lfv-inline-edit input, .lfv-subrow input[type='text'] {
     padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-strong);
     background: var(--bg-input); color: var(--text); font: inherit; font-size: 12.5px;
+  }
+  .lfv-suggest { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+  .lfv-suggest li {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-elevated);
+    font-size: 12.5px; color: var(--text-secondary);
   }
   .lfv-chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
 

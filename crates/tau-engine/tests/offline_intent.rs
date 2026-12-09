@@ -5,8 +5,8 @@ use std::{collections::BTreeMap, fs, path::Path};
 use tau_engine::{
     offline_intent::{
         IntentOpKind, IntentStatus, ObservedCardFile, ObservedHostFile, OfflineIntentRecord,
-        ReconcileVerdict, SyncPatchSpec, SyncPatchStep, default_dest_rel_for_target,
-        reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
+        ReconcileVerdict, SyncPatchSpec, SyncPatchStep, reconcile_offline_intents,
+        sha256_file_if_exists, validate_intent_dest_rel,
     },
     patch::HeaderMode,
     staging::ApprovedTempRoot,
@@ -79,38 +79,6 @@ fn validate_intent_dest_rel_normalizes_and_enforces_fat32_safety() {
 
     let ok_200 = format!("roms/gba/{}", "b".repeat(200));
     assert!(validate_intent_dest_rel(&ok_200).is_ok());
-}
-
-#[test]
-fn default_dest_rel_for_target_maps_hardware_and_platform() {
-    assert_eq!(
-        default_dest_rel_for_target("analogue_pocket", Some("gba"), "/vault/gba/Boktai.gba"),
-        "Assets/gba/common/Boktai.gba"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("analogue_pocket", None, "Game.gb"),
-        "Assets/common/common/Game.gb"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("game_bub", Some("snes"), "C:\\roms\\Chrono.sfc"),
-        "roms/snes/Chrono.sfc"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("dspico", Some("nds"), "Mario Kart DS.nds"),
-        "roms/nds/Mario Kart DS.nds"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("dspico", Some("common"), "Homebrew.nds"),
-        "roms/nds/Homebrew.nds"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("dspico", None, "Homebrew.nds"),
-        "roms/nds/Homebrew.nds"
-    );
-    assert_eq!(
-        default_dest_rel_for_target("dspico", Some("gba"), "Metroid.gba"),
-        "roms/gba/Metroid.gba"
-    );
 }
 
 #[test]

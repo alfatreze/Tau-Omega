@@ -12,10 +12,10 @@ pub fn list_screenshots(card: String) -> Result<Vec<tau_core::screenshots::Scree
 #[tauri::command(async)]
 pub fn preview_art_sidecar(cover_source: String) -> Result<String, TauError> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    let is_audio = matches!(
-        Path::new(&cover_source).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-        Some("mp3" | "flac")
-    );
+    let is_audio = Path::new(&cover_source)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(tau_engine::filetypes::is_playable_audio);
     let bytes = if is_audio {
         tau_core::cover::extract_embedded_cover(Path::new(&cover_source)).unwrap_or_default()
     } else {

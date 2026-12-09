@@ -4,7 +4,7 @@
 //! full-ROM checksum verification + size-expansion heuristics, filename scene/GoodTools
 //! tags, and co-located per-game folder structure to link derivative ROMs back to clean parents.
 
-use crate::library_source::VaultItemRecord;
+use crate::{library_source::VaultItemRecord, platforms};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -65,22 +65,6 @@ struct ParsedMeta {
     is_official_addon: bool,
     is_pre_release: bool,
     explicit_cat: Option<(ModCategory, String)>,
-}
-
-fn canon_platform(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "sfc" | "super_famicom" | "superfamicom" => "snes".into(),
-        "md" | "megadrive" => "genesis".into(),
-        "psx" | "playstation" => "ps1".into(),
-        "famicom" => "nes".into(),
-        "gamegear" => "gg".into(),
-        "master_system" => "sms".into(),
-        "tg16" | "pcecd" | "pce_cd" => "pce".into(),
-        "mega_cd" => "megacd".into(),
-        "n3ds" | "nintendo3ds" => "3ds".into(),
-        "nsw" | "nintendoswitch" => "switch".into(),
-        other => other.into(),
-    }
 }
 
 fn file_name_only(rel_path: &str) -> &str {
@@ -420,7 +404,7 @@ where
             .platform_id
             .as_deref()
             .filter(|s| !s.is_empty() && it.is_recognized)
-            .map(canon_platform)
+            .map(platforms::library_family)
             .unwrap_or_default();
         parsed.push(classify_item(it, &plat));
         if !plat.is_empty() {

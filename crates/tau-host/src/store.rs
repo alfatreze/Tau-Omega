@@ -6,7 +6,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt, fs,
     path::Path,
     sync::Mutex,
@@ -18,6 +18,7 @@ use tau_engine::{
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
+    gamedb::Recorded,
     identity::{ContentIdentity, DatMatch, HashMethod},
     library_source::{
         LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind, VaultItemRecord,
@@ -32,6 +33,7 @@ use tau_engine::{
     save_sync::SaveSyncBaseline,
     target_pack::{CardBindingRecord, CardLayoutMode, InstalledPackRecord, PackKind},
     trash::TrashQuarantineRecord,
+    variants::{LibraryChanges, PluginConversion, PluginGame, PluginLibrary, PluginRelease},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -146,7 +148,7 @@ fn migrate_mod_meta_rel(
 }
 
 /// Current SQLite schema migration version in this binary.
-const LATEST_SCHEMA_VERSION: i64 = 7;
+const LATEST_SCHEMA_VERSION: i64 = 13;
 /// Maximum number of pre-migration snapshots retained alongside the database.
 const MAX_MIGRATION_SNAPSHOTS: usize = 5;
 
@@ -660,6 +662,470 @@ impl HostStore {
                 params![unix_now()],
             )?;
         }
+
+        if current.unwrap_or(0) < 8 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS plugin_games (
+                    plugin_id TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    group_key TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    preferred_sha256 TEXT,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, game_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS plugin_releases (
+                    plugin_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, sha256)
+                );
+
+                CREATE TABLE IF NOT EXISTS plugin_conversions (
+                    plugin_id TEXT NOT NULL,
+                    output_sha256 TEXT NOT NULL,
+                    input_sha256 TEXT NOT NULL,
+                    converter_id TEXT NOT NULL,
+                    fidelity TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, output_sha256)
+                );
+
+                CREATE TABLE IF NOT EXISTS plugin_facts (
+                    plugin_id TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    facts TEXT,
+                    looked_up_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, provider_id, sha256)
+                );
+                "#,
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (8, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 9 {
+            // Removing a folder used to leave its scanned games in the library.
+            let indexed: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_items', 'library_sources')",
+                [],
+                |r| r.get(0),
+            )?;
+            if indexed == 2 {
+                conn.execute(
+                    "DELETE FROM vault_items WHERE source_id NOT IN (SELECT id FROM library_sources)",
+                    [],
+                )?;
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (9, ?1)",
+                params![unix_now()],
+            )?;
+        }
+
+        if current.unwrap_or(0) < 10 {
+            // The user's own system choices, kept apart from what a scan guesses (D-040).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS file_system_choices (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    platform_id TEXT NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                )",
+            )?;
+            let indexed: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = 'vault_items'",
+                [],
+                |r| r.get(0),
+            )?;
+            if indexed == 1 {
+                // Earlier versions kept a hand-made move only in the index. A system no rule of theirs could have
+                // arrived at must have been one.
+                let filed: Vec<(String, String, String)> = tx
+                    .prepare(
+                        "SELECT source_id, rel_path, platform_id FROM vault_items
+                         WHERE platform_id IS NOT NULL AND parent_rel_path IS NULL",
+                    )?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (source, rel, platform) in filed {
+                    if !tau_engine::filetypes::once_guessable(&rel, &platform) {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO file_system_choices (source_id, path, platform_id)
+                             VALUES (?1, ?2, ?3)",
+                            params![source, rel, platform],
+                        )?;
+                    }
+                }
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (10, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 11 {
+            // What game databases have said about the user's files (D-041).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS database_matches (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    platform_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    rom_name TEXT NOT NULL,
+                    db_set TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    modified INTEGER NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (11, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 12 {
+            // Imports (D-042): files kept out of a linked folder's list, and the record each import can be undone from.
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS kept_out (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                );
+                CREATE TABLE IF NOT EXISTS import_jobs (
+                    id TEXT PRIMARY KEY,
+                    created_at INTEGER NOT NULL,
+                    job_json TEXT NOT NULL
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (12, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 13 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS plugin_game_controls (
+                    plugin_id TEXT NOT NULL,
+                    game_id TEXT NOT NULL,
+                    controls_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (plugin_id, game_id)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (13, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------------
+    // Plugin libraries: games, their files and conversions (D-038)
+    // ---------------------------------------------------------------------
+
+    pub fn plugin_library_load(&self, plugin_id: &str) -> Result<PluginLibrary, HostError> {
+        let conn = self.lock_conn()?;
+        let controls: BTreeMap<String, String> = conn
+            .prepare(
+                "SELECT game_id, controls_json FROM plugin_game_controls WHERE plugin_id = ?1",
+            )?
+            .query_map(params![plugin_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let mut games = conn
+            .prepare(
+                "SELECT game_id, title, group_key, details, model, preferred_sha256
+                 FROM plugin_games WHERE plugin_id = ?1 ORDER BY created_at, game_id",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginGame {
+                    game_id: r.get(0)?,
+                    title: r.get(1)?,
+                    group_key: r.get(2)?,
+                    details: r.get(3)?,
+                    model: r.get(4)?,
+                    preferred_sha256: r.get(5)?,
+                    controls_json: None,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for game in &mut games {
+            game.controls_json = controls.get(&game.game_id).cloned();
+        }
+        let releases = conn
+            .prepare(
+                "SELECT sha256, game_id, source_id, rel_path, format, label, bytes
+                 FROM plugin_releases WHERE plugin_id = ?1 ORDER BY created_at, rel_path",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginRelease {
+                    sha256: r.get(0)?,
+                    game_id: r.get(1)?,
+                    source_id: r.get(2)?,
+                    rel_path: r.get(3)?,
+                    format: r.get(4)?,
+                    label: r.get(5)?,
+                    bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let conversions = conn
+            .prepare(
+                "SELECT output_sha256, input_sha256, converter_id, fidelity, created_at
+                 FROM plugin_conversions WHERE plugin_id = ?1 ORDER BY created_at",
+            )?
+            .query_map(params![plugin_id], |r| {
+                Ok(PluginConversion {
+                    output_sha256: r.get(0)?,
+                    input_sha256: r.get(1)?,
+                    converter_id: r.get(2)?,
+                    fidelity: r.get(3)?,
+                    created_at_unix: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(PluginLibrary {
+            games,
+            releases,
+            conversions,
+        })
+    }
+
+    /// Remembers a file Omega made, as a file of the same game, and how it was made.
+    pub fn plugin_library_add_conversion(
+        &self,
+        plugin_id: &str,
+        release: &PluginRelease,
+        conversion: &PluginConversion,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        tx.execute(
+            "INSERT OR IGNORE INTO plugin_releases
+                 (plugin_id, sha256, game_id, source_id, rel_path, format, label, bytes, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                plugin_id,
+                release.sha256,
+                release.game_id,
+                release.source_id,
+                release.rel_path,
+                release.format,
+                release.label,
+                release.bytes as i64,
+                now
+            ],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO plugin_conversions
+                 (plugin_id, output_sha256, input_sha256, converter_id, fidelity, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                plugin_id,
+                conversion.output_sha256,
+                conversion.input_sha256,
+                conversion.converter_id,
+                conversion.fidelity,
+                conversion.created_at_unix
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The user's choice of file for a game; `None` hands the choice back to Omega.
+    pub fn plugin_set_preferred(
+        &self,
+        plugin_id: &str,
+        game_id: &str,
+        sha256: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let changed = conn.execute(
+            "UPDATE plugin_games SET preferred_sha256 = ?3
+             WHERE plugin_id = ?1 AND game_id = ?2
+               AND (?3 IS NULL OR EXISTS (SELECT 1 FROM plugin_releases r
+                    WHERE r.plugin_id = ?1 AND r.game_id = ?2 AND r.sha256 = ?3))",
+            params![plugin_id, game_id, sha256],
+        )?;
+        if changed == 0 {
+            return Err(HostError::InvalidState("that game has no such file".into()));
+        }
+        Ok(())
+    }
+
+    /// Saves or clears a custom control mapping (opaque JSON) for a game in a plugin library.
+    pub fn plugin_set_controls(
+        &self,
+        plugin_id: &str,
+        game_id: &str,
+        controls_json: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        match controls_json {
+            Some(json) => {
+                let exists: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM plugin_games WHERE plugin_id = ?1 AND game_id = ?2",
+                    params![plugin_id, game_id],
+                    |r| r.get(0),
+                )?;
+                if exists == 0 {
+                    return Err(HostError::InvalidState("unknown plugin game".into()));
+                }
+                conn.execute(
+                    "INSERT INTO plugin_game_controls (plugin_id, game_id, controls_json, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(plugin_id, game_id) DO UPDATE SET
+                         controls_json = excluded.controls_json,
+                         updated_at = excluded.updated_at",
+                    params![plugin_id, game_id, json, unix_now()],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "DELETE FROM plugin_game_controls WHERE plugin_id = ?1 AND game_id = ?2",
+                    params![plugin_id, game_id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores what a scan found. A game that exists is never rewritten, so its id and the user's edits stay.
+    pub fn plugin_library_apply(
+        &self,
+        plugin_id: &str,
+        changes: &LibraryChanges,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        for g in &changes.new_games {
+            tx.execute(
+                "INSERT OR IGNORE INTO plugin_games
+                     (plugin_id, game_id, title, group_key, details, model, preferred_sha256, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    plugin_id,
+                    g.game_id,
+                    g.title,
+                    g.group_key,
+                    g.details,
+                    g.model,
+                    g.preferred_sha256,
+                    now
+                ],
+            )?;
+        }
+        for updated in &changes.updated_games {
+            tx.execute(
+                "UPDATE plugin_games SET title = ?3, group_key = ?4
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, updated.game_id, updated.title, updated.group_key],
+            )?;
+        }
+        for r in &changes.releases {
+            tx.execute(
+                "INSERT INTO plugin_releases
+                     (plugin_id, sha256, game_id, source_id, rel_path, format, label, bytes, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(plugin_id, sha256) DO UPDATE SET
+                     source_id = excluded.source_id,
+                     rel_path = excluded.rel_path,
+                     label = excluded.label",
+                params![
+                    plugin_id,
+                    r.sha256,
+                    r.game_id,
+                    r.source_id,
+                    r.rel_path,
+                    r.format,
+                    r.label,
+                    r.bytes as i64,
+                    now
+                ],
+            )?;
+        }
+        for (old_id, keep_id) in &changes.merged_games {
+            tx.execute(
+                "UPDATE plugin_releases SET game_id = ?3
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id, keep_id],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO plugin_game_controls (plugin_id, game_id, controls_json, updated_at)
+                 SELECT plugin_id, ?3, controls_json, updated_at
+                 FROM plugin_game_controls
+                 WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id, keep_id],
+            )?;
+            tx.execute(
+                "DELETE FROM plugin_game_controls WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id],
+            )?;
+            tx.execute(
+                "DELETE FROM plugin_games WHERE plugin_id = ?1 AND game_id = ?2",
+                params![plugin_id, old_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// What a provider answered, by file hash. A file it did not know maps to `None`.
+    pub fn plugin_facts_load(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+    ) -> Result<std::collections::BTreeMap<String, Option<String>>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut query = conn.prepare(
+            "SELECT sha256, facts FROM plugin_facts WHERE plugin_id = ?1 AND provider_id = ?2",
+        )?;
+        let rows = query.query_map(params![plugin_id, provider_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn plugin_facts_save(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+        sha256: &str,
+        facts: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT OR REPLACE INTO plugin_facts (plugin_id, provider_id, sha256, facts, looked_up_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![plugin_id, provider_id, sha256, facts, unix_now()],
+        )?;
         Ok(())
     }
 
@@ -1057,8 +1523,174 @@ impl HostStore {
     }
 
     pub fn library_source_delete(&self, id: &str) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
+        // The scanned games are only an index of the folder, so they go with it.
+        tx.execute("DELETE FROM vault_items WHERE source_id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM file_system_choices WHERE source_id = ?1",
+            params![id],
+        )?;
+        tx.execute(
+            "DELETE FROM database_matches WHERE source_id = ?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM kept_out WHERE source_id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Files of one source an import kept out of its list.
+    pub fn kept_out(&self, source_id: &str) -> Result<BTreeSet<String>, HostError> {
         let conn = self.lock_conn()?;
-        conn.execute("DELETE FROM library_sources WHERE id = ?1", params![id])?;
+        let paths = conn
+            .prepare("SELECT path FROM kept_out WHERE source_id = ?1")?
+            .query_map(params![source_id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(paths)
+    }
+
+    pub fn kept_out_set(&self, source_id: &str, path: &str, out: bool) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        let sql = if out {
+            "INSERT OR IGNORE INTO kept_out (source_id, path) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM kept_out WHERE source_id = ?1 AND path = ?2"
+        };
+        conn.execute(sql, params![source_id, path])?;
+        Ok(())
+    }
+
+    /// Writes the record of one import, replacing it as the import goes on.
+    pub fn import_job_save(&self, id: &str, job_json: &str) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO import_jobs (id, created_at, job_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET job_json = excluded.job_json",
+            params![id, unix_now(), job_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn import_job(&self, id: &str) -> Result<Option<String>, HostError> {
+        let conn = self.lock_conn()?;
+        Ok(conn
+            .query_row(
+                "SELECT job_json FROM import_jobs WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// What game databases have said about files of one source, by path.
+    pub fn database_matches(
+        &self,
+        source_id: &str,
+    ) -> Result<BTreeMap<String, Recorded>, HostError> {
+        let conn = self.lock_conn()?;
+        let rows = conn
+            .prepare(
+                "SELECT path, platform_id, title, rom_name, db_set, bytes, modified
+                 FROM database_matches WHERE source_id = ?1",
+            )?
+            .query_map(params![source_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    Recorded {
+                        system: r.get(1)?,
+                        title: r.get(2)?,
+                        rom_name: r.get(3)?,
+                        set: r.get(4)?,
+                        bytes: r.get::<_, i64>(5)? as u64,
+                        modified: r.get(6)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn database_match_set(
+        &self,
+        source_id: &str,
+        path: &str,
+        found: &Recorded,
+    ) -> Result<(), HostError> {
+        self.lock_conn()?.execute(
+            "INSERT OR REPLACE INTO database_matches
+             (source_id, path, platform_id, title, rom_name, db_set, bytes, modified)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                source_id,
+                path,
+                found.system,
+                found.title,
+                found.rom_name,
+                found.set,
+                found.bytes as i64,
+                found.modified
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The user's own say about what system files are, by path in a source: `dir/name.ext`, `dir/` or empty for the
+    /// whole source.
+    pub fn file_system_choices(
+        &self,
+        source_id: &str,
+    ) -> Result<BTreeMap<String, String>, HostError> {
+        let conn = self.lock_conn()?;
+        let choices = conn
+            .prepare("SELECT path, platform_id FROM file_system_choices WHERE source_id = ?1")?
+            .query_map(params![source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(choices)
+    }
+
+    /// Records a choice, or with `None` leaves the path to Omega again.
+    pub fn file_system_choice_set(
+        &self,
+        source_id: &str,
+        path: &str,
+        platform_id: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        match platform_id {
+            Some(platform) => conn.execute(
+                "INSERT INTO file_system_choices (source_id, path, platform_id) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(source_id, path) DO UPDATE SET platform_id = excluded.platform_id",
+                params![source_id, path, platform],
+            )?,
+            None => conn.execute(
+                "DELETE FROM file_system_choices WHERE source_id = ?1 AND path = ?2",
+                params![source_id, path],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// Files an indexed item under a system, or under none.
+    pub fn vault_set_item_system(
+        &self,
+        source_id: &str,
+        rel_path: &str,
+        platform_id: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE vault_items SET platform_id = ?3, is_recognized = ?4, updated_at = ?5
+             WHERE source_id = ?1 AND rel_path = ?2",
+            params![
+                source_id,
+                rel_path,
+                platform_id,
+                i64::from(platform_id.is_some()),
+                unix_now()
+            ],
+        )?;
         Ok(())
     }
 
@@ -1075,7 +1707,8 @@ impl HostStore {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
-        // Preserve user mod links, manual platform overrides, and cached identity for unchanged rel_paths.
+        // Preserve mod links and cleaned-up titles for unchanged rel_paths. A system is never carried over from the
+        // last scan: the rules and the user's choices give it afresh (D-040).
         let mut preserved: std::collections::HashMap<
             String,
             (
@@ -1084,12 +1717,11 @@ impl HostStore {
                 Option<String>,
                 Option<String>,
                 Option<String>,
-                bool,
             ),
         > = std::collections::HashMap::new();
         {
             let mut prev_stmt = tx.prepare(
-                "SELECT rel_path, platform_id, canonical_title, parent_rel_path, mod_label, is_recognized FROM vault_items WHERE source_id = ?1",
+                "SELECT rel_path, platform_id, canonical_title, parent_rel_path, mod_label FROM vault_items WHERE source_id = ?1",
             )?;
             let prev_rows = prev_stmt.query_map(params![source_id], |r| {
                 Ok((
@@ -1098,11 +1730,10 @@ impl HostStore {
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, Option<String>>(4)?,
-                    r.get::<_, i64>(5)? != 0,
                 ))
             })?;
             for row in prev_rows.flatten() {
-                preserved.insert(row.0, (row.1, row.2, row.3, row.4, None, row.5));
+                preserved.insert(row.0, (row.1, row.2, row.3, row.4, None));
             }
         }
 
@@ -1123,10 +1754,11 @@ impl HostStore {
             )?;
             for item in items {
                 let prev = preserved.get(&item.rel_path);
+                // A patched file that says nothing for itself stays with the system of the game it was made from.
                 let eff_plat = item
                     .platform_id
                     .as_deref()
-                    .or_else(|| prev.and_then(|p| p.0.as_deref()));
+                    .or_else(|| prev.filter(|p| p.2.is_some()).and_then(|p| p.0.as_deref()));
                 let eff_canon = item
                     .canonical_title
                     .as_deref()
@@ -1139,7 +1771,7 @@ impl HostStore {
                     .mod_label
                     .as_deref()
                     .or_else(|| prev.and_then(|p| p.3.as_deref()));
-                let eff_recognized = item.is_recognized || prev.is_some_and(|p| p.5);
+                let eff_recognized = eff_plat.is_some();
 
                 let hm = item
                     .hash_method
@@ -1253,6 +1885,16 @@ impl HostStore {
             params![source_id, old_rel, new_rel, now],
         )?;
         migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        if old_rel != new_rel {
+            tx.execute(
+                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+            tx.execute(
+                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1288,6 +1930,16 @@ impl HostStore {
             params![source_id, old_rel, new_rel, new_platform_id, now],
         )?;
         migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
+        if old_rel != new_rel {
+            tx.execute(
+                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+            tx.execute(
+                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, old_rel, new_rel],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1380,13 +2032,11 @@ impl HostStore {
         &self,
         source_id: &str,
         rel_path: &str,
-        platform_id: Option<&str>,
         internal_id: Option<&str>,
         internal_title: Option<&str>,
         canonical_title: Option<&str>,
         identity: Option<&ContentIdentity>,
         dat_verified: bool,
-        is_recognized: bool,
     ) -> Result<(), HostError> {
         let conn = self.lock_conn()?;
         let hm = identity
@@ -1396,24 +2046,21 @@ impl HostStore {
         conn.execute(
             r#"
             UPDATE vault_items SET
-                platform_id = COALESCE(?3, platform_id),
-                internal_id = COALESCE(?4, internal_id),
-                internal_title = COALESCE(?5, internal_title),
-                canonical_title = COALESCE(?6, canonical_title),
-                hash_method = COALESCE(?7, hash_method),
-                raw_crc32 = COALESCE(?8, raw_crc32),
-                raw_sha256 = COALESCE(?9, raw_sha256),
-                normalized_crc32 = COALESCE(?10, normalized_crc32),
-                normalized_sha256 = COALESCE(?11, normalized_sha256),
-                dat_verified = MAX(dat_verified, ?12),
-                is_recognized = MAX(is_recognized, ?13),
-                updated_at = ?14
+                internal_id = COALESCE(?3, internal_id),
+                internal_title = COALESCE(?4, internal_title),
+                canonical_title = COALESCE(?5, canonical_title),
+                hash_method = COALESCE(?6, hash_method),
+                raw_crc32 = COALESCE(?7, raw_crc32),
+                raw_sha256 = COALESCE(?8, raw_sha256),
+                normalized_crc32 = COALESCE(?9, normalized_crc32),
+                normalized_sha256 = COALESCE(?10, normalized_sha256),
+                dat_verified = MAX(dat_verified, ?11),
+                updated_at = ?12
             WHERE source_id = ?1 AND rel_path = ?2
             "#,
             params![
                 source_id,
                 rel_path,
-                platform_id,
                 internal_id,
                 internal_title,
                 canonical_title,
@@ -1423,7 +2070,6 @@ impl HostStore {
                 identity.map(|id| id.normalized_crc32.as_str()),
                 identity.map(|id| id.normalized_sha256.as_str()),
                 i64::from(dat_verified),
-                i64::from(is_recognized),
                 now,
             ],
         )?;
@@ -1552,6 +2198,7 @@ impl HostStore {
             ) = row?;
             let hash_method: Option<HashMethod> =
                 hm_s.as_deref().map(serde_json::from_str).transpose()?;
+            let system_file = tau_engine::filetypes::is_system_file(&rel_path);
             out.push(VaultItemRecord {
                 source_id,
                 rel_path,
@@ -1572,6 +2219,7 @@ impl HostStore {
                 parent_rel_path,
                 mod_label,
                 is_recognized,
+                system_file,
             });
         }
         Ok(out)
@@ -2814,6 +3462,143 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_a_version_7_database_and_keeps_a_plugin_library() {
+        let root = std::env::temp_dir().join(format!("tau-host-v8-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let db = root.join("host.sqlite");
+        {
+            let store = HostStore::open(&db).unwrap();
+            store.kv_set("n", "k", "1").unwrap();
+            // Back to what version 7 left behind.
+            store
+                .lock_conn()
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE plugin_games; DROP TABLE plugin_releases; DROP TABLE plugin_conversions; DROP TABLE plugin_facts;
+                     DELETE FROM schema_migrations WHERE version > 7;",
+                )
+                .unwrap();
+        }
+        let game = PluginGame {
+            game_id: "g".into(),
+            title: "Jet Pac".into(),
+            group_key: "jet pac".into(),
+            details: String::new(),
+            model: "48k".into(),
+            preferred_sha256: None,
+            controls_json: None,
+        };
+        let release = PluginRelease {
+            sha256: "a".into(),
+            game_id: "g".into(),
+            source_id: "s".into(),
+            rel_path: "Jet Pac.tap".into(),
+            format: "tap".into(),
+            label: "TAP".into(),
+            bytes: 12,
+        };
+        {
+            let store = HostStore::open(&db).unwrap();
+            assert_eq!(store.kv_get("n", "k").unwrap().as_deref(), Some("1"));
+            assert_eq!(
+                store.plugin_library_load("p").unwrap(),
+                PluginLibrary::default()
+            );
+            store
+                .plugin_library_apply(
+                    "p",
+                    &LibraryChanges {
+                        new_games: vec![game.clone()],
+                        releases: vec![release.clone()],
+                        unidentified: 0,
+                        ..LibraryChanges::default()
+                    },
+                )
+                .unwrap();
+            // A later scan moves the file and offers the game again; only the place changes.
+            store
+                .plugin_library_apply(
+                    "p",
+                    &LibraryChanges {
+                        new_games: vec![PluginGame {
+                            title: "Other".into(),
+                            ..game.clone()
+                        }],
+                        releases: vec![PluginRelease {
+                            rel_path: "moved/Jet Pac.tap".into(),
+                            game_id: "other".into(),
+                            ..release.clone()
+                        }],
+                        unidentified: 0,
+                        ..LibraryChanges::default()
+                    },
+                )
+                .unwrap();
+        }
+        let loaded = HostStore::open(&db)
+            .unwrap()
+            .plugin_library_load("p")
+            .unwrap();
+        assert_eq!(loaded.games, vec![game]);
+        assert_eq!(loaded.releases[0].game_id, "g");
+        assert_eq!(loaded.releases[0].rel_path, "moved/Jet Pac.tap");
+        assert!(
+            HostStore::open(&db)
+                .unwrap()
+                .plugin_library_load("q")
+                .unwrap()
+                .games
+                .is_empty()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn plugin_controls_persist_and_clear() {
+        let store = HostStore::open_in_memory().unwrap();
+        let game = PluginGame {
+            game_id: "g-ctl".into(),
+            title: "Manic Miner".into(),
+            group_key: "manic miner".into(),
+            details: String::new(),
+            model: "48k".into(),
+            preferred_sha256: None,
+            controls_json: None,
+        };
+        store
+            .plugin_library_apply(
+                "spectrumdeck",
+                &LibraryChanges {
+                    new_games: vec![game],
+                    releases: Vec::new(),
+                    unidentified: 0,
+                    ..LibraryChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(
+            store
+                .plugin_set_controls("spectrumdeck", "missing", Some("{}"))
+                .is_err()
+        );
+        store
+            .plugin_set_controls("spectrumdeck", "g-ctl", Some("{\"defaultScheme\":0}"))
+            .unwrap();
+        let loaded = store.plugin_library_load("spectrumdeck").unwrap();
+        assert_eq!(
+            loaded.games[0].controls_json.as_deref(),
+            Some("{\"defaultScheme\":0}")
+        );
+
+        store
+            .plugin_set_controls("spectrumdeck", "g-ctl", None)
+            .unwrap();
+        let cleared = store.plugin_library_load("spectrumdeck").unwrap();
+        assert_eq!(cleared.games[0].controls_json, None);
+    }
+
+    #[test]
     fn library_sources_and_policies_round_trip() {
         let store = HostStore::open_in_memory().unwrap();
         store
@@ -2880,6 +3665,7 @@ mod tests {
                     parent_rel_path: None,
                     mod_label: None,
                     is_recognized: true,
+                    system_file: false,
                 }],
             )
             .unwrap();
@@ -2911,7 +3697,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let db = root.join("tau-omega.sqlite");
 
-        // Create a DB, put data in it, and roll back schema_migrations to v6 so the next open migrates to v7.
+        // Create a DB, put data in it, and roll back schema_migrations to v12 so the next open migrates to v13.
         {
             let store = HostStore::open(&db).unwrap();
             store.kv_set("prefs", "theme", "crimson").unwrap();
@@ -2919,7 +3705,7 @@ mod tests {
                 .lock_conn()
                 .unwrap()
                 .execute_batch(
-                    "DROP TABLE library_collections; DELETE FROM schema_migrations WHERE version > 6;",
+                    "DROP TABLE plugin_game_controls; DELETE FROM schema_migrations WHERE version > 12;",
                 )
                 .unwrap();
         }
@@ -2929,7 +3715,7 @@ mod tests {
             "fresh DB creation must not write a pre-migration snapshot"
         );
 
-        // Opening the v6 DB creates a v006 snapshot before upgrading to v7.
+        // Opening the v12 DB creates a v012 snapshot before upgrading to v13.
         {
             let upgraded = HostStore::open(&db).unwrap();
             assert_eq!(
@@ -2953,17 +3739,17 @@ mod tests {
             .collect();
         assert_eq!(snapshots.len(), 1);
         let snap_name = snapshots[0].file_name().unwrap().to_str().unwrap();
-        assert!(snap_name.starts_with("tau-omega.v006-"));
+        assert!(snap_name.starts_with("tau-omega.v012-"));
         assert!(snap_name.ends_with(".sqlite"));
 
-        // Verify the snapshot itself is a valid SQLite DB at schema v6 holding our KV row.
+        // Verify the snapshot itself is a valid SQLite DB at schema v12 holding our KV row.
         let snap_conn = Connection::open(&snapshots[0]).unwrap();
         let snap_ver: i64 = snap_conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(snap_ver, 6);
+        assert_eq!(snap_ver, 12);
         let snap_val: String = snap_conn
             .query_row(
                 "SELECT value_json FROM kv_state WHERE namespace = 'prefs' AND key = 'theme'",

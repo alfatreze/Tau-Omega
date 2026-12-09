@@ -1,0 +1,244 @@
+{
+  "contractVersion": "1.0.0",
+  "core": {
+    "identifier": "alfatreze.SpectrumDeck",
+    "platform": "spectrumdeck",
+    "verifiedCoreVersion": "0.5.0-m4",
+    "verifiedCommit": "f8d6afa"
+  },
+  "sdLayout": {
+    "coreAssetsDir": "Assets/spectrumdeck/alfatreze.SpectrumDeck",
+    "mediaRootDir": "Assets/spectrumdeck/common",
+    "recommendedMediaSubdir": "Games",
+    "legacyStagingDir": {
+      "path": "Assets/spectrumdeck/common/library",
+      "readByCore": false,
+      "status": "deprecated-not-read-by-core"
+    },
+    "writableBySync": [
+      {
+        "filename": "index.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/index.bin",
+        "apfSlotId": "0x1000",
+        "container": "SDEKIDX1",
+        "optional": false
+      },
+      {
+        "filename": "artwork.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/artwork.bin",
+        "apfSlotId": "0x1001",
+        "container": "SDEKART1",
+        "optional": true
+      }
+    ],
+    "protectedNeverModify": [
+      {
+        "filename": "boot.rom",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/boot.rom",
+        "apfSlotId": "0x200",
+        "role": "system-rom"
+      },
+      {
+        "filename": "tamzen-12-regular.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/tamzen-12-regular.bin",
+        "apfSlotId": "0x1002",
+        "role": "ui-font"
+      },
+      {
+        "filename": "tamzen-12-bold.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/tamzen-12-bold.bin",
+        "apfSlotId": "0x1003",
+        "role": "ui-font"
+      },
+      {
+        "filename": "tamzen-14-bold.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/tamzen-14-bold.bin",
+        "apfSlotId": "0x1004",
+        "role": "ui-font"
+      },
+      {
+        "filename": "tamzen-20-bold.bin",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/tamzen-20-bold.bin",
+        "apfSlotId": "0x1005",
+        "role": "ui-font"
+      },
+      {
+        "filename": "controls.sav",
+        "path": "Assets/spectrumdeck/alfatreze.SpectrumDeck/controls.sav",
+        "apfSlotId": "0x1006",
+        "role": "user-saves",
+        "nonvolatile": true,
+        "maxBytes": 16384
+      }
+    ]
+  },
+  "containers": {
+    "index": {
+      "magic": "SDEKIDX1",
+      "major": 1,
+      "acceptedMinors": [0, 1],
+      "recommendedMinor": 1,
+      "futureMinorForwardCompat": true,
+      "headerBytes": 64,
+      "gameRecordMinStride": 64,
+      "releaseRecordMinStride": 80,
+      "navTrailer": {
+        "magic": "NAV1",
+        "bytes": 248,
+        "headerFlagBit": 1,
+        "requiredMinMinor": 1,
+        "azJumpEntries": 27,
+        "collectionNameEntries": 32
+      },
+      "maxFileBytes": 67108864,
+      "maxGames": 100000,
+      "maxReleases": 1600000,
+      "maxTitleBytes": 255,
+      "checksum": "crc32-ieee"
+    },
+    "artwork": {
+      "magic": "SDEKART1",
+      "major": 1,
+      "acceptedMinors": [0, 1],
+      "recommendedMinor": 1,
+      "headerBytes": 40,
+      "globalPaletteBytes": 768,
+      "maxWidth": 80,
+      "maxHeight": 104,
+      "rowStride": 80,
+      "paletteColors": 256,
+      "reservedUiPaletteRange": [0, 31],
+      "coverPaletteRange": [32, 255],
+      "maxTiles": 100000,
+      "checksum": "crc32-ieee",
+      "variants": {
+        "v1.0": {
+          "minor": 0,
+          "paletteVersion": 1,
+          "tileHeaderBytes": 16,
+          "perTilePaletteBytes": 0,
+          "pixelPayloadBytes": 8320,
+          "tileStrideBytes": 8336
+        },
+        "v1.1": {
+          "minor": 1,
+          "paletteVersion": 2,
+          "tileHeaderBytes": 16,
+          "perTilePaletteBytes": 672,
+          "pixelPayloadBytes": 8320,
+          "tileStrideBytes": 9008
+        }
+      }
+    }
+  },
+  "paths": {
+    "encoding": "utf-8",
+    "apfCharsetConstraint": "cp437",
+    "separator": "/",
+    "forbidLeadingSlash": true,
+    "forbidControlChars": true,
+    "forbiddenSubstrings": ["\\", ":", "//"],
+    "forbiddenSegments": ["", ".", ".."],
+    "firmwareFullPathMaxBytes": 255,
+    "universalSafeRelPathMaxBytes": 227,
+    "recommendedForm": "common-relative",
+    "forms": {
+      "common-relative": {
+        "status": "recommended",
+        "prefixPrependedByFirmware": "/Assets/spectrumdeck/common/",
+        "prefixBytes": 28,
+        "maxRelPathBytes": 227,
+        "example": "Games/Manic_Miner.tzx"
+      },
+      "assets-root-prefixed": {
+        "status": "accepted-legacy",
+        "acceptedPrefixes": ["common/", "alfatreze.SpectrumDeck/"],
+        "prefixPrependedByFirmware": "/Assets/spectrumdeck/",
+        "prefixBytes": 21,
+        "maxRelPathBytes": 234,
+        "example": "common/Games/Manic_Miner.tzx"
+      }
+    }
+  },
+  "formats": {
+    "launchableFromLibrary": [
+      {
+        "name": "tap",
+        "formatId": 1,
+        "extensions": ["tap"],
+        "apfSlotId": 2,
+        "ioctlIndex": "0x02"
+      },
+      {
+        "name": "tzx",
+        "formatId": 2,
+        "extensions": ["tzx"],
+        "apfSlotId": 2,
+        "ioctlIndex": "0x82"
+      },
+      {
+        "name": "z80",
+        "formatId": 3,
+        "extensions": ["z80"],
+        "apfSlotId": 4,
+        "ioctlIndex": "0x04"
+      },
+      {
+        "name": "sna",
+        "formatId": 4,
+        "extensions": ["sna"],
+        "apfSlotId": 4,
+        "ioctlIndex": "0x44"
+      }
+    ],
+    "indexSchemaOnlyNotLaunchable": [
+      { "name": "fixture", "formatId": 0 },
+      { "name": "dsk", "formatId": 5, "extensions": ["dsk"] },
+      { "name": "trd", "formatId": 6, "extensions": ["trd"] },
+      { "name": "vhd", "formatId": 7, "extensions": ["vhd"] },
+      { "name": "szx", "formatId": 8, "extensions": ["szx"] }
+    ],
+    "models": {
+      "48k": 1,
+      "128k": 2,
+      "pentagon": 3
+    }
+  },
+  "gameId": {
+    "byteLength": 16,
+    "encoding": "uuid-raw-bytes",
+    "referencedBy": "Assets/spectrumdeck/alfatreze.SpectrumDeck/controls.sav",
+    "saveStoreContainer": "SDEKSAV1",
+    "saveStoreVersion": 1,
+    "saveStoreMaxProfiles": 24,
+    "immutability": "must-preserve-existing",
+    "newEntryDerivation": "uuid5",
+    "uuid5Namespace": "7f3b9a20-4c18-5d42-9c10-500000000001",
+    "rules": [
+      "Existing game_id bytes already present in index.bin MUST be preserved unchanged across syncs, merges, metadata edits, release edits, and cover changes.",
+      "New games not already on the card SHOULD derive a deterministic 16-byte UUIDv5 using uuid5Namespace over a canonical title/identity key; any unique non-zero 16-byte UUID is accepted by the core once assigned and preserved."
+    ]
+  },
+  "cacheInvalidation": {
+    "coreHasPersistentSdCache": false,
+    "coreVolatileCoverCacheSlots": 3,
+    "clearOnLibrarySync": [],
+    "clearOnCoreOrPlatformMetadataChange": [
+      "System/corelist_cache.bin",
+      "System/cores_cache.bin",
+      "System/platforms_cache.bin",
+      "System/core_viewby_platform.bin",
+      "System/platform_viewby_category.bin"
+    ]
+  },
+  "knownMediaCaveats": {
+    "tzxPlayer": {
+      "source": "src/fpga/core/tzxplayer.vhd",
+      "trackedIssue": "docs/issues/006-tzxplayer-unhandled-and-empty-blocks.md",
+      "unhandledDesyncBlockIds": ["0x18", "0x19", "0x23", "0x26", "0x28", "0x2B"],
+      "unhandledZeroByteNoopBlockIds": ["0x27"],
+      "zeroLengthUnderflowBlockIds": ["0x13", "0x21", "0x30", "0x31", "0x32", "0x33", "0x35"],
+      "recommendation": "Strip or normalize these TZX blocks before syncing until resolved in RTL."
+    }
+  }
+}

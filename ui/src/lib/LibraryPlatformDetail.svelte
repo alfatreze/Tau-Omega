@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryDest } from './cardDest';
   import { onDestroy } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { Badge, Button, EmptyState, Icon, Input, Select, Tabs, ViewToggle } from '@ui';
@@ -284,10 +285,16 @@
   }
   $: activeBinding = bindings.find((b) => b.card_key === selectedBindingKey) ?? bindings[0] ?? null;
 
-  $: eligibleGroups =
-    use1g1r && oneG1rKeptSet
-      ? groups.filter((g) => g.variants.some((v) => oneG1rKeptSet!.has(v.relPath)))
-      : groups;
+  /** With 1G1R on, each game keeps only its chosen versions; games with none are left out. Nothing is changed on disk. */
+  function narrowGroups(list: GameGroup[], kept: Set<string>): GameGroup[] {
+    return list.flatMap((g) => {
+      const variants = g.variants.filter((v) => kept.has(v.relPath));
+      if (!variants.length) return [];
+      const primary = variants.find((v) => v.relPath === g.primary.relPath) ?? variants[0];
+      return [{ ...g, variants, primary, totalBytes: variants.reduce((n, v) => n + v.bytes, 0) }];
+    });
+  }
+  $: eligibleGroups = use1g1r && oneG1rKeptSet ? narrowGroups(groups, oneG1rKeptSet) : groups;
 
   $: genreCounts = (() => {
     const counts = new Map<string, number>();
@@ -414,7 +421,9 @@
     }
   }
 
-  $: activeGroup = activeGroupKey ? (groups.find((g) => g.key === activeGroupKey) ?? null) : null;
+  $: activeGroup = activeGroupKey
+    ? (eligibleGroups.find((g) => g.key === activeGroupKey) ?? groups.find((g) => g.key === activeGroupKey) ?? null)
+    : null;
 
   $: if (activeGroup && !activeGroup.variants.some((v) => v.relPath === selectedVariantKey)) {
     selectedVariantKey = activeGroup.primary.relPath;
@@ -535,16 +544,7 @@
 
   function defaultDestForBinding(binding: CardBindingRecord | null | undefined, item: VaultItemRecord | null | undefined): string {
     if (!item) return '';
-    const fname = fileNameOnly(item.rel_path);
-    const plat = (item.platform_id ?? '').trim() || 'common';
-    const hwId = (binding?.hardware_id ?? 'analogue_pocket').trim();
-    if (hwId === 'dspico') {
-      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
-    }
-    if (hwId === 'game_bub') {
-      return `roms/${plat}/${fname}`;
-    }
-    return `Assets/${plat}/common/${fname}`;
+    return libraryDest({ hardwareId: binding?.hardware_id ?? 'analogue_pocket', itemPlatform: item.platform_id, fileName: item.rel_path });
   }
 
   $: {
@@ -665,7 +665,7 @@
   async function identifyInternalForItem(item: VaultItemRecord) {
     internalBusy = true;
     try {
-      const res = await vaultIdentifyInternal(item.source_id, item.rel_path, true);
+      const res = await vaultIdentifyInternal(item.source_id, item.rel_path);
       await onChanged();
       requestGameArt(platform.id, fileNameOnly(item.rel_path), true);
       void loadDetailsFor(platform.id, fileNameOnly(item.rel_path));
@@ -1013,7 +1013,7 @@
         modLabel: patchModLabel.trim() || null,
         version: patchVersion.trim() || null,
       });
-      if (queueNow && activeBinding) {
+      if (queueNow && activeBinding && defaultDestForBinding(activeBinding, item)) {
         const destDir = defaultDestForBinding(activeBinding, item).replace(/\/[^/]+$/, '');
         await offlineIntentQueue({
           cardKey: activeBinding.card_key,

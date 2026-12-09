@@ -2,7 +2,7 @@
 """Computes the strictly increasing Experimental channel semver pre-release version:
 <base>-experimental.<run_number>
 
-Reads `releases/dev-builds/TARGET` when present (e.g. `0.9.0`), otherwise bumps the patch
+Reads `releases/dev-builds/TARGET` when present (e.g. `0.7.0`), otherwise bumps the patch
 digit of `src-tauri/tauri.conf.json`.
 """
 import argparse

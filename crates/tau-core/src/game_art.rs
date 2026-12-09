@@ -108,6 +108,8 @@ pub struct GameArtResult {
     pub matched_name: Option<String>,
     pub libretro_system: Option<String>,
     pub has_override: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub saved_sidecar_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -846,6 +848,88 @@ pub fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Maps supported image magic bytes to a standard file extension (`png`, `jpg`, `webp`, `gif`).
+pub fn image_extension_for_bytes(bytes: &[u8]) -> Option<&'static str> {
+    match sniff_image_mime(bytes) {
+        Some("image/png") => Some("png"),
+        Some("image/jpeg") => Some("jpg"),
+        Some("image/webp") => Some("webp"),
+        Some("image/gif") => Some("gif"),
+        _ => None,
+    }
+}
+
+const SIDECAR_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+
+/// Finds an existing image file sharing the ROM's folder and filename stem (e.g. `Manic Miner.png`).
+pub fn find_sidecar_image(rom_path: &Path) -> Option<PathBuf> {
+    let parent = rom_path.parent()?;
+    if !parent.is_dir() {
+        return None;
+    }
+    for ext in SIDECAR_IMAGE_EXTS {
+        let candidate = rom_path.with_extension(ext);
+        if let Ok(meta) = fs::symlink_metadata(&candidate)
+            && meta.is_file()
+            && meta.len() > 0
+            && (meta.len() as usize) <= MAX_LOCAL_IMAGE_BYTES
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Writes `bytes` atomically beside `rom_path` with matching stem and detected image extension,
+/// removing any stale sibling image with a different extension.
+pub fn write_sidecar_next_to_rom(rom_path: &Path, bytes: &[u8]) -> Result<PathBuf, TauError> {
+    if bytes.len() > MAX_LOCAL_IMAGE_BYTES {
+        return Err(TauError::e(
+            ErrorCode::UnsupportedCover,
+            "Image is larger than 16 MB; choose a smaller file.",
+        ));
+    }
+    let ext = image_extension_for_bytes(bytes).ok_or_else(|| {
+        TauError::e(
+            ErrorCode::UnsupportedCover,
+            "Unsupported image file: choose a PNG, JPEG, GIF or WebP image.",
+        )
+    })?;
+    let Some(parent) = rom_path.parent() else {
+        return Err(TauError::e(
+            ErrorCode::SourceMissing,
+            "ROM has no parent folder.",
+        ));
+    };
+    if !parent.is_dir() {
+        return Err(TauError::e(
+            ErrorCode::SourceMissing,
+            format!("Library folder does not exist: {}", parent.display()),
+        ));
+    }
+    let target = rom_path.with_extension(ext);
+    let stem = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("cover");
+    let part = parent.join(format!("{stem}.{ext}.tau-part"));
+    fs::write(&part, bytes)?;
+    fs::rename(&part, &target)?;
+
+    for other_ext in SIDECAR_IMAGE_EXTS {
+        if *other_ext != ext {
+            let stale = rom_path.with_extension(other_ext);
+            if stale != target
+                && let Ok(meta) = fs::symlink_metadata(&stale)
+                && meta.is_file()
+            {
+                let _ = fs::remove_file(&stale);
+            }
+        }
+    }
+    Ok(target)
+}
+
 /// Validates raw image bytes and encodes them as a `data:<mime>;base64,...` URL.
 pub fn image_data_url(bytes: &[u8]) -> Result<String, TauError> {
     let mime = sniff_image_mime(bytes).ok_or_else(|| {
@@ -857,8 +941,8 @@ pub fn image_data_url(bytes: &[u8]) -> Result<String, TauError> {
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
-/// Reads and validates a user-picked local image file as a base64 data URL (no resizing/crop).
-pub fn read_local_preview_data_url(path: &Path) -> Result<String, TauError> {
+/// Reads and validates raw bytes of a user-picked local image file (PNG/JPEG/GIF/WebP <= 16 MB).
+pub fn read_local_image_bytes(path: &Path) -> Result<Vec<u8>, TauError> {
     let meta = fs::metadata(path).map_err(|_| {
         TauError::e(
             ErrorCode::SourceMissing,
@@ -878,6 +962,18 @@ pub fn read_local_preview_data_url(path: &Path) -> Result<String, TauError> {
         ));
     }
     let bytes = fs::read(path)?;
+    sniff_image_mime(&bytes).ok_or_else(|| {
+        TauError::e(
+            ErrorCode::UnsupportedCover,
+            "Unsupported image file: choose a PNG, JPEG, GIF or WebP image.",
+        )
+    })?;
+    Ok(bytes)
+}
+
+/// Reads and validates a user-picked local image file as a base64 data URL (no resizing/crop).
+pub fn read_local_preview_data_url(path: &Path) -> Result<String, TauError> {
+    let bytes = read_local_image_bytes(path)?;
     image_data_url(&bytes)
 }
 
@@ -972,7 +1068,26 @@ pub fn read_override(
         matched_name,
         libretro_system,
         has_override: true,
+        saved_sidecar_path: None,
     }))
+}
+
+/// Reads the saved unconditioned original override bytes (`<hash>.raw`) if present, else `<hash>.img`.
+pub fn read_override_source_bytes(
+    overrides_root: &Path,
+    platform_id: &str,
+    rom_name: &str,
+) -> Result<Option<(Vec<u8>, GameArtResult)>, TauError> {
+    let Some(meta_res) = read_override(overrides_root, platform_id, rom_name)? else {
+        return Ok(None);
+    };
+    let (img_path, _, _, _) = override_paths(overrides_root, platform_id, rom_name);
+    let raw_path = img_path.with_extension("raw");
+    let bytes = match fs::metadata(&raw_path) {
+        Ok(m) if m.is_file() && m.len() <= MAX_OVERRIDE_BYTES => fs::read(&raw_path)?,
+        _ => fs::read(&img_path)?,
+    };
+    Ok(Some((bytes, meta_res)))
 }
 
 /// Writes a per-game local override atomically inside `overrides_root`. Never touches SD cards.
@@ -982,6 +1097,32 @@ pub fn write_override_bytes(
     platform_id: &str,
     rom_name: &str,
     bytes: &[u8],
+    kind: GameArtKind,
+    source: GameArtSourceKind,
+    matched_name: Option<&str>,
+    libretro_system: Option<&str>,
+) -> Result<GameArtResult, TauError> {
+    write_override_bytes_with_raw(
+        overrides_root,
+        platform_id,
+        rom_name,
+        bytes,
+        None,
+        kind,
+        source,
+        matched_name,
+        libretro_system,
+    )
+}
+
+/// Writes a conditioned override (`bytes`) while optionally preserving unconditioned `raw_bytes`.
+#[allow(clippy::too_many_arguments)]
+pub fn write_override_bytes_with_raw(
+    overrides_root: &Path,
+    platform_id: &str,
+    rom_name: &str,
+    bytes: &[u8],
+    raw_bytes: Option<&[u8]>,
     kind: GameArtKind,
     source: GameArtSourceKind,
     matched_name: Option<&str>,
@@ -1003,6 +1144,13 @@ pub fn write_override_bytes(
     let img_part = img_path.with_extension("img.part");
     fs::write(&img_part, bytes)?;
     fs::rename(&img_part, &img_path)?;
+
+    if let Some(raw) = raw_bytes.filter(|r| r.len() <= MAX_LOCAL_IMAGE_BYTES) {
+        let raw_path = img_path.with_extension("raw");
+        let raw_part = img_path.with_extension("raw.part");
+        fs::write(&raw_part, raw)?;
+        fs::rename(&raw_part, &raw_path)?;
+    }
 
     let sidecar = json!({
         "platform_id": plat,
@@ -1029,6 +1177,7 @@ pub fn write_override_bytes(
         matched_name: matched_name.map(ToString::to_string),
         libretro_system: libretro_system.map(ToString::to_string),
         has_override: true,
+        saved_sidecar_path: None,
     })
 }
 
@@ -1081,8 +1230,9 @@ pub fn clear_override(
     rom_name: &str,
 ) -> Result<bool, TauError> {
     let (img_path, meta_path, _, _) = override_paths(overrides_root, platform_id, rom_name);
+    let raw_path = img_path.with_extension("raw");
     let mut removed = false;
-    for path in [&img_path, &meta_path] {
+    for path in [&img_path, &raw_path, &meta_path] {
         match fs::remove_file(path) {
             Ok(()) => removed = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1552,5 +1702,33 @@ game (
             match_in_index("MARIOPARTY2", &index).as_deref(),
             Some("Mario Party 2 (USA)")
         );
+    }
+
+    #[test]
+    fn writes_and_replaces_sidecar_image_next_to_rom() {
+        let dir = std::env::temp_dir().join(format!("tau_sidecar_art_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let rom = dir.join("Jet Pac.tzx");
+        fs::write(&rom, b"tape").unwrap();
+
+        let jpg_path = super::write_sidecar_next_to_rom(&rom, b"\xff\xd8\xff\xe0fakejpg").unwrap();
+        assert_eq!(jpg_path, dir.join("Jet Pac.jpg"));
+        assert!(jpg_path.is_file());
+        assert_eq!(
+            super::find_sidecar_image(&rom).as_deref(),
+            Some(jpg_path.as_path())
+        );
+
+        let png_path = super::write_sidecar_next_to_rom(&rom, b"\x89PNG\r\n\x1a\nfakepng").unwrap();
+        assert_eq!(png_path, dir.join("Jet Pac.png"));
+        assert!(png_path.is_file());
+        assert!(!jpg_path.exists());
+        assert_eq!(
+            super::find_sidecar_image(&rom).as_deref(),
+            Some(png_path.as_path())
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

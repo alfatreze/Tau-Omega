@@ -1,0 +1,458 @@
+[
+  {
+    "id": "tau",
+    "name": "Tau",
+    "description": "Music library, playlists, meters, equaliser and appearance for Tau cores.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "library_capable"
+          },
+          {
+            "kind": "id_word",
+            "value": "tau"
+          },
+          {
+            "kind": "id_word",
+            "value": "alfatreze.tau"
+          },
+          {
+            "kind": "platform",
+            "value": "tau"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      },
+      {
+        "id": "playlists",
+        "label": "Playlists",
+        "needs": "matching_core",
+        "order": 20,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "meters",
+        "label": "Meter Lab",
+        "needs": "matching_core",
+        "order": 30,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "halcyon",
+        "label": "Halcyon EQ",
+        "needs": "matching_core",
+        "order": 40,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
+        "id": "appearance",
+        "label": "Appearance",
+        "needs": "matching_core",
+        "order": 50,
+        "default_tab": false,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music",
+          "playlists",
+          "meters",
+          "halcyon",
+          "appearance"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": null,
+    "fallback": false,
+    "playlist_limits": [],
+    "providers": []
+  },
+  {
+    "id": "harpmudd",
+    "name": "HarpMudd Mp3Player",
+    "description": "Music sync and playlist export for HarpMudd's Mp3Player.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "id_prefix",
+            "value": "harpmudd.mp3player"
+          },
+          {
+            "kind": "platform",
+            "value": "mp3player"
+          },
+          {
+            "kind": "author_with_playlist",
+            "value": "harpmudd"
+          }
+        ],
+        "none": [
+          {
+            "kind": "library_capable"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": null,
+    "fallback": false,
+    "playlist_limits": [
+      {
+        "core_id": "harpmudd.mp3player",
+        "max_tracks": 256,
+        "max_bytes": 12288,
+        "name_limit": 12,
+        "list_file": "playlists.m3u"
+      }
+    ],
+    "providers": []
+  },
+  {
+    "id": "gb-palettes",
+    "name": "Game Boy palettes",
+    "description": "Colour palettes for Game Boy cores.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "listed_platform",
+            "value": "gb"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "needs": "matching_core",
+        "order": 5,
+        "default_tab": false,
+        "on_platform_page": true
+      }
+    ],
+    "sections": [
+      {
+        "id": "palettes",
+        "label": "Palettes",
+        "icon": "palette",
+        "order": 20,
+        "views": [
+          "palettes"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": null,
+    "fallback": false,
+    "playlist_limits": [],
+    "providers": []
+  },
+  {
+    "id": "spectrumdeck",
+    "name": "SpectrumDeck",
+    "description": "A library of ZX Spectrum games for the SpectrumDeck core.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "id_prefix",
+            "value": "alfatreze.spectrumdeck"
+          },
+          {
+            "kind": "platform",
+            "value": "spectrumdeck"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "spectrum_library",
+        "label": "Games",
+        "needs": "nothing",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "spectrum",
+        "label": "Spectrum",
+        "icon": "game-controller",
+        "order": 20,
+        "views": [
+          "spectrum_library"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": {
+      "folder_names": [
+        "SpectrumDeck"
+      ],
+      "title": "Spectrum",
+      "view": "spectrum_library",
+      "core_folder": "Cores/alfatreze.SpectrumDeck",
+      "needed_files": [
+        "boot.rom"
+      ],
+      "takes_library_sends": true,
+      "platform": "zxspectrum",
+      "core_dir": "Assets/spectrumdeck/alfatreze.SpectrumDeck",
+      "media_dir": "Assets/spectrumdeck/common",
+      "formats": [
+        {
+          "extension": "tzx",
+          "label": "TZX tape",
+          "launchable": true
+        },
+        {
+          "extension": "tap",
+          "label": "TAP tape",
+          "launchable": true
+        },
+        {
+          "extension": "z80",
+          "label": "Z80 snapshot",
+          "launchable": true
+        },
+        {
+          "extension": "sna",
+          "label": "SNA snapshot",
+          "launchable": true
+        },
+        {
+          "extension": "szx",
+          "label": "SZX snapshot",
+          "launchable": false
+        },
+        {
+          "extension": "pzx",
+          "label": "PZX tape",
+          "launchable": false
+        },
+        {
+          "extension": "csw",
+          "label": "CSW tape recording",
+          "launchable": false
+        },
+        {
+          "extension": "wav",
+          "label": "WAV tape recording",
+          "launchable": false
+        },
+        {
+          "extension": "rzx",
+          "label": "RZX replay",
+          "launchable": false
+        },
+        {
+          "extension": "trd",
+          "label": "TRD disk",
+          "launchable": false
+        },
+        {
+          "extension": "scl",
+          "label": "SCL disk",
+          "launchable": false
+        },
+        {
+          "extension": "dsk",
+          "label": "DSK disk",
+          "launchable": false
+        },
+        {
+          "extension": "mgt",
+          "label": "MGT disk",
+          "launchable": false
+        },
+        {
+          "extension": "img",
+          "label": "IMG disk",
+          "launchable": false
+        },
+        {
+          "extension": "vhd",
+          "label": "VHD disk",
+          "launchable": false
+        }
+      ],
+      "converters": [
+        {
+          "id": "tzx-flatten",
+          "from": "tzx",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "Tapes the core's player would trip over are rewritten so it can play them."
+        },
+        {
+          "id": "pzx-tzx",
+          "from": "pzx",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "PZX tapes become TZX, which the core can start."
+        },
+        {
+          "id": "csw-tzx",
+          "from": "csw",
+          "to": "tzx",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "CSW recordings become TZX with the same pulse timings."
+        },
+        {
+          "id": "scl-trd",
+          "from": "scl",
+          "to": "trd",
+          "fidelity": "lossless",
+          "default_on": true,
+          "summary": "SCL disks become TRD. The core cannot start disks from its library yet."
+        },
+        {
+          "id": "szx-z80",
+          "from": "szx",
+          "to": "z80",
+          "fidelity": "lossy",
+          "default_on": true,
+          "summary": "SZX snapshots become Z80. Some machine state is left behind."
+        },
+        {
+          "id": "rzx-z80",
+          "from": "rzx",
+          "to": "z80",
+          "fidelity": "lossy",
+          "default_on": true,
+          "summary": "RZX replays keep the snapshot they start from. The replay itself is left behind."
+        },
+        {
+          "id": "wav-tzx",
+          "from": "wav",
+          "to": "tzx",
+          "fidelity": "needs_review",
+          "default_on": true,
+          "summary": "WAV recordings of tapes become TZX. This is a best guess that may not load."
+        }
+      ],
+      "controls_schema": "spectrumdeck-ctl1"
+    },
+    "fallback": false,
+    "playlist_limits": [],
+    "providers": [
+      {
+        "id": "zxinfo",
+        "name": "ZXInfo",
+        "hosts": [
+          "api.zxinfo.dk"
+        ],
+        "min_interval_ms": 1000,
+        "notice": "A fingerprint of each Spectrum file is sent to api.zxinfo.dk to find its title, year and publisher. File names and the files themselves are not sent.",
+        "attribution": "Game details from ZXInfo (zxinfo.dk), using the ZXDB database (ODbL)."
+      }
+    ]
+  },
+  {
+    "id": "audio",
+    "name": "Other music players",
+    "description": "Music sending for any core whose files say it plays audio.",
+    "tier": "native",
+    "matches": [
+      {
+        "device": "analogue_pocket",
+        "any": [
+          {
+            "kind": "plays_audio"
+          }
+        ],
+        "none": []
+      }
+    ],
+    "views": [
+      {
+        "id": "music",
+        "label": "Music",
+        "needs": "matching_core",
+        "order": 10,
+        "default_tab": true,
+        "on_platform_page": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "music",
+        "label": "Music",
+        "icon": "music-notes",
+        "order": 10,
+        "views": [
+          "music"
+        ],
+        "default_placement": "core_page",
+        "core_page": true
+      }
+    ],
+    "library": null,
+    "fallback": true,
+    "playlist_limits": [],
+    "providers": []
+  }
+]

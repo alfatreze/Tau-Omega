@@ -253,6 +253,7 @@ pub enum BitActionKind {
     CreateCollection,
     RunEnrichers,
     InspectTrash,
+    CompareCores,
     Help,
 }
 
@@ -339,6 +340,10 @@ pub struct BitActionPlan {
     pub collection_draft: Option<BitCollectionDraft>,
     pub trash_count: Option<u32>,
     pub enricher_summary: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub compare_core_ids: Vec<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub compare_platform_name: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -364,19 +369,35 @@ pub struct CoreRankingInput<'a> {
     pub version: &'a str,
     pub requires_license: bool,
     pub license_filename: Option<&'a str>,
-    pub firmware_required: bool,
+    /// True when the core requires an external BIOS/firmware file (a fixed-filename data slot),
+    /// NOT Pocket OS `framework.version_required`.
+    pub bios_required: bool,
     pub dock_supported: bool,
     pub sleep_supported: bool,
     pub replaces: Option<&'a str>,
-    pub is_official_or_flagship: bool,
+    /// Release date string (typically `YYYY-MM-DD`) used to reward actively maintained cores.
+    pub release_date: Option<&'a str>,
+    /// Count of extra hardware/core features (e.g., link port, save states, RTC, cheats).
+    pub extra_features_count: u32,
+}
+
+fn release_year(date: Option<&str>) -> Option<u32> {
+    let trimmed = date?.trim();
+    let year = trimmed.get(0..4)?;
+    if year.bytes().all(|b| b.is_ascii_digit()) {
+        year.parse::<u32>().ok()
+    } else {
+        None
+    }
 }
 
 /// Ranks available catalog cores for a platform and returns `(recommended, alternatives)`.
 ///
 /// Scoring prefers:
 /// 1. Free / open cores over cores requiring an external license file.
-/// 2. Flagship / widely adopted maintainers (e.g. `spiritualized`, `agg23`, `budude2`, `jotego`, `gamebub`).
-/// 3. Fewer manual dependencies (no extra BIOS required) and handheld ergonomics (sleep & dock).
+/// 2. Actively maintained recent releases over dormant older cores.
+/// 3. Trusted community/official maintainers (modest bonus, never outweighing active maintenance).
+/// 4. Fewer manual dependencies (no extra BIOS required), handheld ergonomics (sleep & dock), and extra features.
 pub fn rank_cores_for_platform(
     cores: &[CoreRankingInput<'_>],
 ) -> Option<(BitCoreOption, Vec<BitCoreOption>)> {
@@ -398,27 +419,38 @@ pub fn rank_cores_for_platform(
                 reasons.push("requires external license");
             }
 
-            let author_lc = core.author.to_ascii_lowercase();
-            let id_lc = core.id.to_ascii_lowercase();
-            if core.is_official_or_flagship
-                || author_lc.contains("spiritualized")
-                || author_lc.contains("agg23")
-                || id_lc.contains("official")
-                || id_lc.contains("gamebub")
-            {
-                score += 45;
-                reasons.push("flagship core");
-            } else if author_lc.contains("budude2")
-                || author_lc.contains("jotego")
-                || author_lc.contains("pram0d")
-                || author_lc.contains("mazamars")
-                || author_lc.contains("eric")
-            {
-                score += 25;
-                reasons.push("widely trusted maintainer");
+            match release_year(core.release_date) {
+                Some(year) if year >= 2024 => {
+                    score += 25;
+                    reasons.push("actively maintained");
+                }
+                Some(2023) => {
+                    score += 10;
+                    reasons.push("updated in 2023");
+                }
+                _ => {}
             }
 
-            if !core.firmware_required {
+            let author_lc = core.author.to_ascii_lowercase();
+            let id_lc = core.id.to_ascii_lowercase();
+            if author_lc.contains("agg23")
+                || author_lc.contains("budude2")
+                || author_lc.contains("jotego")
+                || author_lc.contains("gamebub")
+                || author_lc.contains("game bub")
+                || author_lc.contains("mincer_ray")
+                || author_lc.contains("pram0d")
+                || author_lc.contains("mazamars")
+                || author_lc.contains("spiritualized")
+                || author_lc.contains("eric")
+                || id_lc.contains("gamebub")
+                || id_lc.contains("official")
+            {
+                score += 15;
+                reasons.push("trusted maintainer");
+            }
+
+            if !core.bios_required {
                 score += 10;
                 reasons.push("ready without extra BIOS");
             } else {
@@ -435,6 +467,7 @@ pub fn rank_cores_for_platform(
             if core.replaces.is_some() {
                 score += 5;
             }
+            score += (core.extra_features_count.min(8) as i32) * 2;
 
             let reason = if reasons.is_empty() {
                 "Matches platform".to_string()
@@ -453,7 +486,7 @@ pub fn rank_cores_for_platform(
                 version: core.version.to_string(),
                 requires_license: core.requires_license,
                 license_filename: core.license_filename.map(ToString::to_string),
-                firmware_required: core.firmware_required,
+                firmware_required: core.bios_required,
                 score,
                 reason,
             }
@@ -503,7 +536,7 @@ pub fn bit_system_prompt(library_summary: &str, targets_summary: &str) -> String
         "You are Bit, the integrated library & handheld assistant inside Tau Omega.\n\
          Respond ONLY with a single JSON object (no markdown commentary outside JSON) matching this schema:\n\
          {{\n\
-           \"kind\": \"search_only\" | \"add_to_card\" | \"create_collection\" | \"run_enrichers\" | \"inspect_trash\" | \"help\",\n\
+           \"kind\": \"search_only\" | \"add_to_card\" | \"create_collection\" | \"run_enrichers\" | \"inspect_trash\" | \"compare_cores\" | \"help\",\n\
            \"query\": string,\n\
            \"platform_ids\": string[],\n\
            \"include_mods\": boolean | null,\n\
@@ -515,6 +548,7 @@ pub fn bit_system_prompt(library_summary: &str, targets_summary: &str) -> String
          Rules:\n\
          - Never claim an action already executed; write `reply` proposing the plan for user confirmation.\n\
          - For requests like \"search all Zelda games and add to my Analogue Pocket\", set `kind`=\"add_to_card\", `query`=\"Zelda\", `target_hint`=\"pocket\".\n\
+         - For questions asking which core is best or comparing cores for a system (e.g. \"what's the best GBA core?\", \"compare SNES cores\"), set `kind`=\"compare_cores\", `platform_ids`=[\"gba\"], `query`=\"gba\".\n\
          - Keep `query` crisp (franchise/title keywords), use `platform_ids` only if the user narrowed to specific systems (e.g. gba, gb, gbc, snes, nes, genesis, nds).\n\
          - Workspace context: {library_summary}\n\
          - Registered cards/targets: {targets_summary}"
@@ -561,7 +595,8 @@ pub fn extract_json_intent(raw: &str) -> Option<BitParsedIntent> {
 /// Deterministic offline natural-language intent parser used both when `Offline` mode is selected
 /// and as graceful fallback if a configured cloud/local provider is unreachable.
 pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
-    let trimmed = user_text.trim();
+    let normalized = user_text.trim().replace(['\u{2019}', '\u{2018}'], "'");
+    let trimmed = normalized.as_str();
     let lower = trimmed.to_ascii_lowercase();
 
     let target_hint = detect_target_hint(&lower);
@@ -593,7 +628,7 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             target_hint: None,
             collection_name: None,
             smart_collection: false,
-            reply: "I can search your library (e.g. \"search all Zelda games and add to my Analogue Pocket\"), check missing cores on your handheld cards, draft Smart Collections, run Auto-Enrichers, or inspect Safe Trash.".to_string(),
+            reply: "I can search your library (e.g. \"search all Zelda games and add to my Analogue Pocket\"), compare openFPGA cores (e.g. \"what's the best GBA core?\"), check missing cores on your handheld cards, draft Smart Collections, run Auto-Enrichers, or inspect Safe Trash.".to_string(),
         };
     }
 
@@ -651,6 +686,58 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             collection_name: Some(name),
             smart_collection: smart,
             reply: "Here is a draft collection ready for you to confirm.".to_string(),
+        };
+    }
+
+    let explicit_card_game_add = lower.contains("add to")
+        || lower.contains("put on")
+        || lower.contains("copy to")
+        || lower.contains("send to")
+        || lower.contains("sync to")
+        || lower.contains("add them")
+        || lower.contains("add these")
+        || lower.contains("my card")
+        || lower.contains("sd card");
+
+    let mentions_core = contains_word(&lower, "core") || contains_word(&lower, "cores");
+    let asks_core_comparison = !explicit_card_game_add
+        && ((mentions_core
+            && (contains_word(&lower, "best")
+                || lower.contains("compare")
+                || lower.contains("comparison")
+                || lower.contains("difference")
+                || contains_word(&lower, "diff")
+                || contains_word(&lower, "which")
+                || lower.contains("recommend")
+                || contains_word(&lower, "versus")
+                || contains_word(&lower, "vs")
+                || contains_word(&lower, "better")
+                || contains_word(&lower, "choose")
+                || contains_word(&lower, "pick")
+                || contains_word(&lower, "options")
+                || contains_word(&lower, "alternatives")
+                || lower.contains("should i use")
+                || lower.contains("should i install")
+                || lower.contains("what's")
+                || contains_word(&lower, "whats")
+                || lower.contains("tell me about")
+                || contains_word(&lower, "good")))
+            || ((lower.contains("compare")
+                || contains_word(&lower, "vs")
+                || contains_word(&lower, "versus"))
+                && !platform_ids.is_empty()));
+
+    if asks_core_comparison {
+        let query = extract_search_query(trimmed);
+        return BitParsedIntent {
+            kind: BitActionKind::CompareCores,
+            query,
+            platform_ids,
+            include_mods,
+            target_hint,
+            collection_name: None,
+            smart_collection: false,
+            reply: "Let's compare the available cores for that system.".to_string(),
         };
     }
 
@@ -847,9 +934,28 @@ fn detect_platform_hints(lower: &str) -> Vec<String> {
         ("nds", "nds"),
         ("genesis", "genesis"),
         ("mega drive", "genesis"),
+        ("master system", "sms"),
+        ("sms", "sms"),
         ("game gear", "gg"),
         ("pc engine", "pce"),
         ("turbografx", "pce"),
+        ("neo geo pocket", "ngp"),
+        ("ngp", "ngp"),
+        ("neo geo", "neogeo"),
+        ("neogeo", "neogeo"),
+        ("zx spectrum", "spectrum"),
+        ("spectrum", "spectrum"),
+        ("atari 2600", "a2600"),
+        ("atari 7800", "a7800"),
+        ("commodore 64", "c64"),
+        ("c64", "c64"),
+        ("amiga", "amiga"),
+        ("playstation", "psx"),
+        ("psx", "psx"),
+        ("ps1", "psx"),
+        ("lynx", "lynx"),
+        ("wonderswan", "wonderswan"),
+        ("arcade", "arcade"),
         ("nes", "nes"),
     ];
     for &(needle, platform_id) in checks {
@@ -862,6 +968,10 @@ fn detect_platform_hints(lower: &str) -> Vec<String> {
             if needle == "game boy"
                 && (lower.contains("game boy advance") || lower.contains("game boy color"))
             {
+                continue;
+            }
+            // Avoid matching "neo geo" when user specifically said "neo geo pocket"
+            if needle == "neo geo" && lower.contains("neo geo pocket") {
                 continue;
             }
             ids.push(platform_id.to_string());
@@ -891,7 +1001,8 @@ fn contains_word(haystack: &str, needle: &str) -> bool {
 }
 
 fn extract_search_query(raw: &str) -> String {
-    let normalized_chars: String = raw
+    let normalized_input = raw.replace(['\u{2019}', '\u{2018}'], "'");
+    let normalized_chars: String = normalized_input
         .to_ascii_lowercase()
         .chars()
         .map(|c| {
@@ -928,10 +1039,20 @@ fn extract_search_query(raw: &str) -> String {
         "collection",
         "sd card",
         "handheld",
+        "should i install",
+        "should i use",
+        "tell me about",
         "do i have",
         "do we have",
         "are there",
         "tell me",
+        "what's",
+        "which's",
+        "who's",
+        "that's",
+        "there's",
+        "it's",
+        "whats",
         "search for all",
         "search all",
         "find all",
@@ -947,6 +1068,11 @@ fn extract_search_query(raw: &str) -> String {
         "make",
         "open",
         "inspect",
+        "compare",
+        "comparison",
+        "recommend",
+        "differences",
+        "difference",
         "check",
         "filter",
         "search",
@@ -969,6 +1095,12 @@ fn extract_search_query(raw: &str) -> String {
         "originals",
         "original",
         "pocket",
+        "cores",
+        "core",
+        "best",
+        "better",
+        "versus",
+        "vs",
         "games",
         "game",
         "roms",
@@ -1154,56 +1286,140 @@ mod tests {
     }
 
     #[test]
-    fn core_ranking_prefers_free_flagship_and_keeps_alternatives() {
+    fn core_ranking_prefers_free_and_actively_maintained_cores() {
         let cores = vec![
             CoreRankingInput {
                 id: "someone.gba_paid",
                 name: "Licensed GBA",
                 author: "someone",
-                version: "1.0.0",
+                version: "2.0.0",
                 requires_license: true,
                 license_filename: Some("key.bin"),
-                firmware_required: true,
-                dock_supported: true,
-                sleep_supported: false,
-                replaces: None,
-                is_official_or_flagship: false,
-            },
-            CoreRankingInput {
-                id: "budude2.gba",
-                name: "GBA (budude2)",
-                author: "budude2",
-                version: "1.2.0",
-                requires_license: false,
-                license_filename: None,
-                firmware_required: false,
+                bios_required: false,
                 dock_supported: true,
                 sleep_supported: true,
                 replaces: None,
-                is_official_or_flagship: false,
+                release_date: Some("2026-04-01"),
+                extra_features_count: 5,
             },
             CoreRankingInput {
-                id: "spiritualized.gba",
+                id: "Spiritualized.GBA",
                 name: "GBA",
                 author: "Spiritualized",
                 version: "1.2.0",
                 requires_license: false,
                 license_filename: None,
-                firmware_required: true,
+                bios_required: true,
                 dock_supported: true,
                 sleep_supported: true,
                 replaces: None,
-                is_official_or_flagship: true,
+                release_date: Some("2022-08-29"),
+                extra_features_count: 0,
+            },
+            CoreRankingInput {
+                id: "mincer_ray.GBA",
+                name: "GBA (mincer_ray)",
+                author: "mincer_ray",
+                version: "1.5.0",
+                requires_license: false,
+                license_filename: None,
+                bios_required: true,
+                dock_supported: true,
+                sleep_supported: true,
+                replaces: None,
+                release_date: Some("2026-02-15"),
+                extra_features_count: 3,
             },
         ];
 
         let (best, alts) = rank_cores_for_platform(&cores).expect("non-empty ranking");
-        assert_eq!(best.id, "spiritualized.gba");
+        assert_eq!(best.id, "mincer_ray.GBA");
         assert_eq!(alts.len(), 2);
-        assert_eq!(alts[0].id, "budude2.gba");
+        assert_eq!(alts[0].id, "Spiritualized.GBA");
         assert_eq!(alts[1].id, "someone.gba_paid");
         assert!(best.score > alts[0].score);
         assert!(alts[0].score > alts[1].score);
+    }
+
+    #[test]
+    fn core_ranking_active_2026_core_beats_dormant_2022_spiritualized_even_without_known_author() {
+        let cores = vec![
+            CoreRankingInput {
+                id: "Spiritualized.GBA",
+                name: "GBA",
+                author: "Spiritualized",
+                version: "1.2.0",
+                requires_license: false,
+                license_filename: None,
+                bios_required: true,
+                dock_supported: true,
+                sleep_supported: true,
+                replaces: None,
+                release_date: Some("2022-08-29"),
+                extra_features_count: 0,
+            },
+            CoreRankingInput {
+                id: "BitBird.GBA",
+                name: "GBA (BitBird)",
+                author: "BitBird",
+                version: "0.9.0",
+                requires_license: false,
+                license_filename: None,
+                bios_required: true,
+                dock_supported: true,
+                sleep_supported: true,
+                replaces: None,
+                release_date: Some("2026-01-10"),
+                extra_features_count: 0,
+            },
+        ];
+
+        let (best, alts) = rank_cores_for_platform(&cores).expect("non-empty ranking");
+        assert_eq!(best.id, "BitBird.GBA");
+        assert_eq!(alts[0].id, "Spiritualized.GBA");
+        assert!(best.score > alts[0].score);
+    }
+
+    #[test]
+    fn core_ranking_applies_bios_free_bonus_when_no_bios_asset_is_required() {
+        let cores = vec![
+            CoreRankingInput {
+                id: "dev.core_with_bios",
+                name: "Core With BIOS",
+                author: "dev",
+                version: "1.0.0",
+                requires_license: false,
+                license_filename: None,
+                bios_required: true,
+                dock_supported: true,
+                sleep_supported: true,
+                replaces: None,
+                release_date: Some("2025-05-01"),
+                extra_features_count: 0,
+            },
+            CoreRankingInput {
+                id: "dev.core_bios_free",
+                name: "Core BIOS Free",
+                author: "dev",
+                version: "1.0.0",
+                requires_license: false,
+                license_filename: None,
+                bios_required: false,
+                dock_supported: true,
+                sleep_supported: true,
+                replaces: None,
+                release_date: Some("2025-05-01"),
+                extra_features_count: 0,
+            },
+        ];
+
+        let (best, alts) = rank_cores_for_platform(&cores).expect("non-empty ranking");
+        assert_eq!(best.id, "dev.core_bios_free");
+        assert!(!best.firmware_required);
+        assert!(best.reason.contains("ready without extra BIOS"));
+        assert_eq!(alts[0].id, "dev.core_with_bios");
+        assert!(alts[0].firmware_required);
+        assert_eq!(best.score - alts[0].score, 15);
     }
 
     #[test]
@@ -1223,6 +1439,23 @@ mod tests {
         let terms = expand_search_terms(&intent.query);
         assert!(terms.iter().any(|t| t == "metroid"));
         assert!(terms.iter().any(|t| t == "castlevania"));
+    }
+
+    #[test]
+    fn offline_intent_routes_core_comparison_and_normalizes_curly_apostrophe() {
+        let gba =
+            parse_offline_intent("what\u{2019}s the best GBA core to play all my cool GBA games");
+        assert_eq!(gba.kind, BitActionKind::CompareCores);
+        assert_eq!(gba.platform_ids, vec!["gba"]);
+
+        let snes = parse_offline_intent("compare SNES cores");
+        assert_eq!(snes.kind, BitActionKind::CompareCores);
+        assert_eq!(snes.platform_ids, vec!["snes"]);
+
+        let zelda = parse_offline_intent("what\u{2019}s my best Zelda game");
+        assert_eq!(zelda.kind, BitActionKind::SearchOnly);
+        assert!(!zelda.query.contains("'s"));
+        assert_eq!(zelda.query, "zelda");
     }
 
     #[test]

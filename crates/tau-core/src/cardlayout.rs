@@ -53,7 +53,7 @@ pub fn audio_formats(data_json: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    ["mp3", "flac"]
+    tau_engine::filetypes::PLAYABLE_AUDIO
         .iter()
         .filter(|f| all.iter().any(|e| e == *f))
         .map(|f| (*f).to_string())
@@ -69,7 +69,7 @@ pub struct PlaylistSupport {
     pub file: String,
     /// The slot names this file, so the core only ever opens exactly this one.
     pub fixed_name: bool,
-    /// The most tracks the core plays. Not part of the core's data slots: it comes from what the core's author documents (see [`KNOWN_LIMITS`]).
+    /// The most tracks the core plays. Not part of the core's data slots: it comes from what the core's author documents, declared in its plugin's manifest.
     pub max_tracks: Option<u32>,
     /// The largest playlist file the core reads, in bytes; past it the core drops the rest (about 48 characters per line at 256 tracks).
     pub max_bytes: Option<u32>,
@@ -79,11 +79,6 @@ pub struct PlaylistSupport {
     pub list_file: Option<String>,
     pub formats: Vec<String>,
 }
-
-/// What a core's author documents for its playlists (core id lower-case): tracks per playlist, `.m3u` size in bytes, longest remembered playlist name and
-/// the playlist-of-playlists file. Not in a core's own files, so listed here in one place. HarpMudd.Mp3Player (its README, Limits): 256 tracks, 12 KB, 12 characters.
-pub const KNOWN_LIMITS: [(&str, u32, u32, u8, &str); 1] =
-    [("harpmudd.mp3player", 256, 12 * 1024, 12, "playlists.m3u")];
 
 /// Recognises a core that plays music only from a playlist: it has a data slot for `.m3u`, a slot that accepts mp3 or flac, and no library slot
 /// (`library_capable`). Returns `None` for anything else.
@@ -120,16 +115,14 @@ pub fn playlist_support(
         .iter()
         .find(|s| name_of(s).is_some() || takes_m3u(s))?;
     let named = name_of(slot);
-    let known = KNOWN_LIMITS
-        .iter()
-        .find(|k| k.0.eq_ignore_ascii_case(core_id));
+    let known = tau_modules::playlist_limits(core_id);
     Some(PlaylistSupport {
         fixed_name: named.is_some(),
         file: named.unwrap_or_else(|| "playlist.m3u".to_string()),
-        max_tracks: known.map(|k| k.1),
-        max_bytes: known.map(|k| k.2),
-        name_limit: known.map(|k| k.3),
-        list_file: known.map(|k| k.4.to_string()),
+        max_tracks: known.as_ref().map(|k| k.max_tracks),
+        max_bytes: known.as_ref().map(|k| k.max_bytes),
+        name_limit: known.as_ref().map(|k| k.name_limit),
+        list_file: known.map(|k| k.list_file),
         formats,
     })
 }

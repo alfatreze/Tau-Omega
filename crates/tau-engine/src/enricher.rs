@@ -3,6 +3,8 @@
 /// Persistent user configuration for automated vault enrichers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+// A setting added later takes its default; the user's other settings are kept.
+#[cfg_attr(feature = "serde", serde(default))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct EnricherConfig {
@@ -11,6 +13,8 @@ pub struct EnricherConfig {
     pub extract_headers: bool,
     pub compute_hashes: bool,
     pub lookup_hasheous: bool,
+    /// Game databases may be downloaded to check files against (D-041).
+    pub use_game_databases: bool,
     pub auto_link_high_confidence_mods: bool,
     pub prefetch_artwork: bool,
 }
@@ -23,9 +27,29 @@ impl Default for EnricherConfig {
             extract_headers: true,
             compute_hashes: false,
             lookup_hasheous: false,
+            use_game_databases: false,
             auto_link_high_confidence_mods: true,
             prefetch_artwork: false,
         }
+    }
+}
+
+/// The user's permission to send file fingerprints to an online service (D-037). Anything that sends them takes one,
+/// and it can only be had from a configuration the user turned on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HashLookupConsent(());
+
+/// The user's permission to download game databases. It says nothing about sending anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DatabaseConsent(());
+
+impl EnricherConfig {
+    pub fn database_consent(&self) -> Option<DatabaseConsent> {
+        self.use_game_databases.then_some(DatabaseConsent(()))
+    }
+
+    pub fn hash_lookup_consent(&self) -> Option<HashLookupConsent> {
+        self.lookup_hasheous.then_some(HashLookupConsent(()))
     }
 }
 
@@ -69,4 +93,18 @@ pub struct EnricherReport {
     pub cancelled: bool,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub elapsed_ms: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprints_are_not_sent_until_the_user_turns_it_on() {
+        let mut config = EnricherConfig::default();
+        assert!(config.database_consent().is_none());
+        assert!(config.hash_lookup_consent().is_none());
+        config.lookup_hasheous = true;
+        assert!(config.hash_lookup_consent().is_some());
+    }
 }

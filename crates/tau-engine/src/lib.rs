@@ -2,14 +2,20 @@
 //!
 //! Contains zero UI code, zero network clients, and zero direct card-writing locks.
 
+pub mod archive;
+pub mod backend;
 pub mod bit_ai;
 pub mod bound_artifacts;
 pub mod collections;
 pub mod device;
 pub mod durability;
 pub mod enricher;
+pub mod filetypes;
 pub mod filter_1g1r;
+pub mod gamedb;
 pub mod identity;
+pub mod intake;
+pub mod layout;
 pub mod library_source;
 pub mod mod_detect;
 pub mod mod_meta;
@@ -23,6 +29,7 @@ pub mod save_sync;
 pub mod staging;
 pub mod target_pack;
 pub mod trash;
+pub mod variants;
 
 #[cfg(test)]
 mod ts_export_tests {
@@ -47,6 +54,16 @@ mod ts_export_tests {
         crate::filter_1g1r::OneG1RPolicy::export_all().unwrap();
         crate::filter_1g1r::OneG1RResult::export_all().unwrap();
         crate::identity::HashMethod::export_all().unwrap();
+        crate::intake::Group::export_all().unwrap();
+        crate::intake::Why::export_all().unwrap();
+        crate::intake::Found::export_all().unwrap();
+        crate::intake::Handling::export_all().unwrap();
+        crate::intake::Decision::export_all().unwrap();
+        crate::intake::Destination::export_all().unwrap();
+        crate::intake::Step::export_all().unwrap();
+        crate::intake::Refusal::export_all().unwrap();
+        crate::intake::KeptOut::export_all().unwrap();
+        crate::intake::ImportPlan::export_all().unwrap();
         crate::identity::ContentIdentity::export_all().unwrap();
         crate::identity::DatEntry::export_all().unwrap();
         crate::identity::DatMatch::export_all().unwrap();
@@ -65,8 +82,30 @@ mod ts_export_tests {
         crate::library_source::LibraryItemSummary::export_all().unwrap();
         crate::library_source::VaultItemRecord::export_all().unwrap();
         crate::plugin::ExtensionTier::export_all().unwrap();
-        crate::plugin::CoreExtensionTabManifest::export_all().unwrap();
-        crate::plugin::CoreModuleDescriptor::export_all().unwrap();
+        crate::plugin::MatchClause::export_all().unwrap();
+        crate::plugin::MatchRule::export_all().unwrap();
+        crate::plugin::ViewNeed::export_all().unwrap();
+        crate::plugin::ViewManifest::export_all().unwrap();
+        crate::plugin::SectionPlacement::export_all().unwrap();
+        crate::plugin::SectionManifest::export_all().unwrap();
+        crate::plugin::FormatManifest::export_all().unwrap();
+        crate::plugin::LibraryManifest::export_all().unwrap();
+        crate::plugin::ProviderManifest::export_all().unwrap();
+        crate::variants::PluginGame::export_all().unwrap();
+        crate::variants::PluginRelease::export_all().unwrap();
+        crate::variants::ReleaseView::export_all().unwrap();
+        crate::variants::GameView::export_all().unwrap();
+        crate::variants::CardLibrary::export_all().unwrap();
+        crate::variants::LibraryView::export_all().unwrap();
+        crate::variants::ConversionSettings::export_all().unwrap();
+        crate::plugin::ConverterManifest::export_all().unwrap();
+        crate::variants::PublishOptions::export_all().unwrap();
+        crate::variants::LookupReport::export_all().unwrap();
+        crate::variants::GameCover::export_all().unwrap();
+        crate::variants::PublishFile::export_all().unwrap();
+        crate::variants::PublishPlan::export_all().unwrap();
+        crate::variants::PublishReport::export_all().unwrap();
+        crate::plugin::PluginManifest::export_all().unwrap();
         crate::save_sync::SaveFormat::export_all().unwrap();
         crate::save_sync::SaveSyncState::export_all().unwrap();
         crate::save_sync::SaveSyncDirection::export_all().unwrap();

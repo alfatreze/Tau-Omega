@@ -1,11 +1,17 @@
 <script lang="ts">
+  import { libraryDest } from './cardDest';
   // Modal for sending 1 or more Library titles (primary or all variants) to any bound card / system / core.
   import { onMount } from 'svelte';
   import { Badge, Button, Modal, Select } from '@ui';
   import { errorMessage } from './backend';
+  import { get } from 'svelte/store';
+  import { matchingPlugins } from './pluginMatch';
+  import { activationOf, pluginSettings } from './pluginSettingsStore';
+  import PluginSendModal from './PluginSendModal.svelte';
   import { size } from './coresFormat';
   import type { GameGroup, GameVariantFile } from './gameVariants';
   import {
+    coreDetail,
     coresTree,
     listMountedCards,
     offlineIntentExecute,
@@ -13,7 +19,7 @@
     offlineIntentReconcile,
   } from './tau-api';
   import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
-  import type { CardBindingRecord, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
+  import type { CardBindingRecord, DeviceKind, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
   export let groups: GameGroup[] = [];
@@ -70,6 +76,7 @@
     lastCoresCard = cardKey;
     coreNodes = [];
     selectedCoreId = '';
+    offeredFor = '';
     if (!cardKey || (hwId !== 'analogue_pocket' && hwId !== 'game_bub')) return;
     if (!mountedCards.includes(normPath(cardKey))) return;
     try {
@@ -79,8 +86,41 @@
     }
   }
 
-  $: if (targetBinding && targetBinding.card_key !== lastCoresCard) {
+  // Not before the list of connected cards is in: asking earlier found none and never asked again.
+  $: if (!loading && targetBinding && targetBinding.card_key !== lastCoresCard) {
     void loadCoresForCard(targetBinding.card_key, targetBinding.hardware_id);
+  }
+
+  // A core that keeps its own game list takes games through that list: a file copied beside it never shows up.
+  $: listCore = (() => {
+    const plats = new Set(groups.map((g) => g.platformId.toLowerCase()));
+    if (!targetBinding || plats.size !== 1) return null;
+    for (const node of coreNodes) {
+      for (const c of node.cores) {
+        if (c.disabled) continue;
+        const plugin = matchingPlugins({
+          device: targetBinding.hardware_id as DeviceKind,
+          coreId: c.id,
+          platformIds: [c.platform, ...c.platforms],
+        }).find((p) => p.library?.takes_library_sends && plats.has(p.library.platform) && activationOf(get(pluginSettings), p.id) !== 'off');
+        if (plugin?.library) return { coreId: c.id, name: c.shortname || c.id, pluginId: plugin.id, title: plugin.library.title };
+      }
+    }
+    return null;
+  })();
+  // Offered first when it is there; the user can still pick a folder or another core.
+  let offeredFor = '';
+  $: if (listCore && offeredFor !== lastCoresCard) {
+    offeredFor = lastCoresCard;
+    selectedCoreId = listCore.coreId;
+  }
+  $: throughList = !!listCore && selectedCoreId === listCore.coreId;
+  let reviewing = false;
+
+  async function listSent() {
+    reviewing = false;
+    await onSent(`${listCore?.name}'s games were sent to ${targetBinding?.card_label || 'the card'}.`);
+    onClose();
   }
 
   $: compatibleCoreOptions = (() => {
@@ -92,9 +132,9 @@
         if (c.disabled) continue;
         opts.push({
           id: c.id,
-          label: `${node.platform.name} — ${c.shortname || c.id}`,
+          label: c.id === listCore?.coreId ? `${listCore.name} — its own game list` : `${node.platform.name} — ${c.shortname || c.id}`,
           platformId: pid,
-          preferred: groupPlats.has(pid),
+          preferred: groupPlats.has(pid) || c.id === listCore?.coreId,
         });
       }
     }
@@ -114,6 +154,29 @@
     }
     return out;
   })();
+
+  // What the chosen core says it loads, to warn before sending something it does not name (D-040).
+  let loads: string[] = [];
+  $: void readLoads(isConnected && !throughList ? targetBinding?.card_key : undefined, selectedCoreId);
+  async function readLoads(card: string | undefined, coreId: string) {
+    loads = [];
+    if (!card || !coreId) return;
+    const found = (await coreDetail(card, coreId).catch(() => null))?.loads ?? [];
+    if (coreId === selectedCoreId) loads = found;
+  }
+  const extensionOf = (name: string) => (fileNameOnly(name).match(/\.([^.]+)$/)?.[1] ?? '').toLowerCase();
+  $: unlisted = loads.length
+    ? [
+        ...new Set(
+          [
+            ...(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? [] : selectedVariants.map((v) => v.item.rel_path)),
+            ...chosenRecipes.map((r) => r.output_filename),
+          ]
+            .map(extensionOf)
+            .filter((e) => e && !loads.includes(e)),
+        ),
+      ]
+    : [];
 
   $: availableRecipes = (() => {
     const keys = new Set<string>();
@@ -141,25 +204,40 @@
   }
 
   function defaultDestRel(binding: CardBindingRecord, item: VaultItemRecord, fileOverride?: string): string {
-    const fname = fileOverride ? fileNameOnly(fileOverride) : fileNameOnly(item.rel_path);
-    const cleanOverride = destFolderOverride.trim().replace(/^\/+|\/+$/g, '');
-    if (cleanOverride) return `${cleanOverride}/${fname}`;
-    const plat = (chosenCore?.platformId || item.platform_id || 'common').trim() || 'common';
-    if (binding.hardware_id === 'dspico') {
-      return plat === 'nds' || plat === 'common' ? `roms/nds/${fname}` : `roms/${plat}/${fname}`;
-    }
-    if (binding.hardware_id === 'game_bub') {
-      return chosenCore ? `ROMs/${fname}` : `roms/${plat}/${fname}`;
-    }
-    return `Assets/${plat}/common/${fname}`;
+    return libraryDest({
+      hardwareId: binding.hardware_id,
+      corePlatform: chosenCore?.platformId,
+      itemPlatform: item.platform_id,
+      fileName: fileOverride || item.rel_path,
+      folder: destFolderOverride,
+    });
+  }
+
+  /** The card folders the chosen files would go to. */
+  function destFoldersFor(binding: CardBindingRecord, variants = selectedVariants): string[] {
+    const paths = variants.map((v) => defaultDestRel(binding, v.item));
+    return [...new Set(paths.filter(Boolean).map((p) => p.replace(/\/[^/]+$/, '')))];
+  }
+
+  // Recomputed when the choices it depends on change.
+  $: goingTo = foldersShown(targetBinding, selectedVariants, chosenCore?.platformId, destFolderOverride);
+  function foldersShown(binding: CardBindingRecord | null, variants: typeof selectedVariants, ..._choices: unknown[]) {
+    return binding ? destFoldersFor(binding, variants) : [];
   }
 
   async function queueAllForCard(executeImmediately: boolean) {
     if (!targetBinding || (selectedVariants.length === 0 && chosenRecipes.length === 0)) return;
+    const unfiled = [...selectedVariants.map((v) => v.item), ...chosenRecipes.map((r) => vaultByKey.get(`${r.source_id}:${r.base_rel_path}`))]
+      .some((item) => item && !defaultDestRel(targetBinding, item));
+    if (unfiled) {
+      error = 'Some files have no system yet. Choose a destination folder, or set their system in the Library.';
+      return;
+    }
     busy = true;
     error = '';
     try {
       const intentIds: string[] = [];
+      const folders = destFoldersFor(targetBinding);
       const recipeBases = new Set(chosenRecipes.map((r) => `${r.source_id}:${r.base_rel_path}`));
 
       if (!skipBaseWhenRecipeSelected || chosenRecipes.length === 0) {
@@ -216,7 +294,7 @@
           await refreshOfflineReconcile(targetBinding.card_key);
         }
         const label = targetBinding.card_label || fileNameOnly(targetBinding.card_key);
-        const msg = `Sent to ${label}: ${report.applied} written, ${report.already_satisfied} already on card${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
+        const msg = `Sent to ${label}, in ${folders.join(' and ')}: ${report.applied} written, ${report.already_satisfied} already there${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
         await onSent(msg);
       } else {
         if ($cardBindingStore && normPath($cardBindingStore.card_key) === normPath(targetBinding.card_key)) {
@@ -234,6 +312,9 @@
   }
 </script>
 
+{#if reviewing && targetBinding && listCore}
+  <PluginSendModal pluginId={listCore.pluginId} card={targetBinding.card_key} onClose={() => (reviewing = false)} onSent={listSent} />
+{:else}
 <Modal
   eyebrow="LIBRARY TRANSFER"
   title={groups.length === 1 ? `Send "${groups[0].title}" to card or core` : `Send ${groups.length} selected titles`}
@@ -278,6 +359,12 @@
         </div>
       {/if}
 
+      {#if throughList}
+        <p class="lsm-note" data-testid="lsm-through-list">
+          {listCore?.name} shows only the games in its own list. The next step sends your whole {listCore?.title} library to that
+          list, not only the titles picked here, and shows what changes before anything is written.
+        </p>
+      {:else}
       <fieldset class="lsm-mode">
         <legend>Variants to send</legend>
         <label>
@@ -296,7 +383,7 @@
           id="lsm-dest-folder"
           type="text"
           bind:value={destFolderOverride}
-          placeholder={selectedVariants[0] && targetBinding ? defaultDestRel(targetBinding, selectedVariants[0].item).replace(/\/[^/]+$/, '') : 'Assets/gba/common'}
+          placeholder={(selectedVariants[0] && targetBinding && defaultDestRel(targetBinding, selectedVariants[0].item).replace(/\/[^/]+$/, '')) || 'Assets/gba/common'}
         />
       </div>
 
@@ -326,13 +413,21 @@
         </fieldset>
       {/if}
 
+      {#if unlisted.length}
+        <p class="lsm-warn" data-testid="lsm-unlisted">
+          {chosenCore?.label ?? 'This core'} does not list {unlisted.map((e) => `.${e}`).join(', ')} files (it lists
+          {loads.map((e) => `.${e}`).join(', ')}). You can still send them, but the core may not open them.
+        </p>
+      {/if}
+
       <div class="lsm-summary">
         <strong>
           {(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length}
           file{((skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length) === 1 ? '' : 's'}
         </strong>
-        <span>{size(totalBytes)} total · staged via verified SHA-256 transfer</span>
+        <span>{size(totalBytes)} total{goingTo.length ? ` · to ${goingTo.join(' and ')}` : ''}</span>
       </div>
+      {/if}
     {/if}
 
     {#if error}
@@ -341,7 +436,11 @@
   </div>
 
   <svelte:fragment slot="footer">
-    {#if bindings.length > 0}
+    {#if throughList}
+      <Button variant="primary" size="md" disabled={busy || loading || !isConnected} on:click={() => (reviewing = true)}>
+        Review send to {listCore?.name}…
+      </Button>
+    {:else if bindings.length > 0}
       <Button
         variant="secondary"
         size="md"
@@ -361,6 +460,7 @@
     {/if}
   </svelte:fragment>
 </Modal>
+{/if}
 
 <style>
   .lsm { display: grid; gap: 14px; }
@@ -384,5 +484,9 @@
     padding: 9px 12px; border-radius: 9px; background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12.5px;
   }
   .lsm-summary span { color: var(--text-muted); }
+  .lsm-warn {
+    margin: 0; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--warn-border);
+    background: var(--warn-bg); font-size: 12.5px; line-height: 1.5; color: var(--warn-text);
+  }
   .lsm-err { margin: 0; font-size: 12.5px; color: var(--danger-text); }
 </style>

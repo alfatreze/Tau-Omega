@@ -47,7 +47,7 @@ export function platformCoverSpec(platformId: string | null | undefined): Platfo
         mediaKind: 'h-cart',
         accentHex: '#4ec496',
       };
-    case 'vb':
+    case 'virtualboy':
       return {
         aspectRatio: '1.42 / 1',
         numericRatio: 1.42,
@@ -118,7 +118,7 @@ export function platformCoverSpec(platformId: string | null | undefined): Platfo
         mediaKind: 'sq-cart',
         accentHex: '#5bc0be',
       };
-    case 'ps1':
+    case 'psx':
       return {
         aspectRatio: '1 / 1',
         numericRatio: 1,
@@ -129,7 +129,7 @@ export function platformCoverSpec(platformId: string | null | undefined): Platfo
       };
     case 'saturn':
     case 'dreamcast':
-    case 'segacd':
+    case 'megacd':
       return {
         aspectRatio: '1 / 1',
         numericRatio: 1,
@@ -200,12 +200,11 @@ export function platformCoverSpec(platformId: string | null | undefined): Platfo
         mediaKind: 'disc',
         accentHex: '#7d83f2',
       };
-    case 'ws':
-    case 'wsc':
+    case 'wonderswan':
     case 'lynx':
-    case 'a2600':
-    case 'a5200':
-    case 'a7800':
+    case '2600':
+    case '5200':
+    case '7800':
     case 'intv':
     case 'coleco':
     case 'vectrex':
@@ -221,7 +220,7 @@ export function platformCoverSpec(platformId: string | null | undefined): Platfo
         accentHex: '#e08d58',
       };
     case 'arcade':
-    case 'neogeo':
+    case 'ng':
       return {
         aspectRatio: '0.72 / 1',
         numericRatio: 0.72,

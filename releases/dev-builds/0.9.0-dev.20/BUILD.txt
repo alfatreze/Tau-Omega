@@ -1,0 +1,12 @@
+Tau Omega test build 0.9.0-dev.20   (NOT a release)
+Release goal : 0.9.0
+Built        : 2026-12-03 13:46 WET
+Branch       : explore/core-plugins
+Commit       : dda1336   Show Spectrum covers, taking a game's loading screen when it has no box picture
+Working tree : clean
+Toolchain    : rustc 1.98.1 (48a229cea 2026-09-01)
+App          : Tau Omega.app   (unsigned: right-click > Open the first time)
+SHA-256      : e8de41a39b4fe47cbe7e81f99f75081fb80006f890ac97245b309b9b17a38c91  (of Contents/MacOS/tau-omega)
+
+What is in it: as dev.19, plus covers for Spectrum games. A game with no box picture takes its own loading screen
+(from a .scr file beside it, or from its TAP, TZX, SNA or Z80), and the Spectrum games screen shows cover pictures.

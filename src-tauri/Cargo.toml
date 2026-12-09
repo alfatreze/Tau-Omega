@@ -27,3 +27,7 @@ libc = "0.2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+# Tests only: the app reaches a plugin's code through tau-modules (D-039).
+tau-spectrum = { path = "../crates/tau-spectrum" }

@@ -1,15 +1,20 @@
 <script lang="ts">
   // Settings -> Artwork & Image Packs: grouped creator collections with variant pills and a full-UI Pack Browser.
   import { onMount } from 'svelte';
-  import { Button } from '@ui';
+  import { Button, ToggleSwitch } from '@ui';
   import { errorMessage } from './backend';
   import ArtworkPackBrowser from './ArtworkPackBrowser.svelte';
   import { invalidateAllArtworkCache } from './artworkCache';
+  import { clearAllGameArtCache } from './gameArtStore';
   import { cardDevice } from './systemStore';
-  import { artworkListPacks } from './tau-api';
-  import type { ImagePackEntry } from './types';
+  import { artworkListPacks, gameArtEnhanceConfigGet, gameArtEnhanceConfigSet } from './tau-api';
+  import { showToast } from './toastStore';
+  import type { CoverEnhanceConfig, ImagePackEntry } from './types';
 
   export let card = '';
+
+  let enhanceCfg: CoverEnhanceConfig = { auto_frame: true, auto_optimize: true, min_short_side: 240 };
+  let savingEnhance = false;
 
   type CollectionGroup = {
     key: string;
@@ -99,10 +104,69 @@
     }
   }
 
+  async function toggleEnhance(patch: Partial<CoverEnhanceConfig>) {
+    if (savingEnhance) return;
+    savingEnhance = true;
+    const prev = enhanceCfg;
+    enhanceCfg = { ...enhanceCfg, ...patch };
+    try {
+      enhanceCfg = await gameArtEnhanceConfigSet(enhanceCfg);
+      clearAllGameArtCache();
+      showToast('Cover framing and quality settings updated.');
+    } catch (e) {
+      enhanceCfg = prev;
+      error = errorMessage(e);
+    } finally {
+      savingEnhance = false;
+    }
+  }
+
   onMount(() => {
     void load(false);
+    void gameArtEnhanceConfigGet()
+      .then((c) => { enhanceCfg = c; })
+      .catch(() => {});
   });
 </script>
+
+<section class="art-settings" aria-labelledby="art-enhance-title">
+  <div class="as-head">
+    <div>
+      <h2 id="art-enhance-title">Cover Framing &amp; Quality</h2>
+      <p class="as-lede">
+        Automatically extract front artwork from unfolded tape scans, trim margins, and sharpen
+        low-quality covers. Framed covers appear in Tau Omega and sync to your Analogue Pocket
+        and cores (such as SpectrumDeck).
+      </p>
+    </div>
+  </div>
+  <div class="as-enhance-list">
+    <div class="as-enhance-row">
+      <div>
+        <strong>Auto-frame tape &amp; box covers</strong>
+        <p class="as-sub">Trim scanner borders and extract the portrait front cover from unfolded J-cards.</p>
+      </div>
+      <ToggleSwitch
+        label="Auto-frame tape and box covers"
+        checked={enhanceCfg.auto_frame}
+        disabled={savingEnhance}
+        on:click={() => void toggleEnhance({ auto_frame: !enhanceCfg.auto_frame })}
+      />
+    </div>
+    <div class="as-enhance-row">
+      <div>
+        <strong>Auto-optimize low-quality covers</strong>
+        <p class="as-sub">Upscale tiny scans and gently restore contrast, paper balance, and sharpness when below quality threshold.</p>
+      </div>
+      <ToggleSwitch
+        label="Auto-optimize low-quality covers"
+        checked={enhanceCfg.auto_optimize}
+        disabled={savingEnhance}
+        on:click={() => void toggleEnhance({ auto_optimize: !enhanceCfg.auto_optimize })}
+      />
+    </div>
+  </div>
+</section>
 
 <section class="art-settings" aria-labelledby="art-settings-title">
   <div class="as-head">
@@ -236,6 +300,27 @@
   }
   .as-head h2 {
     margin: 0 0 6px;
+  }
+  .as-enhance-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .as-enhance-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-input);
+  }
+  .as-sub {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--text-muted);
   }
   .as-lede {
     margin: 0;

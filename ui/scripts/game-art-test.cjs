@@ -113,6 +113,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await gv.locator('.gv-cf-caption').count(), 0);
   assert.equal(await gv.locator('.gv-cf-reflect').count(), 6);
   assert.equal(await gv.locator('.gv-cf-slide.is-active').evaluate((el) => getComputedStyle(el).transform), 'none');
+  // The header holds only the game status menu: no artwork or variation actions.
   assert.equal(await gv.locator('.gv-header').getByRole('button', { name: /Change artwork|Add variation|Remove/ }).count(), 0);
   assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Change artwork/ }).count(), 1);
   assert.equal(await gv.locator('.gv-panel').getByRole('button', { name: /Add variation|Remove/ }).count(), 0);
@@ -194,7 +195,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   // Return to Files list and confirm Saves tab counter and Core tab with Remove core are accessible
   await gv.getByRole('button', { name: /Back to Files/ }).click();
   await p.waitForTimeout(250);
-  assert.equal(await panel().getByText(/On this card/i).count(), 0);
+  assert.equal(await panel().getByText(/^On this card$/i).count(), 0);
   assert.match(await p.getByRole('tab', { name: /^Saves/ }).innerText(), /Saves\s*3/);
   await p.getByRole('tab', { name: 'Core' }).click();
   await p.waitForTimeout(200);

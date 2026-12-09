@@ -37,17 +37,18 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
     const confirm = p.getByRole('button', { name: /^(Confirm and start|Sync anyway)$/ });
     try { await confirm.waitFor({ timeout: 1500 }); await confirm.click(); } catch { /* no dialog: it started */ }
   };
-  const done = async () => { const d = p.getByRole('button', { name: 'Dismiss' }); if (await d.count()) await d.click(); };
+  const done = async () => { const d = p.getByLabel('Dismiss'); if (await d.count()) await d.first().click(); };
   const stage = async (...titles) => { for (const t of titles) await pc().getByLabel(`Select ${t}`).check(); await p.getByRole('button', { name: /^Add \d+ to Analogue Pocket/ }).click(); };
   // --- navigation ---------------------------------------------------------
   await fresh();
   assert.equal(await p.getByRole('button', { name: 'Sync library' }).count(), 0); ok('old Sync library screen is gone from the menu');
-  assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 0); ok('tools are collapsed by default');
+  const settingsEntry = () => p.locator('#more-tools button', { hasText: 'Settings' });
+  assert.equal(await settingsEntry().count(), 0); ok('tools are collapsed by default');
   assert.equal(await p.locator('#sidebar nav > button', { hasText: /^(Music|Playlists|Meter Lab|Appearance|Halcyon EQ)$/ }).count(), 0); ok('core music tools moved out of main sidebar');
   await p.getByRole('button', { name: /Tools & settings/ }).click();
-  assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 1); ok('tools & settings expands');
+  assert.equal(await settingsEntry().count(), 1); ok('tools & settings expands');
   await p.reload(); await p.waitForTimeout(600);
-  assert.equal(await p.getByRole('button', { name: 'Settings', exact: true }).count(), 0); ok('accordions start closed by default on reload');
+  assert.equal(await settingsEntry().count(), 0); ok('accordions start closed by default on reload');
 
   // --- first run ----------------------------------------------------------
   await fresh(); await openLibrary();
@@ -310,7 +311,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.evaluate(() => document.activeElement?.textContent?.trim()), 'See what happened'); ok('and puts "See what happened" first');
   await p.getByRole('button', { name: 'Close' }).click();
   assert.match(await text(p.locator('.wb-banner-fail')), /Your last sync didn.t finish/); ok('the Library screen keeps offering the details after a failure');
-  await p.getByRole('button', { name: 'Dismiss' }).click(); assert.equal(await p.locator('.wb-banner-fail').count(), 0); ok('the failure banner can be dismissed');
+  await p.locator('.wb-banner-fail').getByRole('button', { name: 'Dismiss' }).click(); assert.equal(await p.locator('.wb-banner-fail').count(), 0); ok('the failure banner can be dismissed');
   await p.evaluate(() => window.__tauMock.failNext(42, 'No such file or directory (os error 2)', 'remove'));
   await startSync();
   await p.waitForSelector('text=Sync didn', { timeout: 10000 });

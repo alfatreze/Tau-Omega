@@ -1,8 +1,6 @@
 /**
- * Standard Core Plugin / Extension Registry for core-specific feature tabs (such as
- * Music, Playlists, Meter Lab, Halcyon EQ, Appearance, and Game Boy Palettes).
- * Register new core-specific plugins declaratively here rather than hardcoding per-core
- * branches inside `CoresView.svelte` or `App.svelte`.
+ * The screens behind the core plugins. Which plugin belongs to which core, the tab labels and their order come from the
+ * plugin manifests (`crates/tau-modules`, D-033); this file only maps a view id to its component and props.
  */
 import type { ComponentType } from 'svelte';
 import AppearanceView from './AppearanceView.svelte';
@@ -11,7 +9,10 @@ import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
-import { isHarpMuddCore, isTauAlphaCore, type MusicFeatures } from './musicFlagsStore';
+import PluginLibraryView from './PluginLibraryView.svelte';
+import type { SectionPlacement } from './generated';
+import { matchingPlugins, PLUGINS } from './pluginMatch';
+import { activationOf, placementOf, type PluginSettings } from './pluginSettingsStore';
 import type { Core, DeviceKind } from './types';
 
 export type CoreExtensionScope = 'core' | 'both';
@@ -35,7 +36,8 @@ export type CoreExtensionContext = {
   coreId: string;
   platformIds: string[];
   core?: Core | null;
-  musicFeatures?: MusicFeatures;
+  /** The user's plugin choices; without them every plugin is on and in its default place. */
+  pluginSettings?: PluginSettings;
 };
 
 export type CoreExtensionRenderContext = {
@@ -46,6 +48,8 @@ export type CoreExtensionRenderContext = {
   mediaRoot: string;
   core: Core | null;
   host: CorePluginHost | null;
+  /** Set when the view is on a main-menu page, where it may offer to change the core. */
+  chooseCore?: (coreId: string) => void;
 };
 
 export type CoreExtension = {
@@ -54,102 +58,112 @@ export type CoreExtension = {
   scope: CoreExtensionScope;
   fillHeight?: boolean;
   defaultTab?: boolean;
-  match: (ctx: CoreExtensionContext) => boolean;
+  /** The view shows its own core picker, so the page around it does not. */
+  ownsCorePicker?: boolean;
   component: ComponentType;
   props: (ctx: CoreExtensionRenderContext) => Record<string, unknown>;
 };
 
-function isTauCoreContext(ctx: CoreExtensionContext): boolean {
-  if (ctx.device !== 'analogue_pocket') return false;
-  if (ctx.core) return isTauAlphaCore(ctx.core);
-  const id = (ctx.coreId || '').toLowerCase();
-  return (
-    /^(alfatreze\.)?tau($|[ ._])/i.test(id) ||
-    id.startsWith('tau.') ||
-    ctx.platformIds.includes('tau')
-  );
-}
+type ViewScreen = Pick<CoreExtension, 'component' | 'props' | 'fillHeight' | 'ownsCorePicker'>;
 
-function isHarpMuddCoreContext(ctx: CoreExtensionContext): boolean {
-  if (ctx.device !== 'analogue_pocket') return false;
-  if (ctx.core) return isHarpMuddCore(ctx.core);
-  const id = (ctx.coreId || '').toLowerCase();
-  return id.startsWith('harpmudd.mp3player') || ctx.platformIds.includes('mp3player');
-}
-
-export const CORE_EXTENSIONS: CoreExtension[] = [
-  {
-    id: 'palettes',
-    label: 'Palettes',
-    scope: 'both',
-    match: (ctx) => ctx.device === 'analogue_pocket' && ctx.platformIds.includes('gb'),
-    component: GbPalettesTab,
-    props: (ctx) => ({ card: ctx.card }),
-  },
-  {
-    id: 'music',
-    label: 'Music',
-    scope: 'core',
-    defaultTab: true,
-    match: (ctx) =>
-      (isTauCoreContext(ctx) && (ctx.musicFeatures?.tauAlpha ?? true)) ||
-      (isHarpMuddCoreContext(ctx) && (ctx.musicFeatures?.harpmudd ?? true)),
-    component: CoreMusicPlugin,
-    props: (ctx) => ({ ctx }),
-  },
-  {
-    id: 'playlists',
-    label: 'Playlists',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.playlists ?? true),
+const VIEW_SCREENS: Record<string, ViewScreen> = {
+  // Every plugin that keeps a library gets the same screen for the view its manifest names.
+  ...Object.fromEntries(
+    PLUGINS.flatMap((p) =>
+      p.library ? [[p.library.view, { component: PluginLibraryView, props: (ctx: CoreExtensionRenderContext) => ({ card: ctx.card, pluginId: p.id }) }]] : [],
+    ),
+  ),
+  palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
+  music: { component: CoreMusicPlugin, ownsCorePicker: true, props: (ctx) => ({ ctx }) },
+  playlists: {
     component: CorePlaylistsPlugin,
     props: (ctx) => ({ mediaRoot: ctx.mediaRoot, embedded: true }),
   },
-  {
-    id: 'meters',
-    label: 'Meter Lab',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.meters ?? true),
+  meters: {
     component: MetersView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      card: ctx.card,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, card: ctx.card, embedded: true }),
   },
-  {
-    id: 'halcyon',
-    label: 'Halcyon EQ',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.halcyon ?? true),
+  halcyon: {
     component: HalcyonView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, embedded: true }),
   },
-  {
-    id: 'appearance',
-    label: 'Appearance',
-    scope: 'core',
-    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.appearance ?? true),
+  appearance: {
     component: AppearanceView,
-    props: (ctx) => ({
-      mediaRoot: ctx.mediaRoot,
-      cardLabel: ctx.cardLabel,
-      embedded: true,
-    }),
+    props: (ctx) => ({ mediaRoot: ctx.mediaRoot, cardLabel: ctx.cardLabel, embedded: true }),
   },
-];
+};
 
-export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
-  return CORE_EXTENSIONS.filter((ext) => ext.match(ctx));
+const onCorePage = (placement: SectionPlacement) => placement !== 'main_menu';
+const inMainMenu = (placement: SectionPlacement) => placement !== 'core_page';
+
+/** The screens of the matching plugins whose section is placed where `wanted` says. */
+function collect(ctx: CoreExtensionContext, wanted: (placement: SectionPlacement) => boolean, sectionId?: string): CoreExtension[] {
+  const settings = ctx.pluginSettings ?? {};
+  const views = new Map<string, CoreExtension & { order: number }>();
+  for (const plugin of matchingPlugins(ctx)) {
+    if (activationOf(settings, plugin.id) === 'off') continue;
+    for (const section of plugin.sections) {
+      if (sectionId && section.id !== sectionId) continue;
+      if (!wanted(placementOf(settings, plugin.id, section))) continue;
+      for (const view of plugin.views) {
+        const screen = VIEW_SCREENS[view.id];
+        if (!section.views.includes(view.id) || !screen || views.has(view.id)) continue;
+        views.set(view.id, {
+          ...screen,
+          id: view.id,
+          label: view.label,
+          order: view.order,
+          scope: view.on_platform_page ? 'both' : 'core',
+          defaultTab: view.default_tab,
+        });
+      }
+    }
+  }
+  return [...views.values()].sort((a, b) => a.order - b.order);
 }
 
-export function extensionsForPlatform(device: DeviceKind, platformId: string): CoreExtension[] {
-  return CORE_EXTENSIONS.filter(
-    (ext) => ext.scope === 'both' && ext.match({ device, coreId: '', platformIds: [platformId] }),
+/** Tabs for a core page. */
+export function extensionsForCore(ctx: CoreExtensionContext): CoreExtension[] {
+  return collect(ctx, onCorePage);
+}
+
+/** Tabs of one main-menu section for a core. */
+export function extensionsForSection(sectionId: string, ctx: CoreExtensionContext): CoreExtension[] {
+  return collect(ctx, inMainMenu, sectionId);
+}
+
+/** Tabs of a main-menu section that work with no core at all, for when the card has none to offer. */
+export function extensionsWithoutCore(sectionId: string, settings: PluginSettings): CoreExtension[] {
+  return PLUGINS.filter((p) => activationOf(settings, p.id) !== 'off').flatMap((plugin) =>
+    plugin.sections
+      .filter((s) => s.id === sectionId && inMainMenu(placementOf(settings, plugin.id, s)))
+      .flatMap((section) => plugin.views.filter((v) => v.needs === 'nothing' && section.views.includes(v.id) && VIEW_SCREENS[v.id]))
+      .sort((a, b) => a.order - b.order)
+      .map((v) => ({ ...VIEW_SCREENS[v.id], id: v.id, label: v.label, scope: 'core' as const, defaultTab: v.default_tab })),
   );
+}
+
+export function extensionsForPlatform(device: DeviceKind, platformId: string, pluginSettings?: PluginSettings): CoreExtension[] {
+  return extensionsForCore({ device, coreId: '', platformIds: [platformId], pluginSettings }).filter((ext) => ext.scope === 'both');
+}
+
+export type MenuSection = { id: string; label: string; icon: string; order: number };
+
+/** The main-menu entries the user asked for. Plugins that share a section id share one entry. */
+export function menuSections(settings: PluginSettings): MenuSection[] {
+  const found = new Map<string, MenuSection>();
+  for (const plugin of PLUGINS) {
+    if (activationOf(settings, plugin.id) === 'off') continue;
+    for (const section of plugin.sections) {
+      if (!found.has(section.id) && inMainMenu(placementOf(settings, plugin.id, section))) {
+        found.set(section.id, { id: section.id, label: section.label, icon: section.icon, order: section.order });
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => a.order - b.order);
+}
+
+/** Views a manifest declares that have no screen here. Must be empty; checked by `plugin-match-test.cjs`. */
+export function viewsWithoutScreen(): string[] {
+  return PLUGINS.flatMap((p) => p.views.filter((v) => !VIEW_SCREENS[v.id]).map((v) => `${p.id}:${v.id}`));
 }

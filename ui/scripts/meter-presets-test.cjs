@@ -2,6 +2,7 @@
 // form, plan review and save, against the dev mock (which serves the real registry fixture and keeps a stateful "card").
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/meter-presets-test.cjs
 const { chromium } = require('playwright');
+const { openCoreTab } = require('./core-nav.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.URL || 'http://localhost:5173';
 let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
@@ -10,7 +11,7 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   const p = await b.newPage({ viewport: { width: 1400, height: 1100 } });
   const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.text().includes('unmocked') && errors.push(m.text()));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(1000);
-  await p.locator('nav button', { hasText: 'Meter Lab' }).first().click(); await p.waitForTimeout(1200);
+  await openCoreTab(p, 'Meter Lab'); await p.waitForTimeout(1200);
   const t = (id) => p.locator(`[data-testid=${id}]`);
   const go = async (name) => { await t(`mp-tab-${name}`).click(); };   // the controls are in tabs: Settings, Presets, Common
   const items = () => p.locator('[data-testid=mp-list] li:not(.mp-default):not(.mp-empty)');

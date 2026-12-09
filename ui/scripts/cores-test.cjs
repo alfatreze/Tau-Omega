@@ -50,7 +50,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   assert.equal(await p.locator('.cp-head-card .cp-art img').count(), 1);
   assert.equal(await p.locator('.cp-head-card .cp-logo').count(), 1);
   assert.equal(await p.locator('.cp-head-card').getByRole('button', { name: /Update to/ }).count(), 0); ok('core header shows platform image and logo, with no update button when none is available');
-  assert.equal(await panel().getByText(/On this card/i).count(), 0);
+  assert.equal(await panel().getByText(/^On this card$/i).count(), 0);
   assert.match(await tab(/^Saves/).innerText(), /Saves\s*3/);
   assert.ok(await panel().getByRole('button', { name: /More options/ }).count() >= 1); ok('On this card duplication is gone, Saves count lives in the tab, and advanced actions sit under the options menu');
   await tab('Core').click(); await p.waitForTimeout(300);

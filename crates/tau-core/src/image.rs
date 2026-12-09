@@ -331,6 +331,11 @@ fn fit_long_side(width: u32, height: u32, long_side: u32) -> (u32, u32) {
     (round(width), round(height))
 }
 
+/// Plain RGB8 pixels of a JPEG or PNG picture, with its width and height.
+pub fn decode_picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), TauError> {
+    decode_source_image(bytes)
+}
+
 pub(crate) fn decode_source_image(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), TauError> {
     if bytes.starts_with(&[0xff, 0xd8]) {
         decode_jpeg(bytes)
@@ -425,7 +430,7 @@ fn to_rgb8(buffer: &[u8], channels: usize) -> Result<Vec<u8>, TauError> {
     Ok(rgb)
 }
 
-fn resize_rgb8(
+pub(crate) fn resize_rgb8(
     rgb: &[u8],
     src_width: u32,
     src_height: u32,
