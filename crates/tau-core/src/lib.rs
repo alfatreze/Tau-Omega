@@ -46,6 +46,7 @@ pub mod core_update;
 pub mod core_version;
 pub mod corehub;
 pub mod cover;
+pub mod cue;
 pub mod details;
 pub mod device;
 pub mod diag;
@@ -121,6 +122,10 @@ use std::{
 pub const ROOT_PREFIX: &str = "/Assets/tau/common/";
 const MAGIC: u32 = 0x4249_4c54;
 const HEADER: usize = 128;
+pub const LIB_VERSION_MAX: u16 = 2;
+pub const TF_CUE: u8 = 0x01;
+pub const TF_CHAP: u8 = 0x02;
+const TMRK_MAGIC: u32 = 0x4b52_4d54;
 const SECTIONS: [&str; 8] = [
     "artists",
     "albums",
@@ -137,6 +142,8 @@ pub const MAX_TRACKS: usize = 16_384;
 pub const MAX_ALBUMS: usize = 2_048;
 /// The Pocket index's hard capacity limit (see the index format).
 pub const MAX_ARTISTS: usize = 1_024;
+/// The Pocket index's hard chapter limit (see the index format, spec section 17).
+pub const MAX_CHAPTERS: usize = 16_384;
 const MAX_PLAYLISTS: usize = 64;
 const MAX_FILE: usize = 4 << 20;
 const MAX_STRINGS: usize = 3 << 20;

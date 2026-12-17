@@ -23,6 +23,7 @@ fn space_is_counted_in_whole_clusters_and_checked_before_writing() {
                 cover: None,
                 state: CopyState::New,
                 transform: None,
+                rewrite: None,
             })
             .collect(),
         deletions: Vec::new(),

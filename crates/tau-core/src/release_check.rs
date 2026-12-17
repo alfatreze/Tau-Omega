@@ -815,6 +815,7 @@ mod tests {
             packs_abi: None,
             packs_abi_minor: None,
             meter_settings_version: None,
+            library_index_version: None,
             notes: String::new(),
             source_commit: None,
             source_dirty: false,

@@ -241,6 +241,24 @@ fn strip_nul_space(s: &str) -> &str {
     s.trim_matches(|c| c == '\0' || c == ' ')
 }
 
+/// Overwrites the ReplayGain fields and flags on `d` with any valid values
+/// provided (used when a cue sheet overrides album/track ReplayGain tags).
+pub(crate) fn apply_replaygain(
+    d: &mut Details,
+    track_gain: Option<&str>,
+    album_gain: Option<&str>,
+    track_peak: Option<&str>,
+    album_peak: Option<&str>,
+) {
+    let rg = Rg {
+        track_gain: track_gain.map(str::to_string),
+        album_gain: album_gain.map(str::to_string),
+        track_peak: track_peak.map(str::to_string),
+        album_peak: album_peak.map(str::to_string),
+    };
+    rg.into(d);
+}
+
 #[derive(Default)]
 struct Rg {
     track_gain: Option<String>,

@@ -53,6 +53,7 @@ mod tests {
             tags: BTreeMap::new(),
             secs: 0,
             fmt: 1,
+            ..Default::default()
         };
         assert_eq!(
             find_duplicates(

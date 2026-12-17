@@ -181,6 +181,14 @@ pub enum WarningCode {
     /// The library was written, but its name sidecar (`tau-names.json`/`.bin`) could not be.
     /// The Pocket then shows the index text, exactly as before the sidecar existed.
     NamesNotWritten,
+    /// A cue sheet could not be parsed or mapped cleanly to files/times, so its files stayed plain.
+    CueFallback,
+    /// A cue sheet named an unsupported target format (such as WAV, APE, WavPack, or an MP3 cue while disabled).
+    CueUnsupportedTarget,
+    /// ID3 chapters on an MP3 were invalid or past the end of the file, so the track stayed plain.
+    ChaptersFallback,
+    /// The card runs an older Tau Alpha firmware that only reads library index v1, so the index was written as v1.
+    FirmwareUpgradeRecommended,
 }
 
 impl WarningCode {
@@ -198,6 +206,10 @@ impl WarningCode {
             Self::CardFileChanged => "card_file_changed",
             Self::WillNotPlay => "will_not_play",
             Self::NamesNotWritten => "names_not_written",
+            Self::CueFallback => "cue_fallback",
+            Self::CueUnsupportedTarget => "cue_unsupported_target",
+            Self::ChaptersFallback => "chapters_fallback",
+            Self::FirmwareUpgradeRecommended => "firmware_upgrade_recommended",
         }
     }
 }

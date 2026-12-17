@@ -41,6 +41,39 @@ pub(super) fn mirror_deletions(
         })
         .collect()
 }
+/// Scans `media_root` for an index build. A card whose Tau Alpha player reads index v1 only gets a plain scan (cue sheets and
+/// chapters left as plain files) and a warning that says how to get full support; every other card gets the cue tracks and chapters.
+pub(crate) fn scan_for_index(
+    media_root: &Path,
+    progress: &mut Option<&mut dyn ProgressObserver>,
+    warnings: &mut Vec<Warning>,
+) -> Result<crate::Scan, TauError> {
+    let scan = scan_dir_measuring(media_root, true, progress)?;
+    let v1_only = match crate::compat::card_index_capability(media_root) {
+        crate::compat::CardIndexCapability::V1Only {
+            core_id,
+            installed_version,
+        } => Some((core_id, installed_version)),
+        crate::compat::CardIndexCapability::V2 => None,
+    };
+    let Some((core_id, installed_version)) = v1_only else {
+        return Ok(scan);
+    };
+    if !scan
+        .entries
+        .iter()
+        .any(|e| e.marks.is_some() || !e.chapters.is_empty())
+    {
+        return Ok(scan);
+    }
+    warnings.push(Warning::new(
+        WarningCode::FirmwareUpgradeRecommended,
+        format!(
+            "{core_id} {installed_version} on this card reads library index v1 only, so cue sheets and chapters are listed as plain files. Update Tau Alpha for full cue and chapter support, then refresh the library."
+        ),
+    ));
+    crate::scan::scan_dir_measuring_plain(media_root, true, progress)
+}
 pub(crate) fn rebuild_index(
     media_root: &Path,
     root_prefix: &str,
@@ -48,7 +81,7 @@ pub(crate) fn rebuild_index(
     warnings: &mut Vec<Warning>,
     progress: &mut Option<&mut dyn ProgressObserver>,
 ) -> Result<(), TauError> {
-    let scan = scan_dir_measuring(media_root, true, progress)?;
+    let scan = scan_for_index(media_root, progress, warnings)?;
     warnings.extend(scan.warnings);
     let (index, names) =
         crate::build_index_with_names(&scan.entries, &scan.playlists, root_prefix, warnings)?;
@@ -156,6 +189,7 @@ pub(crate) fn backup_then_delete(
         cover: None,
         state: CopyState::New,
         transform: None,
+        rewrite: None,
     };
     copy_verified(&copy)?;
     if sha256_file(&backup)? != item.sha256 {
@@ -256,7 +290,7 @@ pub(crate) fn supported(path: &Path) -> bool {
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
             .as_deref(),
-        Some("mp3" | "flac" | "m3u")
+        Some("mp3" | "flac" | "m3u" | "cue")
     )
 }
 pub(crate) fn audio_file(path: &Path) -> bool {

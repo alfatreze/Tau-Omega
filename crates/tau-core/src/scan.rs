@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Entry {
     pub rel: String,
@@ -11,6 +11,18 @@ pub struct Entry {
     pub tags: BTreeMap<String, String>,
     pub secs: u16,
     pub fmt: u8,
+    /// Virtual cue segment boundaries `(start_samples, end_samples)` when `TF_CUE` applies (`end = 0` means EOF).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub marks: Option<(u32, u32)>,
+    /// Ordered ID3 chapter marks `(start_samples, title)` when `TF_CHAP` applies.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub chapters: Vec<(u32, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +194,7 @@ pub fn scan_dir_with_progress(
             convertible: false,
             details: true,
             silence: false,
+            expand_cues: true,
         },
         progress,
     )
@@ -201,8 +214,43 @@ pub fn scan_dir_measuring(
             convertible: false,
             details: true,
             silence: crate::trim::active().enabled,
+            expand_cues: true,
         },
         progress,
+    )
+}
+
+/// Plain scan without cue/chapter expansion (used when targeting a v1-only Tau Alpha firmware).
+pub(crate) fn scan_dir_measuring_plain(
+    common: &Path,
+    playlists: bool,
+    progress: &mut Option<&mut dyn ProgressObserver>,
+) -> Result<Scan, TauError> {
+    scan_dir_options(
+        common,
+        playlists,
+        ScanKind {
+            convertible: false,
+            details: true,
+            silence: crate::trim::active().enabled,
+            expand_cues: false,
+        },
+        progress,
+    )
+}
+
+/// [`scan_dir`] without cue/chapter expansion: every audio file is one plain track (what a v1-only Tau Alpha can list).
+pub fn scan_dir_plain(common: &Path, playlists: bool) -> Result<Scan, TauError> {
+    scan_dir_options(
+        common,
+        playlists,
+        ScanKind {
+            convertible: false,
+            details: true,
+            silence: false,
+            expand_cues: false,
+        },
+        &mut None,
     )
 }
 
@@ -221,6 +269,7 @@ pub fn scan_dir_listing(
             convertible,
             details: false,
             silence: false,
+            expand_cues: true,
         },
         progress,
     )
@@ -235,6 +284,8 @@ struct ScanKind {
     details: bool,
     /// Measure the silence at the start and end of each track not measured before.
     silence: bool,
+    /// Expand cue sheets and ID3 chapters (v2 index).
+    expand_cues: bool,
 }
 
 /// How many files are read at once. A network share is waiting on the network, not on the processor, so more
@@ -569,10 +620,15 @@ fn scan_dir_threads(
             tags,
             secs,
             fmt,
+            marks: None,
+            chapters: Vec::new(),
         });
     }
     if let Some(session) = cache {
         session.finish_scan();
+    }
+    if kind.expand_cues && !kind.convertible {
+        output.entries = crate::cue::apply_cues(common, output.entries, &mut output.warnings);
     }
     if playlists {
         output.playlists = scan_playlists(common, &output.entries, &mut output.warnings)?;
@@ -613,11 +669,11 @@ pub(super) fn scan_playlists(
     let mut found = Vec::new();
     collect_files(common, common, &mut found)?;
     found.sort();
-    let by_rel: BTreeMap<_, _> = entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| (e.rel.as_str(), i))
-        .collect();
+    use unicode_normalization::UnicodeNormalization;
+    let mut by_rel: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        by_rel.entry(e.rel.nfc().collect()).or_default().push(i);
+    }
     let mut used = BTreeSet::new();
     let mut output = Vec::new();
     for file in found.into_iter().filter(|f| {
@@ -640,15 +696,15 @@ pub(super) fn scan_playlists(
             .map(str::trim)
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
         {
-            let rel = if let Some(rest) = line.strip_prefix('/') {
-                rest
+            let rel: String = if let Some(rest) = line.strip_prefix('/') {
+                rest.nfc().collect()
             } else if base.is_empty() {
-                line
+                line.nfc().collect()
             } else {
-                &format!("{base}/{line}")
+                format!("{base}/{line}").nfc().collect()
             };
-            if let Some(id) = by_rel.get(rel) {
-                ids.push(*id);
+            if let Some(track_ids) = by_rel.get(&rel) {
+                ids.extend(track_ids.iter().copied());
             } else {
                 dropped += 1;
             }
@@ -662,18 +718,20 @@ pub(super) fn scan_playlists(
                 ),
             ));
         }
-        let mut own: Vec<_> = entries
+        let own_set: BTreeSet<&str> = entries
             .iter()
             .filter(|e| e.dir == base)
             .map(|e| e.rel.as_str())
             .collect();
+        let mut own: Vec<&str> = own_set.into_iter().collect();
         own.sort_by_key(|r| natural(r.rsplit('/').next().unwrap_or(r)));
-        if !base.is_empty()
-            && ids
-                .iter()
-                .map(|id| entries[*id].rel.as_str())
-                .eq(own.iter().copied())
-        {
+        let mut seen_list_rels = BTreeSet::new();
+        let list_rels: Vec<&str> = ids
+            .iter()
+            .map(|&id| entries[id].rel.as_str())
+            .filter(|r| seen_list_rels.insert(*r))
+            .collect();
+        if !base.is_empty() && list_rels == own {
             continue;
         }
         if ids.is_empty() {
@@ -865,6 +923,7 @@ mod reader_tests {
         convertible: false,
         details: false,
         silence: false,
+        expand_cues: true,
     };
 
     /// The call Tau Alpha's plugin makes: a plain `scan_dir`. On WebAssembly it has one reader (there are no threads) and must read every

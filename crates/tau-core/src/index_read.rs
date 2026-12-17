@@ -5,11 +5,82 @@ use super::*;
 #[derive(Debug, Clone)]
 pub struct Index {
     pub data: Vec<u8>,
+    pub format_version: u16,
+    pub min_reader_version: u16,
     pub flags: u32,
     pub build_id: u32,
     pub counts: Counts,
     pub sections: BTreeMap<String, (usize, usize)>,
     pub root: u32,
+    /// Offset of the `TMRK` extension section (header bytes `120..124`, 0 when absent).
+    pub ext_off: u32,
+    /// Byte offset in `data` of the first 8-byte mark record (`n_tracks` records), when `TMRK` is present.
+    pub marks_off: Option<usize>,
+    /// Byte offset in `data` of the first 8-byte chapter record (`chapter_count` records), when `TMRK` is present.
+    pub chapters_off: Option<usize>,
+    pub chapter_count: u16,
+}
+
+impl Index {
+    /// A string-pool entry as display text (Latin-1), for the title, artist and chapter text the index shows.
+    pub fn pool_text(&self, offset: u32) -> Result<String, TauError> {
+        latin1_at(self, offset)
+    }
+
+    pub fn track_flags(&self, id: u16) -> u8 {
+        if id >= self.counts.tracks {
+            return 0;
+        }
+        let tracks = self.sections["tracks"].0;
+        self.data[tracks + id as usize * 16 + 15]
+    }
+
+    pub fn track_mark(&self, id: u16) -> Option<(u32, u32)> {
+        let marks = self.marks_off?;
+        if id >= self.counts.tracks {
+            return None;
+        }
+        let at = marks + id as usize * 8;
+        Some((u32_at(&self.data, at), u32_at(&self.data, at + 4)))
+    }
+
+    pub fn track_chapters(&self, id: u16) -> Result<Vec<(u32, String)>, TauError> {
+        if id >= self.counts.tracks {
+            return Err(TauError::e(ErrorCode::IndexRecordRange, "track id"));
+        }
+        if self.track_flags(id) & TF_CHAP == 0 {
+            return Ok(Vec::new());
+        }
+        let (Some(marks), Some(chaps)) = (self.marks_off, self.chapters_off) else {
+            return Ok(Vec::new());
+        };
+        let at = marks + id as usize * 8;
+        let first = u32_at(&self.data, at) as usize;
+        let count = u32_at(&self.data, at + 4) as usize;
+        let mut out = Vec::with_capacity(count);
+        for k in 0..count {
+            let rec = chaps + (first + k) * 8;
+            let start = u32_at(&self.data, rec);
+            let title_off = u32_at(&self.data, rec + 4);
+            let title = latin1_at(self, title_off)?;
+            out.push((start, title));
+        }
+        Ok(out)
+    }
+
+    pub fn cue_track_count(&self) -> usize {
+        let tracks = self.sections["tracks"].0;
+        (0..self.counts.tracks as usize)
+            .filter(|&i| self.data[tracks + i * 16 + 15] & TF_CUE != 0)
+            .count()
+    }
+
+    pub fn chaptered_track_count(&self) -> usize {
+        let tracks = self.sections["tracks"].0;
+        (0..self.counts.tracks as usize)
+            .filter(|&i| self.data[tracks + i * 16 + 15] & TF_CHAP != 0)
+            .count()
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -32,8 +103,10 @@ pub fn parse(data: impl AsRef<[u8]>) -> Result<Index, TauError> {
     if data.len() < HEADER {
         return Err(TauError::e(ErrorCode::IndexHeader, "shorter than header"));
     }
+    let format_version = u16_at(data, 4);
+    let min_reader_version = u16_at(data, 6);
     if u32_at(data, 0) != MAGIC
-        || u16_at(data, 6) > 1
+        || min_reader_version > LIB_VERSION_MAX
         || u32_at(data, 8) != HEADER as u32
         || crc32(&data[..124]) != u32_at(data, 124)
     {
@@ -95,13 +168,69 @@ pub fn parse(data: impl AsRef<[u8]>) -> Result<Index, TauError> {
     if sections["strings"].1 > MAX_STRINGS {
         return Err(TauError::e(ErrorCode::IndexCapExceeded, "string cap"));
     }
+    let ext_off = if format_version >= 2 {
+        u32_at(data, 120)
+    } else {
+        0
+    };
+    let (marks_off, chapters_off, chapter_count) = if ext_off != 0 {
+        let eo = ext_off as usize;
+        if !eo.is_multiple_of(16)
+            || eo < HEADER
+            || eo.checked_add(16).is_none_or(|end| end > data.len())
+        {
+            return Err(TauError::e(
+                ErrorCode::IndexSectionRange,
+                "marks section out of range",
+            ));
+        }
+        let magic = u32_at(data, eo);
+        let sec_ver = u16_at(data, eo + 4);
+        let rec_size = u16_at(data, eo + 6);
+        let n_marks = u32_at(data, eo + 8);
+        let n_chapters = u32_at(data, eo + 12);
+        if magic != TMRK_MAGIC || sec_ver != 1 || rec_size != 8 || n_marks != counts.tracks as u32 {
+            return Err(TauError::e(
+                ErrorCode::IndexSectionRange,
+                "bad marks header",
+            ));
+        }
+        if n_chapters as usize > MAX_CHAPTERS {
+            return Err(TauError::e(
+                ErrorCode::IndexCapExceeded,
+                "chapter count above cap",
+            ));
+        }
+        let total_records = (n_marks as usize).checked_add(n_chapters as usize);
+        let body_bytes = total_records.and_then(|n| n.checked_mul(8));
+        if body_bytes
+            .and_then(|b| eo.checked_add(16 + b))
+            .is_none_or(|end| end > data.len())
+        {
+            return Err(TauError::e(
+                ErrorCode::IndexSectionRange,
+                "marks section truncated",
+            ));
+        }
+        let mk = eo + 16;
+        let ch = mk + n_marks as usize * 8;
+        (Some(mk), Some(ch), n_chapters as u16)
+    } else {
+        (None, None, 0)
+    };
     let ix = Index {
         data: data.to_vec(),
+        format_version,
+        min_reader_version,
         flags: u32_at(data, 12),
         build_id: u32_at(data, 16),
         counts,
         sections,
         root: u32_at(data, 40),
+        ext_off,
+        marks_off,
+        chapters_off,
+        chapter_count,
     };
     walk(&ix)?;
     Ok(ix)
@@ -118,22 +247,91 @@ pub(super) fn string_at(ix: &Index, offset: u32) -> Result<String, TauError> {
     let end = bytes.iter().position(|x| *x == 0).unwrap_or(bytes.len());
     Ok(crate::card_name::from_cp437(&bytes[..end]))
 }
+
+/// Display text from the string pool (Latin-1, matching chapter titles and track display text).
+pub(super) fn latin1_at(ix: &Index, offset: u32) -> Result<String, TauError> {
+    let (off, len) = ix.sections["strings"];
+    let start = off + offset as usize;
+    if offset as usize >= len {
+        return Err(TauError::e(ErrorCode::IndexRecordRange, "string offset"));
+    }
+    let bytes = &ix.data[start..off + len];
+    let end = bytes.iter().position(|x| *x == 0).unwrap_or(bytes.len());
+    Ok(bytes[..end].iter().map(|&b| char::from(b)).collect())
+}
+
 pub(super) fn walk(ix: &Index) -> Result<(), TauError> {
     let strings = ix.sections["strings"].1;
     if ix.root as usize >= strings {
         return Err(TauError::e(ErrorCode::IndexRecordRange, "root string"));
     }
     let (tracks, _) = ix.sections["tracks"];
+    let mut next_chap = 0u32;
+    let n_chapters = u32::from(ix.chapter_count);
     for i in 0..ix.counts.tracks as usize {
-        if i >= 256 && i % 64 != 0 {
-            continue;
-        }
         let r = tracks + i * 16;
-        if u32_at(&ix.data, r) as usize >= strings
-            || u32_at(&ix.data, r + 4) as usize >= strings
-            || u16_at(&ix.data, r + 12) >= ix.counts.albums
+        if (i < 256 || i.is_multiple_of(64))
+            && (u32_at(&ix.data, r) as usize >= strings
+                || u32_at(&ix.data, r + 4) as usize >= strings
+                || u16_at(&ix.data, r + 12) >= ix.counts.albums)
         {
             return Err(TauError::e(ErrorCode::IndexRecordRange, "track record"));
+        }
+        let fl = ix.data[r + 15] & (TF_CUE | TF_CHAP);
+        if fl == 0 {
+            continue;
+        }
+        if fl == (TF_CUE | TF_CHAP) || ix.marks_off.is_none() {
+            return Err(TauError::e(
+                ErrorCode::IndexRecordRange,
+                "track flags without marks section",
+            ));
+        }
+        let marks_off = ix.marks_off.unwrap();
+        let m = marks_off + i * 8;
+        let (a, b) = (u32_at(&ix.data, m), u32_at(&ix.data, m + 4));
+        if fl == TF_CUE {
+            if b != 0 && b <= a {
+                return Err(TauError::e(ErrorCode::IndexRecordRange, "cue mark range"));
+            }
+        } else {
+            let ch_off = ix.chapters_off.unwrap();
+            if b == 0 || a != next_chap || a.checked_add(b).is_none_or(|e| e > n_chapters) {
+                return Err(TauError::e(
+                    ErrorCode::IndexRecordRange,
+                    "chapter run invalid",
+                ));
+            }
+            let mut prev_start = 0u32;
+            for k in 0..b {
+                let rec = ch_off + (a + k) as usize * 8;
+                let c_start = u32_at(&ix.data, rec);
+                if k > 0 && c_start <= prev_start {
+                    return Err(TauError::e(
+                        ErrorCode::IndexRecordRange,
+                        "chapter starts do not increase",
+                    ));
+                }
+                prev_start = c_start;
+            }
+            next_chap += b;
+        }
+    }
+    if let Some(ch_off) = ix.chapters_off {
+        if next_chap != n_chapters {
+            return Err(TauError::e(
+                ErrorCode::IndexRecordRange,
+                "unused trailing chapters",
+            ));
+        }
+        for k in 0..n_chapters as usize {
+            let rec = ch_off + k * 8;
+            if u32_at(&ix.data, rec + 4) as usize >= strings {
+                return Err(TauError::e(
+                    ErrorCode::IndexRecordRange,
+                    "chapter title offset",
+                ));
+            }
         }
     }
     let (albums, _) = ix.sections["albums"];
@@ -195,6 +393,19 @@ pub fn track_path(ix: &Index, id: u16) -> Result<String, TauError> {
 pub fn verify(data: impl AsRef<[u8]>, root: Option<&Path>) -> Result<Vec<String>, TauError> {
     let ix = parse(data)?;
     let mut issues = Vec::new();
+    let tracks_off = ix.sections["tracks"].0;
+    for i in 0..ix.counts.tracks {
+        let raw_flags = ix.data[tracks_off + i as usize * 16 + 15];
+        if raw_flags & !(TF_CUE | TF_CHAP) != 0 {
+            issues.push(format!("track {i}: reserved flag bits {raw_flags:#x}"));
+        }
+        if raw_flags & (TF_CUE | TF_CHAP) == 0
+            && let Some((a, b)) = ix.track_mark(i)
+            && (a, b) != (0, 0)
+        {
+            issues.push(format!("track {i}: a mark without a CUE or CHAP flag"));
+        }
+    }
     if let Some(root) = root {
         for id in 0..ix.counts.tracks {
             let path = track_path(&ix, id)?;
@@ -232,6 +443,7 @@ pub fn synth(tracks: usize, albums: usize, artists: usize) -> Vec<Entry> {
                 tags,
                 secs: 180,
                 fmt: 1,
+                ..Default::default()
             }
         })
         .collect()

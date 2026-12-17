@@ -376,24 +376,39 @@ fn check(a: &[String], j: bool) -> Result<(), CliError> {
 fn report(a: &[String], j: bool) -> Result<(), CliError> {
     let index =
         parse(fs::read(a.first().ok_or("report needs an index file")?).map_err(TauError::from)?)?;
+    let cue_tracks = index.cue_track_count();
+    let chaptered_tracks = index.chaptered_track_count();
     if j {
         println!(
-            r#"{{"artists":{},"albums":{},"tracks":{},"playlists":{},"build_id":"{:08X}"}}"#,
+            r#"{{"artists":{},"albums":{},"tracks":{},"playlists":{},"build_id":"{:08X}","format_version":{},"min_reader_version":{},"cue_tracks":{},"chaptered_tracks":{},"chapters":{}}}"#,
             index.counts.artists,
             index.counts.albums,
             index.counts.tracks,
             index.counts.playlists,
-            index.build_id
+            index.build_id,
+            index.format_version,
+            index.min_reader_version,
+            cue_tracks,
+            chaptered_tracks,
+            index.chapter_count,
         );
     } else {
         println!(
-            "{} artists · {} albums · {} tracks · {} playlists\nbuild {:08X}",
+            "{} artists · {} albums · {} tracks · {} playlists\nbuild {:08X} · format v{} (min reader v{})",
             index.counts.artists,
             index.counts.albums,
             index.counts.tracks,
             index.counts.playlists,
-            index.build_id
+            index.build_id,
+            index.format_version,
+            index.min_reader_version,
         );
+        if index.format_version >= 2 || cue_tracks > 0 || index.chapter_count > 0 {
+            println!(
+                "v2 marks: {cue_tracks} cue tracks · {chaptered_tracks} chaptered tracks · {} chapters",
+                index.chapter_count
+            );
+        }
     }
     Ok(())
 }

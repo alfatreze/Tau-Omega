@@ -148,6 +148,23 @@ pub(crate) fn plan_candidates(
     // Conversion and ReplayGain decisions for every file (a no-op while both are off).
     let prepared = prepare(&candidates, &settings, &mut warnings, progress)?;
     let lame = settings.enabled.then(|| settings.find_lame()).flatten();
+    // The names a cue sheet's FILE lines must say: per source folder, each audio file's original name and the name it gets on
+    // the card (code page 437 folding, collision numbers).
+    let mut audio_names: std::collections::BTreeMap<PathBuf, Vec<(String, String)>> =
+        Default::default();
+    for (i, (source, relative)) in candidates.iter().enumerate() {
+        if !audio_file(source) || !matches!(prepared[i].action, Action::Copy) {
+            continue;
+        }
+        if let (Some(parent), Some(orig), Some(card)) =
+            (source.parent(), source.file_name(), relative.file_name())
+        {
+            audio_names.entry(parent.to_path_buf()).or_default().push((
+                orig.to_string_lossy().into_owned(),
+                card.to_string_lossy().into_owned(),
+            ));
+        }
+    }
     let mut bytes_to_write = 0;
     let total = candidates.len() as u64;
     for (done, (source, relative)) in candidates.into_iter().enumerate() {
@@ -257,6 +274,30 @@ pub(crate) fn plan_candidates(
             (Some(_), _) => source_bytes + 4096,
             _ => source_bytes,
         };
+        // A cue sheet naming files that were renamed on the way gets its FILE lines rewritten; otherwise it is copied as it is.
+        let rewrite: Option<Vec<u8>> = if source
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cue"))
+        {
+            let names = source
+                .parent()
+                .and_then(|p| audio_names.get(p))
+                .cloned()
+                .unwrap_or_default();
+            let originals: Vec<String> = names.iter().map(|(o, _)| o.clone()).collect();
+            let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned());
+            let to_card = |name: &str| -> String {
+                names
+                    .iter()
+                    .find(|(o, _)| o == name)
+                    .map_or_else(|| name.to_string(), |(_, c)| c.clone())
+            };
+            crate::cue::rewrite_cue(&fs::read(&source)?, stem.as_deref(), &originals, &to_card)
+                .bytes
+        } else {
+            None
+        };
+        let bytes = rewrite.as_ref().map_or(bytes, |r| r.len() as u64);
         let cover = if embed_covers && audio_file(&source) && !converted {
             match source.parent().and_then(cover::find_cover) {
                 Some(path) => match cover::validate_jpeg_cover(&path) {
@@ -318,7 +359,13 @@ pub(crate) fn plan_candidates(
         // cover-embedded copies, which can never equal their source and so used to be rewritten on every
         // re-sync. A small canary below re-hashes a few of these to catch anything that drifted.
         let rel_key = relative.to_string_lossy().replace('\\', "/");
-        let cover_sha = variant_key(cover.as_ref(), transform.as_ref());
+        let cover_sha = {
+            let key = variant_key(cover.as_ref(), transform.as_ref());
+            match &rewrite {
+                Some(r) => format!("{key}|cue:{}", sha256_bytes(r)),
+                None => key,
+            }
+        };
         let remembered = match (
             ledger.as_ref(),
             fs::metadata(&target)
@@ -332,7 +379,11 @@ pub(crate) fn plan_candidates(
         };
         // Same when the ledger remembers this very copy, else when the file on the card hashes equal.
         let same = remembered.is_some()
+            || rewrite.as_ref().is_some_and(|r| {
+                target.is_file() && sha256_file(&target).ok() == Some(sha256_bytes(r))
+            })
             || (transform.is_none()
+                && rewrite.is_none()
                 && target.is_file()
                 && fs::metadata(&target)?.len() == bytes
                 && sha256_file(&target).ok().as_deref() == Some(&sha256));
@@ -368,6 +419,7 @@ pub(crate) fn plan_candidates(
             cover,
             state,
             transform,
+            rewrite,
         });
     }
     run_canary(
@@ -402,6 +454,9 @@ pub(crate) fn plan_candidates(
         }
         if let Some(transform) = &item.transform {
             hasher.update(transform.spec().as_bytes());
+        }
+        if let Some(rewrite) = &item.rewrite {
+            hasher.update(sha256_bytes(rewrite).as_bytes());
         }
     }
     for item in &skipped {

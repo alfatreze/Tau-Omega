@@ -643,7 +643,8 @@ fn id3_rewrite(
         .pairs()
         .iter()
         .any(|(_, _, v)| v.chars().any(|c| (c as u32) > 255));
-    if major == 3 && needs_unicode {
+    let has_chapters = kept.iter().any(|(id, _, _)| id == b"CHAP" || id == b"CTOC");
+    if major == 3 && needs_unicode && !has_chapters {
         if kept.iter().any(|(_, flags, _)| *flags != [0, 0]) {
             return Err(unsupported(
                 "this ID3v2.3 tag has flagged frames and cannot be upgraded for non-Latin text",

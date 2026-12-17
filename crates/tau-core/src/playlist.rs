@@ -312,6 +312,7 @@ mod tests {
                 tags: BTreeMap::new(),
                 secs: 1,
                 fmt: 1,
+                ..Default::default()
             },
             Entry {
                 rel: "Artist/A/01.flac".into(),
@@ -320,6 +321,7 @@ mod tests {
                 tags: BTreeMap::new(),
                 secs: 1,
                 fmt: 2,
+                ..Default::default()
             },
         ];
         let playlist = Playlist {
@@ -369,6 +371,7 @@ mod tests {
                 tags: BTreeMap::new(),
                 secs: 1,
                 fmt: 1,
+                ..Default::default()
             },
             Entry {
                 rel: "Artist/A/01.flac".into(),
@@ -377,6 +380,7 @@ mod tests {
                 tags: BTreeMap::new(),
                 secs: 1,
                 fmt: 2,
+                ..Default::default()
             },
         ]
     }

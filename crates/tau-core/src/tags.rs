@@ -6,7 +6,16 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{Read, Seek, SeekFrom},
+    path::Path,
 };
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FlacCueMeta {
+    pub rate: u32,
+    pub total: u64,
+    pub cuesheet_text: Option<String>,
+    pub cuesheet_block: Option<Vec<u8>>,
+}
 
 pub(crate) fn read_id3v2(f: &mut fs::File) -> Result<(BTreeMap<String, String>, u64), TauError> {
     let mut h = [0; 10];
@@ -267,6 +276,114 @@ pub(crate) fn read_flac(f: &mut fs::File) -> Result<(BTreeMap<String, String>, u
         }
     }
     Ok((tags, secs))
+}
+
+/// Reads a FLAC file's sample rate, total sample count, `CUESHEET=` Vorbis
+/// comment, and embedded `CUESHEET` metadata block (type 5). Returns `Ok(None)`
+/// if `path` does not begin with `"fLaC"`.
+pub(crate) fn read_flac_cue_meta(path: &Path) -> Result<Option<FlacCueMeta>, TauError> {
+    const MAX_CUE_BYTES: usize = 1 << 20;
+    let mut f = fs::File::open(path)?;
+    let mut magic = [0u8; 4];
+    if f.read_exact(&mut magic).is_err() || &magic != b"fLaC" {
+        return Ok(None);
+    }
+    let mut out = FlacCueMeta::default();
+    loop {
+        let mut h = [0u8; 4];
+        if f.read_exact(&mut h).is_err() {
+            break;
+        }
+        let (last, kind, len) = (
+            h[0] & 0x80 != 0,
+            h[0] & 0x7f,
+            u32::from_be_bytes([0, h[1], h[2], h[3]]) as usize,
+        );
+        if kind == 0 && len >= 18 {
+            let mut body = vec![0u8; len];
+            if f.read_exact(&mut body).is_err() {
+                break;
+            }
+            out.rate = ((u32::from(body[10])) << 12)
+                | ((u32::from(body[11])) << 4)
+                | u32::from(body[12] >> 4);
+            out.total = ((u64::from(body[13] & 15)) << 32)
+                | u64::from(u32::from_be_bytes(body[14..18].try_into().unwrap()));
+        } else if kind == 4 && len <= MAX_CUE_BYTES * 2 {
+            let mut body = vec![0u8; len];
+            if f.read_exact(&mut body).is_err() {
+                break;
+            }
+            if len >= 8 {
+                let vendor = u32::from_le_bytes(body[0..4].try_into().unwrap()) as usize;
+                if let Some(count_bytes) = body.get(4 + vendor..8 + vendor) {
+                    let count = u32::from_le_bytes(count_bytes.try_into().unwrap()) as usize;
+                    let mut p = 8 + vendor;
+                    for _ in 0..count.min(4096) {
+                        let Some(len_bytes) = body.get(p..p + 4) else {
+                            break;
+                        };
+                        let cl = u32::from_le_bytes(len_bytes.try_into().unwrap()) as usize;
+                        p += 4;
+                        let Some(kv_bytes) = body.get(p..p + cl) else {
+                            break;
+                        };
+                        p += cl;
+                        let kv = String::from_utf8_lossy(kv_bytes);
+                        if let Some((k, v)) = kv.split_once('=')
+                            && k.eq_ignore_ascii_case("CUESHEET")
+                            && out.cuesheet_text.is_none()
+                        {
+                            out.cuesheet_text = Some(v.to_owned());
+                        }
+                    }
+                }
+            }
+        } else if kind == 5 && len <= MAX_CUE_BYTES {
+            let mut body = vec![0u8; len];
+            if f.read_exact(&mut body).is_err() {
+                break;
+            }
+            out.cuesheet_block = Some(body);
+        } else if f.seek(SeekFrom::Current(len as i64)).is_err() {
+            break;
+        }
+        if last {
+            break;
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Reads the sampling rate of an MP3 file's first MPEG audio frame after its ID3v2 tag.
+pub(crate) fn read_mp3_rate(path: &Path) -> Result<u32, TauError> {
+    let mut f = fs::File::open(path)?;
+    let mut h = [0u8; 10];
+    let start = if f.read_exact(&mut h).is_ok() && &h[..3] == b"ID3" && matches!(h[3], 3 | 4) {
+        10 + syncsafe(&h[6..10]) as u64
+    } else {
+        0
+    };
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = vec![0u8; 16_384];
+    let n = f.read(&mut buf)?;
+    buf.truncate(n);
+    for i in 0..buf.len().saturating_sub(4) {
+        if buf[i] == 0xff && (buf[i + 1] & 0xe0) == 0xe0 {
+            let (b1, b2) = (buf[i + 1], buf[i + 2]);
+            let (ver, layer) = ((b1 >> 3) & 3, (b1 >> 1) & 3);
+            if ver == 1 || layer != 1 || matches!(b2 >> 4, 0 | 15) || ((b2 >> 2) & 3) == 3 {
+                continue;
+            }
+            let sr_table = match ver {
+                3 => [44_100u32, 48_000, 32_000],
+                2 => [22_050, 24_000, 16_000],
+                _ => [11_025, 12_000, 8_000],
+            };
+            return Ok(sr_table[((b2 >> 2) & 3) as usize]);
+        }
+    }
+    Ok(0)
 }
 
 #[cfg(test)]

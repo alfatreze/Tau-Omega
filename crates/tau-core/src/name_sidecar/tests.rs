@@ -176,6 +176,7 @@ fn entry(rel: &str, tags: &[(&str, &str)]) -> crate::Entry {
             .collect(),
         secs: 100,
         fmt: 0,
+        ..Default::default()
     }
 }
 

@@ -24,6 +24,10 @@ pub struct CopyItem {
     /// Set when the copy is not byte for byte: a conversion, or ReplayGain tags added to the copy.
     #[cfg_attr(feature = "serde", serde(default))]
     pub transform: Option<Transform>,
+    /// A cue sheet whose `FILE` lines were rewritten to the card's file names: these exact bytes are written instead of
+    /// a byte-for-byte copy of the source (the source is still checked against `sha256`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rewrite: Option<Vec<u8>>,
 }
 /// What is done to a file on its way to the card besides copying it.
 #[derive(Debug, Clone, PartialEq, Eq)]

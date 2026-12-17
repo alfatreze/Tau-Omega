@@ -127,6 +127,9 @@ pub struct CompatDoc {
     /// (`Saves/<platform>/<core>/tau-meter-settings.bin`, format `TMSF`); absent = this release has no such file.
     #[cfg_attr(feature = "serde", serde(default))]
     pub meter_settings_version: Option<u64>,
+    /// `requires_omega.library_index_version`: the library index version this release writes (what Omega writes for plain libraries); absent = unknown.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub library_index_version: Option<u64>,
     pub notes: String,
     /// The commit the release was built from, and whether the tree had uncommitted changes.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -302,6 +305,7 @@ pub fn parse_compat(bytes: &[u8]) -> Result<CompatDoc, TauError> {
         packs_abi: req.get("packs_abi").and_then(Value::as_u64),
         packs_abi_minor: req.get("packs_abi_minor").and_then(Value::as_u64),
         meter_settings_version: req.get("meter_settings_version").and_then(Value::as_u64),
+        library_index_version: req.get("library_index_version").and_then(Value::as_u64),
         notes: v
             .get("notes")
             .and_then(Value::as_str)
@@ -369,6 +373,8 @@ pub fn compare_tags(a: &str, b: &str) -> Ordering {
 /// needs more is refused, not guessed. (Omega 0.6.0 knew layout 1 and so refused v0.7.5: Tau Alpha's message 033, our fix is 0.6.1.)
 pub const OMEGA_PERSIST_LAYOUT: u64 = 2;
 pub const OMEGA_PACKS_ABI: u64 = 1;
+/// The newest library index format this Tau Omega reads and writes (version 2 adds cue tracks and chapters).
+pub const OMEGA_LIBRARY_INDEX_VERSION: u64 = 2;
 
 /// Why this Tau Omega must not install `doc`'s release: `min_omega` newer than `omega_version`, or a capability key higher than
 /// what it supports. A missing key is unknown and never blocks. Empty when nothing stands in the way.
@@ -385,6 +391,15 @@ pub fn requirements_unmet(doc: &CompatDoc, omega_version: &str) -> Vec<String> {
     if let Some(n) = doc.persist_layout.filter(|n| *n > OMEGA_PERSIST_LAYOUT) {
         out.push(format!(
             "{} writes persisted settings in layout {n}; this Tau Omega reads layout {OMEGA_PERSIST_LAYOUT}. Update Tau Omega first.",
+            doc.release
+        ));
+    }
+    if let Some(n) = doc
+        .library_index_version
+        .filter(|n| *n > OMEGA_LIBRARY_INDEX_VERSION)
+    {
+        out.push(format!(
+            "{} writes library index version {n}; this Tau Omega reads up to version {OMEGA_LIBRARY_INDEX_VERSION}. Update Tau Omega first.",
             doc.release
         ));
     }
@@ -414,6 +429,78 @@ pub fn persist_changed_since(doc: &CompatDoc, card_release: &str) -> Option<Vec<
         }
     }
     Some(out.into_iter().collect())
+}
+
+/// The newest Tau Alpha release that only reads library index version 1 (v0.7.1 to v0.7.5 and everything before).
+const LAST_V1_ONLY_RELEASE: &str = "v0.7.5";
+
+/// What the Tau Alpha player installed on a card can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardIndexCapability {
+    /// Reads index version 2 (cue tracks and chapters), or it cannot be told (never guess a downgrade).
+    V2,
+    /// A Tau Alpha release that reads index version 1 only.
+    V1Only {
+        core_id: String,
+        installed_version: String,
+    },
+}
+
+/// The `TAUVER:` text stamped in a Tau ROM (`tau_version.py`), if there is one.
+fn rom_version(rom: &[u8]) -> Option<String> {
+    let i = rom.windows(7).position(|w| w == b"TAUVER:")?;
+    let field = rom.get(i + 7..(i + 48).min(rom.len()))?;
+    let end = field.iter().position(|b| *b == 0).unwrap_or(field.len());
+    let text = String::from_utf8_lossy(&field[..end]).into_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Works out, offline, whether the Tau Alpha player on the card that owns `media_root` (`Assets/<platform>/common`) reads
+/// library index version 2. Only a Tau core whose version is known and not newer than v0.7.5 counts as v1-only; anything else
+/// (no card, no Tau core, an unreadable version) is `V2`, so Omega never withholds cue support on a guess.
+pub fn card_index_capability(media_root: &Path) -> CardIndexCapability {
+    let Some(card) = crate::marker::find_card_root(media_root) else {
+        return CardIndexCapability::V2;
+    };
+    let Some(platform) = media_root
+        .parent()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().into_owned())
+    else {
+        return CardIndexCapability::V2;
+    };
+    let Ok(inspected) = crate::inspect_card(&card) else {
+        return CardIndexCapability::V2;
+    };
+    for core in inspected
+        .cores
+        .iter()
+        .filter(|c| c.library_capable && c.media_platform == platform)
+    {
+        if !core.id.to_ascii_lowercase().contains("tau") {
+            continue;
+        }
+        let rom = [
+            card.join(format!("Assets/{platform}/{}/tau.rom", core.id)),
+            card.join(format!("Assets/{platform}/common/tau.rom")),
+        ]
+        .iter()
+        .find_map(|p| fs::read(p).ok());
+        let version = rom
+            .as_deref()
+            .and_then(rom_version)
+            .unwrap_or_else(|| core.version.clone());
+        let semver = version.split('+').next().unwrap_or_default().to_string();
+        let tag = format!("v{}", semver.trim_start_matches('v'));
+        if tag_key(&tag).is_some() && compare_tags(&tag, LAST_V1_ONLY_RELEASE) != Ordering::Greater
+        {
+            return CardIndexCapability::V1Only {
+                core_id: core.id.clone(),
+                installed_version: semver,
+            };
+        }
+    }
+    CardIndexCapability::V2
 }
 
 fn sha256_file(path: &Path) -> Option<String> {
