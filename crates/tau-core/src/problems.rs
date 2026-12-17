@@ -242,6 +242,7 @@ mod tests {
                 .collect::<BTreeMap<_, _>>(),
             secs: 1,
             fmt,
+            ..Default::default()
         }
     }
 

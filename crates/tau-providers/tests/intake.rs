@@ -88,6 +88,21 @@ fn every_file_seen_lands_in_one_group_with_a_reason() {
 }
 
 #[test]
+fn a_cue_sheet_of_music_is_not_a_disc() {
+    let root = ApprovedTempRoot::new_in_system_temp("intake-music-cue").unwrap();
+    let inbox = root.path().join("inbox");
+    put(&inbox, "album/Album.cue", "FILE \"Album.flac\" WAVE\n");
+    put(&inbox, "album/Album.flac", "audio");
+    put(&inbox, "disc/Game.cue", "FILE \"Game.bin\" BINARY\n");
+    put(&inbox, "disc/Game.bin", "track");
+    let found = look(&[inbox], &[]);
+    assert_ne!(by(&found, "Album.cue").group, Group::Disc);
+    assert_ne!(by(&found, "Album.flac").group, Group::Disc);
+    assert_eq!(by(&found, "Game.cue").group, Group::Disc);
+    assert_eq!(by(&found, "Game.bin").group, Group::Disc);
+}
+
+#[test]
 fn a_plan_uses_the_librarys_folders_and_never_takes_a_name_twice() {
     let root = ApprovedTempRoot::new_in_system_temp("intake-plan").unwrap();
     let inbox = mixed(root.path());

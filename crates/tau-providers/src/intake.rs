@@ -273,6 +273,15 @@ fn group_discs(found: &mut [Found]) {
         {
             continue;
         }
+        // A cue sheet of music (it names only MP3 or FLAC files) is not a disc either.
+        if extension == "cue"
+            && !parts.is_empty()
+            && parts
+                .iter()
+                .all(|p| filetypes::is_playable_audio(&filetypes::extension_of(&found[*p].path)))
+        {
+            continue;
+        }
         let head = found[i].with.map_or(i, |w| w as usize);
         let mut members = vec![i];
         members.extend(parts);

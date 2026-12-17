@@ -323,6 +323,9 @@ fn build_index_inner(
     let (mut tracks, mut albums_b, mut first_album, mut track_new) =
         (Vec::new(), Vec::new(), BTreeMap::new(), BTreeMap::new());
     let mut details_b: Vec<u8> = Vec::new();
+    let mut marks_b: Vec<u8> = Vec::new();
+    let mut chap_b: Vec<u8> = Vec::new();
+    let mut any_flag = false;
     let mut album_titles = Vec::new();
     let mut track_titles = Vec::new();
     for (ai, a) in albums.iter().enumerate() {
@@ -341,6 +344,24 @@ fn build_index_inner(
         for &i in &a.ids {
             let e = &entries[i];
             track_new.insert(i, tracks.len() / 16);
+            // String pool order matches tau_library.py lines 601-611:
+            // chapter titles before track title and track file.
+            let (tflags, mark) = if let Some((s, end)) = e.marks {
+                (TF_CUE, (s, end))
+            } else if !e.chapters.is_empty() {
+                let first = (chap_b.len() / 8) as u32;
+                let count = e.chapters.len() as u32;
+                for (cs, ct) in &e.chapters {
+                    push_u32(&mut chap_b, *cs);
+                    push_u32(&mut chap_b, pool.add(ct));
+                }
+                (TF_CHAP, (first, count))
+            } else {
+                (0u8, (0u32, 0u32))
+            };
+            push_u32(&mut marks_b, mark.0);
+            push_u32(&mut marks_b, mark.1);
+            any_flag |= tflags != 0;
             let title = title_of(e).to_string();
             track_titles.push(title.clone());
             push_u32(&mut tracks, pool.add(&title));
@@ -349,7 +370,7 @@ fn build_index_inner(
             push_u16(&mut tracks, tno_of(e));
             push_u16(&mut tracks, ai as u16);
             tracks.push(e.fmt);
-            tracks.push(0);
+            tracks.push(tflags);
             if let Some(det) = e.tags.get("_det").and_then(|hex| {
                 details::Details::from_hex(
                     hex,
@@ -446,6 +467,26 @@ fn build_index_inner(
         out.extend(details::section(&details_b));
         align(&mut out);
     }
+    let n_chapters = chap_b.len() / 8;
+    if n_chapters > MAX_CHAPTERS {
+        return Err(TauError::e(
+            ErrorCode::IndexCapExceeded,
+            format!("{n_chapters} chapters, over the limit of {MAX_CHAPTERS}"),
+        ));
+    }
+    let (mut ext_off, mut version) = (0u32, 1u16);
+    if any_flag {
+        ext_off = out.len() as u32;
+        version = 2;
+        push_u32(&mut out, TMRK_MAGIC);
+        push_u16(&mut out, 1);
+        push_u16(&mut out, 8);
+        push_u32(&mut out, entries.len() as u32);
+        push_u32(&mut out, n_chapters as u32);
+        out.extend_from_slice(&marks_b);
+        out.extend_from_slice(&chap_b);
+        align(&mut out);
+    }
     if out.len() > MAX_FILE || pool.buffer.len() > MAX_STRINGS {
         return Err(TauError::e(
             ErrorCode::IndexCapExceeded,
@@ -455,8 +496,8 @@ fn build_index_inner(
     let body_crc = crc32(&out[HEADER..]);
     let file_size = out.len() as u32;
     put_u32(&mut out, 0, MAGIC);
-    put_u16(&mut out, 4, 1);
-    put_u16(&mut out, 6, 1);
+    put_u16(&mut out, 4, version);
+    put_u16(&mut out, 6, version);
     put_u32(&mut out, 8, HEADER as u32);
     put_u32(&mut out, 12, if playlists.is_empty() { 0 } else { 2 });
     put_u32(&mut out, 16, body_crc);
@@ -475,6 +516,7 @@ fn build_index_inner(
     }
     put_u32(&mut out, 112, details_entry.0 as u32);
     put_u32(&mut out, 116, details_entry.1 as u32);
+    put_u32(&mut out, 120, ext_off);
     let header_crc = crc32(&out[..124]);
     put_u32(&mut out, 124, header_crc);
     Ok(out)

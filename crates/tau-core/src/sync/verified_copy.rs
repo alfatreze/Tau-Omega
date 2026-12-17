@@ -201,7 +201,14 @@ pub(super) fn copy_verified_with(
         ));
     }
     let output_sha;
-    if let Some(transform) = &item.transform {
+    if let Some(bytes) = &item.rewrite {
+        let expected = sha256_bytes(bytes);
+        write_durable(&temp, bytes).inspect_err(|_| {
+            let _ = fs::remove_file(&temp);
+        })?;
+        verify_written(&temp, &expected, &item.source)?;
+        output_sha = expected;
+    } else if let Some(transform) = &item.transform {
         if let Some(kind) = &transform.kind {
             transform::convert_to(item, transform, kind, lame, &temp, frames_done).inspect_err(
                 |_| {

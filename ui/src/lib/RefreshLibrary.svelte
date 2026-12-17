@@ -32,7 +32,7 @@
   $: badge = !health ? '' : !health.present ? 'No library yet' : !health.valid ? 'Library damaged' : !health.root_matches ? 'Library is for another core' : health.missing_files > 0 ? `${health.missing_files} listed track${health.missing_files === 1 ? '' : 's'} missing` : `${health.tracks} tracks`;
   $: bad = !!health && (!health.present || !health.valid || !health.root_matches || health.missing_files > 0);
 
-  const REASON: Record<string, string> = { unsupported_format: 'Can’t play', non_ascii_name: 'Renamed', name_collision: 'Left out', path_too_long: 'Left out', tags_unreadable: 'Listed by name', old_tag_version: 'Listed by name', over_capacity: 'Too many' };
+  const REASON: Record<string, string> = { unsupported_format: 'Can’t play', non_ascii_name: 'Renamed', name_collision: 'Left out', path_too_long: 'Left out', tags_unreadable: 'Listed by name', old_tag_version: 'Listed by name', over_capacity: 'Too many', firmware_upgrade: 'Update Tau Alpha' };
 
   async function start() {
     open = true; busy = true; notice = ''; report = null; undone = false; confirmUndo = false;

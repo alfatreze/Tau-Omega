@@ -113,7 +113,13 @@ pub(super) fn execute_with_mirror_inner(
                         print,
                         ledger::Provenance {
                             source_sha: item.sha256.clone(),
-                            cover_sha: variant_key(item.cover.as_ref(), item.transform.as_ref()),
+                            cover_sha: {
+                                let key = variant_key(item.cover.as_ref(), item.transform.as_ref());
+                                match &item.rewrite {
+                                    Some(r) => format!("{key}|cue:{}", sha256_bytes(r)),
+                                    None => key,
+                                }
+                            },
                             embed_version: ledger::EMBED_VERSION,
                             output_sha,
                         },
@@ -176,7 +182,22 @@ pub(super) fn execute_with_mirror_inner(
     let index_path = plan.destination.join("tau-library.tdb");
     if copied == 0 && index_path.is_file() {
         let current = fs::read(&index_path)?;
-        if parse(&current).is_ok() && verify(&current, Some(&plan.destination))?.is_empty() {
+        let needs_v2 = parse(&current).is_ok_and(|ix| ix.format_version < 2)
+            && matches!(
+                crate::compat::card_index_capability(&plan.destination),
+                crate::compat::CardIndexCapability::V2
+            )
+            && {
+                let mut all = Vec::new();
+                collect_files(&plan.destination, &plan.destination, &mut all).is_ok()
+                    && all
+                        .iter()
+                        .any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cue")))
+            };
+        if !needs_v2
+            && parse(&current).is_ok()
+            && verify(&current, Some(&plan.destination))?.is_empty()
+        {
             return Ok(SyncReport {
                 plan_id: plan.id.clone(),
                 copied,
@@ -192,9 +213,9 @@ pub(super) fn execute_with_mirror_inner(
             });
         }
     }
-    let scan = scan_dir_measuring(&plan.destination, true, progress)?;
     let mut warnings = plan.warnings.clone();
-    warnings.extend(scan.warnings);
+    let scan = scan_for_index(&plan.destination, progress, &mut warnings)?;
+    warnings.extend(scan.warnings.clone());
     let (index, names) = crate::build_index_with_names(
         &scan.entries,
         &scan.playlists,
@@ -340,6 +361,7 @@ pub(super) fn execute_core_move_inner(
             cover: None,
             state: CopyState::New,
             transform: None,
+            rewrite: None,
         };
         copy_verified(&backup_item)?;
         fs::remove_file(&item.source)?;

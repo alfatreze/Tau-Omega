@@ -59,6 +59,8 @@ pub enum Reason {
     OldTagVersion,
     /// Beyond the index's capacity (tracks, albums or artists): the library cannot be built.
     OverCapacity,
+    /// The card's Tau Alpha reads index v1 only: cue sheets and chapters are listed as plain files until it is updated.
+    FirmwareUpgrade,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,12 @@ pub struct IndexState {
     /// Albums in the folder that have no cover file (`tau-art/cover_128.pal256.timg`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub albums_without_cover_file: usize,
+    /// The index's format version (1, or 2 with cue tracks and chapters); 0 when there is no readable index.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub format_version: u16,
+    /// How many listed tracks are cue tracks of a bigger file.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cue_tracks: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +130,9 @@ pub struct RefreshPlan {
     pub findings: Vec<Finding>,
     pub renames: Vec<Rename>,
     pub playlist_fixes: Vec<PlaylistFix>,
+    /// `.cue` files whose `FILE` lines will be rewritten to the renamed audio files.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cue_fixes: Vec<PlaylistFix>,
     /// `._` files from the operating system that will be removed.
     pub stubs_to_remove: usize,
     /// `Some(reason)` when the refresh must not run.
@@ -173,6 +184,8 @@ fn index_state_of_index(media_root: &Path) -> IndexState {
     };
     state.valid = true;
     state.tracks = Some(index.counts.tracks);
+    state.format_version = index.format_version;
+    state.cue_tracks = index.cue_track_count();
     state.root = string_at(&index, index.root).ok();
     state.root_matches = state.root.as_deref() == Some(prefix.as_str());
     state.missing_files = if state.root_matches {
@@ -397,6 +410,39 @@ struct Analysis {
     plan: RefreshPlan,
     /// Playlists to rewrite: (original path, path after the renames, new text).
     playlists: Vec<(String, String, String)>,
+    /// Cue sheets to rewrite: (original path, path after the renames, new bytes).
+    cues: Vec<(String, String, Vec<u8>)>,
+}
+
+/// Scans for a refresh. A card whose Tau Alpha reads index v1 only gets the plain files, with a finding that says so.
+fn scan_for_refresh(
+    media_root: &Path,
+    playlists: bool,
+    findings: &mut Vec<Finding>,
+) -> Result<crate::Scan, TauError> {
+    let scan = scan_dir(media_root, playlists)?;
+    let crate::compat::CardIndexCapability::V1Only {
+        core_id,
+        installed_version,
+    } = crate::compat::card_index_capability(media_root)
+    else {
+        return Ok(scan);
+    };
+    if !scan
+        .entries
+        .iter()
+        .any(|e| e.marks.is_some() || !e.chapters.is_empty())
+    {
+        return Ok(scan);
+    }
+    findings.push(Finding {
+        rel: String::new(),
+        reason: Reason::FirmwareUpgrade,
+        message: format!("{core_id} {installed_version} on this card reads library index v1 only, so cue sheets and chapters are listed as plain files. Update Tau Alpha for full cue and chapter support, then refresh again."),
+        fix: None,
+        skipped: false,
+    });
+    crate::scan::scan_dir_plain(media_root, playlists)
 }
 
 fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
@@ -404,7 +450,8 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
     let prefix = root_prefix(media_root)?;
     let files = walk(media_root);
     let before = index_state(media_root);
-    let scan = scan_dir(media_root, false)?;
+    let mut findings = Vec::new();
+    let scan = scan_for_refresh(media_root, false, &mut findings)?;
     let stubs = files
         .iter()
         .filter(|(rel, size)| {
@@ -412,7 +459,6 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         })
         .count();
     let media_files = scan.entries.len();
-    let mut findings = Vec::new();
 
     for (rel, _) in &files {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -445,6 +491,15 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         .map(|(rel, _)| rel.clone())
         .collect();
     all_rels.extend(playlist_files.iter().cloned());
+    let cue_files: Vec<String> = files
+        .iter()
+        .filter(|(rel, _)| {
+            rel.to_ascii_lowercase().ends_with(".cue")
+                && !rel.rsplit('/').next().unwrap_or("").starts_with("._")
+        })
+        .map(|(rel, _)| rel.clone())
+        .collect();
+    all_rels.extend(cue_files.iter().cloned());
     all_rels.sort();
     all_rels.dedup();
     let (renames, changed, blocked) = plan_renames(&all_rels);
@@ -585,6 +640,51 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         }
     }
 
+    // Cue sheets whose FILE lines name a renamed audio file.
+    let mut cues = Vec::new();
+    let mut cue_fixes = Vec::new();
+    for orig in &cue_files {
+        let final_path = final_of(orig).unwrap_or_else(|| orig.clone());
+        let folder = orig.rsplit_once('/').map_or("", |x| x.0).to_string();
+        let Ok(bytes) = fs::read(media_root.join(orig)) else {
+            continue;
+        };
+        let audio_orig: Vec<String> = files
+            .iter()
+            .filter_map(|(rel, _)| {
+                let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+                let low = name.to_ascii_lowercase();
+                (dir == folder && (low.ends_with(".flac") || low.ends_with(".mp3")))
+                    .then(|| name.to_string())
+            })
+            .collect();
+        let stem = orig
+            .rsplit('/')
+            .next()
+            .and_then(|n| n.rsplit_once('.'))
+            .map(|x| x.0)
+            .unwrap_or_default()
+            .to_string();
+        let to_card = |name: &str| -> String {
+            let path = if folder.is_empty() {
+                name.to_string()
+            } else {
+                format!("{folder}/{name}")
+            };
+            final_of(&path)
+                .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
+                .unwrap_or_else(|| name.to_string())
+        };
+        let result = crate::cue::rewrite_cue(&bytes, Some(&stem), &audio_orig, &to_card);
+        if let Some(new_bytes) = result.bytes {
+            cue_fixes.push(PlaylistFix {
+                file: final_path.clone(),
+                lines: result.changed,
+            });
+            cues.push((orig.clone(), final_path, new_bytes));
+        }
+    }
+
     // Would the index build? (Dry run in memory.)
     let mut refused = None;
     let mut index_stale = false;
@@ -639,9 +739,12 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
 
     findings
         .sort_by(|a, b| (a.rel.as_str(), a.reason as u8).cmp(&(b.rel.as_str(), b.reason as u8)));
+    // A cue image is several entries of one file: say each thing once.
+    findings.dedup_by(|a, b| a.rel == b.rel && a.reason == b.reason);
     let nothing_to_do = refused.is_none()
         && renames.is_empty()
         && playlist_fixes.is_empty()
+        && cue_fixes.is_empty()
         && before.valid
         && before.root_matches
         && before.missing_files == 0
@@ -671,20 +774,32 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         findings,
         renames,
         playlist_fixes,
+        cue_fixes,
         stubs_to_remove: stubs,
         refused,
         nothing_to_do,
         index_stale,
     };
-    Ok(Analysis { plan, playlists })
+    Ok(Analysis {
+        plan,
+        playlists,
+        cues,
+    })
 }
 
 /// True when the index on the card exists, parses, and lists its tracks in a different order than `fresh`.
 fn stored_order_differs(media_root: &Path, fresh: &[u8]) -> bool {
-    fn paths(bytes: &[u8]) -> Option<Vec<String>> {
+    type TrackKey = (String, u8, Option<(u32, u32)>);
+    fn paths(bytes: &[u8]) -> Option<Vec<TrackKey>> {
         let ix = parse(bytes).ok()?;
         (0..ix.counts.tracks)
-            .map(|i| crate::index_read::track_path(&ix, i).ok())
+            .map(|i| {
+                Some((
+                    crate::index_read::track_path(&ix, i).ok()?,
+                    ix.track_flags(i),
+                    ix.track_mark(i),
+                ))
+            })
             .collect()
     }
     let Ok(stored) = fs::read(media_root.join(INDEX)) else {
@@ -779,6 +894,7 @@ pub fn execute_refresh(
         .iter()
         .map(|(orig, _, _)| orig.clone())
         .collect();
+    to_save.extend(analysis.cues.iter().map(|(orig, _, _)| orig.clone()));
     for generated in GENERATED {
         if media_root.join(generated).is_file() {
             to_save.push(generated.to_string());
@@ -830,22 +946,25 @@ pub fn execute_refresh(
             fs::rename(&temp, &target)?;
             rewritten += 1;
         }
+        for (_, new_rel, bytes) in &analysis.cues {
+            let target = media_root.join(new_rel);
+            let temp = target.with_extension("cue.tau-tmp");
+            sync::write_durable(&temp, bytes)?;
+            fs::rename(&temp, &target)?;
+            rewritten += 1;
+        }
         let stubs = sync::sweep_appledouble(media_root);
         // Rebuild: scan, drop what stays out, build, verify, swap.
-        let scan = scan_dir(media_root, true)?;
-        let entries: Vec<_> = scan
-            .entries
-            .iter()
-            .filter(|e| {
-                crate::card_name::reachable(&e.rel) && prefix_fits(&plan.root_prefix, &e.rel)
-            })
-            .cloned()
-            .collect();
-        let position: BTreeMap<&str, usize> = entries
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (e.rel.as_str(), i))
-            .collect();
+        let mut scan_findings = Vec::new();
+        let scan = scan_for_refresh(media_root, true, &mut scan_findings)?;
+        let mut new_index_of: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut entries: Vec<crate::Entry> = Vec::new();
+        for (i, e) in scan.entries.iter().enumerate() {
+            if crate::card_name::reachable(&e.rel) && prefix_fits(&plan.root_prefix, &e.rel) {
+                new_index_of.insert(i, entries.len());
+                entries.push(e.clone());
+            }
+        }
         let playlists: Vec<_> = scan
             .playlists
             .iter()
@@ -854,7 +973,7 @@ pub fn execute_refresh(
                 p.rel_ids = p
                     .rel_ids
                     .iter()
-                    .filter_map(|&i| position.get(scan.entries.get(i)?.rel.as_str()).copied())
+                    .filter_map(|i| new_index_of.get(i).copied())
                     .collect();
                 p
             })

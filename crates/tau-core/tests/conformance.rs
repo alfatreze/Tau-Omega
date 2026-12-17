@@ -26,6 +26,7 @@ fn entries(name: &str) -> Vec<Entry> {
                 tags,
                 secs: entry["secs"].as_u64().unwrap() as u16,
                 fmt: entry["fmt"].as_u64().unwrap() as u8,
+                ..Default::default()
             }
         })
         .collect()
@@ -113,6 +114,7 @@ fn build_index_does_not_panic_on_a_hand_built_entry_with_no_tags() {
         tags: BTreeMap::new(),
         secs: 180,
         fmt: 1,
+        ..Default::default()
     };
     let mut warnings = Vec::new();
     let data = build_index(&[entry], &[], ROOT_PREFIX, &mut warnings).unwrap();

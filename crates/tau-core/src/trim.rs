@@ -203,7 +203,11 @@ pub fn write_skip_files(
 ) -> std::io::Result<(usize, usize)> {
     let edits = overrides_for(common);
     let mut folders: BTreeMap<&str, Vec<(String, TrimPoints)>> = BTreeMap::new();
+    let mut seen_rel = std::collections::BTreeSet::new();
     for e in entries {
+        if !seen_rel.insert(e.rel.as_str()) {
+            continue;
+        }
         let levels = e.tags.get("_sil").and_then(|t| decode_levels(t));
         let p = levels
             .as_ref()
