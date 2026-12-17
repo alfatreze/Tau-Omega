@@ -421,28 +421,44 @@ fn scan_for_refresh(
     findings: &mut Vec<Finding>,
 ) -> Result<crate::Scan, TauError> {
     let scan = scan_dir(media_root, playlists)?;
-    let crate::compat::CardIndexCapability::V1Only {
-        core_id,
-        installed_version,
-    } = crate::compat::card_index_capability(media_root)
-    else {
-        return Ok(scan);
-    };
-    if !scan
+    let uses_marks = scan
         .entries
         .iter()
-        .any(|e| e.marks.is_some() || !e.chapters.is_empty())
-    {
+        .any(|e| e.marks.is_some() || !e.chapters.is_empty());
+    if !uses_marks {
         return Ok(scan);
     }
-    findings.push(Finding {
-        rel: String::new(),
-        reason: Reason::FirmwareUpgrade,
-        message: format!("{core_id} {installed_version} on this card reads library index v1 only, so cue sheets and chapters are listed as plain files. Update Tau Alpha for full cue and chapter support, then refresh again."),
-        fix: None,
-        skipped: false,
-    });
-    crate::scan::scan_dir_plain(media_root, playlists)
+    match crate::compat::card_index_capability(media_root) {
+        crate::compat::CardIndexCapability::V2 => Ok(scan),
+        crate::compat::CardIndexCapability::Forced { blockers } => {
+            findings.push(Finding {
+                rel: String::new(),
+                reason: Reason::FirmwareUpgrade,
+                message: crate::compat::forced_message(&blockers),
+                fix: None,
+                skipped: false,
+            });
+            Ok(scan)
+        }
+        crate::compat::CardIndexCapability::V1Only { blockers } => {
+            let mut message = crate::compat::plain_files_message(&blockers);
+            if fs::read(media_root.join(INDEX))
+                .ok()
+                .and_then(|b| parse(&b).ok())
+                .is_some_and(|ix| ix.format_version >= 2)
+            {
+                message.push_str(" The cue index on the card is replaced by a plain one.");
+            }
+            findings.push(Finding {
+                rel: String::new(),
+                reason: Reason::FirmwareUpgrade,
+                message,
+                fix: None,
+                skipped: false,
+            });
+            crate::scan::scan_dir_plain(media_root, playlists)
+        }
+    }
 }
 
 fn analyse(media_root: &Path) -> Result<Analysis, TauError> {

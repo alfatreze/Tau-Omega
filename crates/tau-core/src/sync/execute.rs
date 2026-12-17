@@ -183,10 +183,7 @@ pub(super) fn execute_with_mirror_inner(
     if copied == 0 && index_path.is_file() {
         let current = fs::read(&index_path)?;
         let needs_v2 = parse(&current).is_ok_and(|ix| ix.format_version < 2)
-            && matches!(
-                crate::compat::card_index_capability(&plan.destination),
-                crate::compat::CardIndexCapability::V2
-            )
+            && crate::compat::card_index_capability(&plan.destination).writes_v2()
             && {
                 let mut all = Vec::new();
                 collect_files(&plan.destination, &plan.destination, &mut all).is_ok()
@@ -216,6 +213,9 @@ pub(super) fn execute_with_mirror_inner(
     let mut warnings = plan.warnings.clone();
     let scan = scan_for_index(&plan.destination, progress, &mut warnings)?;
     warnings.extend(scan.warnings.clone());
+    // The plan already said it once (a cue sheet going to a core that cannot read it); say it once.
+    let mut seen = std::collections::BTreeSet::new();
+    warnings.retain(|w| seen.insert((w.code.as_str(), w.message.clone())));
     let (index, names) = crate::build_index_with_names(
         &scan.entries,
         &scan.playlists,

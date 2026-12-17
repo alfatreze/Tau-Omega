@@ -140,6 +140,23 @@
 
     <div class="ls-row">
       <div>
+        <b>Write the cue index anyway (testing)</b>
+        <small>Cue sheets and chapters go into the library even when a Tau core on the card cannot read them. That core will show an empty library until it is updated or removed. Leave this off unless you are testing.</small>
+      </div>
+      <div>
+        <ToggleSwitch
+          checked={!!prefs.force_cue_index}
+          label="Write the cue index anyway"
+          on:click={() => {
+            const on = !prefs?.force_cue_index;
+            void update({ force_cue_index: on }, on ? 'The cue index will be written even for cores that cannot read it.' : 'Cores that cannot read cue sheets keep a plain library.');
+          }}
+        />
+      </div>
+    </div>
+
+    <div class="ls-row">
+      <div>
         <b>Check for Tau updates</b>
         <small>When the app starts, ask GitHub for the public release list (nothing about you or your card is sent). Installing is always your action.</small>
       </div>

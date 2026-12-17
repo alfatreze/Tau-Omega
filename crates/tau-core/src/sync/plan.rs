@@ -432,6 +432,31 @@ pub(crate) fn plan_candidates(
     if let Some(session) = ledger.take() {
         session.finish();
     }
+    if items.iter().any(|i| {
+        i.destination
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cue"))
+    }) {
+        // Said before anything is written: a core on this card that cannot read cue sheets keeps the library plain.
+        match crate::compat::card_index_capability(&destination) {
+            crate::compat::CardIndexCapability::V1Only { blockers } => {
+                let mut text = crate::compat::plain_files_message(&blockers);
+                if fs::read(destination.join("tau-library.tdb"))
+                    .ok()
+                    .and_then(|b| crate::parse(&b).ok())
+                    .is_some_and(|ix| ix.format_version >= 2)
+                {
+                    text.push_str(" The cue index on the card is replaced by a plain one.");
+                }
+                warnings.push(Warning::new(WarningCode::FirmwareUpgradeRecommended, text));
+            }
+            crate::compat::CardIndexCapability::Forced { blockers } => warnings.push(Warning::new(
+                WarningCode::FirmwareUpgradeRecommended,
+                crate::compat::forced_message(&blockers),
+            )),
+            crate::compat::CardIndexCapability::V2 => {}
+        }
+    }
     if items.is_empty() {
         warnings.push(Warning::new(
             WarningCode::NoMediaFound,
