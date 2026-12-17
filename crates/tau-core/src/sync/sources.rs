@@ -49,30 +49,36 @@ pub(crate) fn scan_for_index(
     warnings: &mut Vec<Warning>,
 ) -> Result<crate::Scan, TauError> {
     let scan = scan_dir_measuring(media_root, true, progress)?;
-    let v1_only = match crate::compat::card_index_capability(media_root) {
-        crate::compat::CardIndexCapability::V1Only {
-            core_id,
-            installed_version,
-        } => Some((core_id, installed_version)),
-        crate::compat::CardIndexCapability::V2 => None,
-    };
-    let Some((core_id, installed_version)) = v1_only else {
-        return Ok(scan);
-    };
-    if !scan
+    let capability = crate::compat::card_index_capability(media_root);
+    let uses_marks = scan
         .entries
         .iter()
-        .any(|e| e.marks.is_some() || !e.chapters.is_empty())
-    {
+        .any(|e| e.marks.is_some() || !e.chapters.is_empty());
+    if !uses_marks {
         return Ok(scan);
     }
-    warnings.push(Warning::new(
-        WarningCode::FirmwareUpgradeRecommended,
-        format!(
-            "{core_id} {installed_version} on this card reads library index v1 only, so cue sheets and chapters are listed as plain files. Update Tau Alpha for full cue and chapter support, then refresh the library."
-        ),
-    ));
-    crate::scan::scan_dir_measuring_plain(media_root, true, progress)
+    match capability {
+        crate::compat::CardIndexCapability::V2 => Ok(scan),
+        crate::compat::CardIndexCapability::Forced { blockers } => {
+            warnings.push(Warning::new(
+                WarningCode::FirmwareUpgradeRecommended,
+                crate::compat::forced_message(&blockers),
+            ));
+            Ok(scan)
+        }
+        crate::compat::CardIndexCapability::V1Only { blockers } => {
+            let mut text = crate::compat::plain_files_message(&blockers);
+            if std::fs::read(media_root.join("tau-library.tdb"))
+                .ok()
+                .and_then(|b| crate::parse(&b).ok())
+                .is_some_and(|ix| ix.format_version >= 2)
+            {
+                text.push_str(" The cue index on the card is replaced by a plain one.");
+            }
+            warnings.push(Warning::new(WarningCode::FirmwareUpgradeRecommended, text));
+            crate::scan::scan_dir_measuring_plain(media_root, true, progress)
+        }
+    }
 }
 pub(crate) fn rebuild_index(
     media_root: &Path,

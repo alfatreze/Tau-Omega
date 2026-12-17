@@ -434,16 +434,73 @@ pub fn persist_changed_since(doc: &CompatDoc, card_release: &str) -> Option<Vec<
 /// The newest Tau Alpha release that only reads library index version 1 (v0.7.1 to v0.7.5 and everything before).
 const LAST_V1_ONLY_RELEASE: &str = "v0.7.5";
 
-/// What the Tau Alpha player installed on a card can read.
+/// The file a Tau core's folder can carry to say which library index version it reads (`Cores/<id>/tau-compat.json`).
+/// It is the release manifest's own layout entry, so nothing new is invented: any `layout[]` entry with
+/// `format.name = "tau-library"` and `format.version` = the newest index the core reads. Nothing else in the file is needed.
+pub const CORE_MARKER: &str = "tau-compat.json";
+
+/// A Tau core that cannot read cue sheets and chapters, for the message that names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexBlocker {
+    pub core_id: String,
+    pub version: String,
+}
+
+/// What the Tau Alpha players installed on a card can read. One index file is shared by every Tau core that uses the same
+/// media folder, so it can be version 2 only when every one of them reads version 2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardIndexCapability {
-    /// Reads index version 2 (cue tracks and chapters), or it cannot be told (never guess a downgrade).
+    /// Every Tau core reads index version 2 (cue tracks and chapters), or it cannot be told (never guess a downgrade).
     V2,
-    /// A Tau Alpha release that reads index version 1 only.
-    V1Only {
-        core_id: String,
-        installed_version: String,
-    },
+    /// At least one Tau core reads index version 1 only.
+    V1Only { blockers: Vec<IndexBlocker> },
+    /// The owner chose to write the cue index anyway ([`set_force_cue_index`]); these cores will show an empty library.
+    Forced { blockers: Vec<IndexBlocker> },
+}
+
+impl CardIndexCapability {
+    /// Whether cue tracks and chapters go into the index.
+    pub fn writes_v2(&self) -> bool {
+        !matches!(self, Self::V1Only { .. })
+    }
+}
+
+/// Plain words for what blocks cue support, for a warning or a finding.
+pub fn blockers_text(blockers: &[IndexBlocker]) -> String {
+    blockers
+        .iter()
+        .map(|b| format!("{} {}", b.core_id, b.version))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The warning shown when cue sheets or chapters had to stay plain files.
+pub fn plain_files_message(blockers: &[IndexBlocker]) -> String {
+    format!(
+        "{} cannot read cue sheets: update or remove it. Until then cue sheets and chapters are listed as plain files.",
+        blockers_text(blockers)
+    )
+}
+
+/// The warning shown when the cue index was written although a core cannot read it.
+pub fn forced_message(blockers: &[IndexBlocker]) -> String {
+    format!(
+        "The cue index was written anyway (your setting). {} cannot read it and will show an empty library.",
+        blockers_text(blockers)
+    )
+}
+
+static FORCE_CUE_INDEX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The owner's test option: write the cue index even where a core cannot read it. Set from the app's settings, the CLI flag
+/// `--force-cue-index` or the environment variable `TAU_FORCE_CUE_INDEX=1`.
+pub fn set_force_cue_index(on: bool) {
+    FORCE_CUE_INDEX.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn force_cue_index() -> bool {
+    FORCE_CUE_INDEX.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("TAU_FORCE_CUE_INDEX").is_ok_and(|v| v == "1")
 }
 
 /// The `TAUVER:` text stamped in a Tau ROM (`tau_version.py`), if there is one.
@@ -455,23 +512,56 @@ fn rom_version(rom: &[u8]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Works out, offline, whether the Tau Alpha player on the card that owns `media_root` (`Assets/<platform>/common`) reads
-/// library index version 2. Only a Tau core whose version is known and not newer than v0.7.5 counts as v1-only; anything else
-/// (no card, no Tau core, an unreadable version) is `V2`, so Omega never withholds cue support on a guess.
+/// The newest library index version a core's own marker says it reads (see [`CORE_MARKER`]), when it has one.
+fn marker_index_version(card: &Path, core_id: &str) -> Option<u64> {
+    let v: Value =
+        serde_json::from_slice(&fs::read(card.join("Cores").join(core_id).join(CORE_MARKER)).ok()?)
+            .ok()?;
+    v.get("packages")?
+        .as_array()?
+        .iter()
+        .flat_map(|p| {
+            p.get("layout")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .filter_map(|e| e.get("format"))
+        .filter(|f| f.get("name").and_then(Value::as_str) == Some("tau-library"))
+        .filter_map(|f| f.get("version").and_then(Value::as_u64))
+        .max()
+}
+
+/// Works out, offline, whether every Tau Alpha player on the card that shares `media_root` (`Assets/<platform>/common`)
+/// reads library index version 2. A core says so itself with a [`CORE_MARKER`] file; without one its version decides: a
+/// release of v0.7.5 or older reads version 1 only. A build with a pre-release label (a DEV build) and no marker, an unreadable
+/// version, no card and no Tau core all count as `V2`: Omega never withholds cue support on a guess.
 pub fn card_index_capability(media_root: &Path) -> CardIndexCapability {
+    let blockers = index_blockers(media_root);
+    if blockers.is_empty() {
+        CardIndexCapability::V2
+    } else if force_cue_index() {
+        CardIndexCapability::Forced { blockers }
+    } else {
+        CardIndexCapability::V1Only { blockers }
+    }
+}
+
+fn index_blockers(media_root: &Path) -> Vec<IndexBlocker> {
     let Some(card) = crate::marker::find_card_root(media_root) else {
-        return CardIndexCapability::V2;
+        return Vec::new();
     };
     let Some(platform) = media_root
         .parent()
         .and_then(Path::file_name)
         .map(|n| n.to_string_lossy().into_owned())
     else {
-        return CardIndexCapability::V2;
+        return Vec::new();
     };
     let Ok(inspected) = crate::inspect_card(&card) else {
-        return CardIndexCapability::V2;
+        return Vec::new();
     };
+    let mut blockers = Vec::new();
     for core in inspected
         .cores
         .iter()
@@ -491,16 +581,23 @@ pub fn card_index_capability(media_root: &Path) -> CardIndexCapability {
             .and_then(rom_version)
             .unwrap_or_else(|| core.version.clone());
         let semver = version.split('+').next().unwrap_or_default().to_string();
-        let tag = format!("v{}", semver.trim_start_matches('v'));
-        if tag_key(&tag).is_some() && compare_tags(&tag, LAST_V1_ONLY_RELEASE) != Ordering::Greater
-        {
-            return CardIndexCapability::V1Only {
+        let reads_v1_only = match marker_index_version(&card, &core.id) {
+            Some(n) => n < 2,
+            None => {
+                let tag = format!("v{}", semver.trim_start_matches('v'));
+                // A plain release number only: a DEV or preview build cannot be told from its version.
+                tag_key(&tag).is_some_and(|k| k.3)
+                    && compare_tags(&tag, LAST_V1_ONLY_RELEASE) != Ordering::Greater
+            }
+        };
+        if reads_v1_only {
+            blockers.push(IndexBlocker {
                 core_id: core.id.clone(),
-                installed_version: semver,
-            };
+                version: semver,
+            });
         }
     }
-    CardIndexCapability::V2
+    blockers
 }
 
 fn sha256_file(path: &Path) -> Option<String> {

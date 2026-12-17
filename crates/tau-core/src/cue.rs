@@ -1254,6 +1254,128 @@ pub fn plan_chapters(
     (out, Vec::new())
 }
 
+// ------------------------------------------------------------------ MP3 seek landing (tau-alpha tools/mp3_landing.py)
+
+/// Whether a seek into an MP3 lands exactly on a cue or chapter mark. The firmware plans a seek from the file's length and the
+/// first frame's bitrate, which is exact for a constant-bitrate file and wrong for any other (measured: up to 2 s off with a Xing
+/// table, tens of seconds with no tag). A copy of `mp3_landing.py`; the two builders must agree on every file.
+pub mod landing {
+    const BR_MPEG1: [u32; 15] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ];
+    const BR_LSF: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+
+    /// (frame bytes, kbit/s, sample rate) of the MPEG Layer III frame header at `i`.
+    fn header(b: &[u8], i: usize) -> Option<(usize, u32, u32)> {
+        let h = b.get(i..i + 4)?;
+        if h[0] != 0xFF || h[1] & 0xE0 != 0xE0 {
+            return None;
+        }
+        let (version, layer) = ((h[1] >> 3) & 3, (h[1] >> 1) & 3);
+        if version == 1 || layer != 1 {
+            return None;
+        }
+        let (bitrate, rate_index, pad) = ((h[2] >> 4) & 15, (h[2] >> 2) & 3, (h[2] >> 1) & 1);
+        if bitrate == 0 || bitrate == 15 || rate_index == 3 {
+            return None;
+        }
+        let mpeg1 = version == 3;
+        let kbps = if mpeg1 { BR_MPEG1 } else { BR_LSF }[bitrate as usize];
+        let rate = match version {
+            3 => [44_100, 48_000, 32_000],
+            2 => [22_050, 24_000, 16_000],
+            _ => [11_025, 12_000, 8_000],
+        }[rate_index as usize];
+        let len =
+            (if mpeg1 { 144 } else { 72 }) * kbps as usize * 1000 / rate as usize + pad as usize;
+        Some((len, kbps, rate))
+    }
+
+    fn is_info_frame(b: &[u8], i: usize, mono: bool, version: u8) -> bool {
+        let side = if version == 3 {
+            if mono { 17 } else { 32 }
+        } else if mono {
+            9
+        } else {
+            17
+        };
+        let at = i + 4 + side;
+        matches!(b.get(at..at + 4), Some(t) if t == b"Xing" || t == b"Info")
+    }
+
+    /// kbit/s of every audio frame and whether the first frame is an Info/Xing tag frame. Only a frame followed by another valid
+    /// frame of the same rate counts (so junk and a trailing ID3v1 tag are skipped), like the ground truth.
+    fn frames(data: &[u8]) -> (Vec<u32>, bool) {
+        let mut i = 0usize;
+        if data.len() >= 10 && &data[..3] == b"ID3" {
+            i = 10
+                + ((usize::from(data[6]) << 21)
+                    | (usize::from(data[7]) << 14)
+                    | (usize::from(data[8]) << 7)
+                    | usize::from(data[9]))
+                + if data[5] & 0x10 != 0 { 10 } else { 0 };
+        }
+        let end = if data.len() >= 128 && &data[data.len() - 128..data.len() - 125] == b"TAG" {
+            data.len() - 128
+        } else {
+            data.len()
+        };
+        let (mut kbps, mut tag) = (Vec::new(), false);
+        while i + 4 <= end {
+            let h = header(data, i);
+            let next = h.and_then(|h| {
+                (i + h.0 + 4 <= data.len())
+                    .then(|| header(data, i + h.0))
+                    .flatten()
+            });
+            match h {
+                Some(h) if next.is_some_and(|n| n.2 == h.2) || i + h.0 >= end => {
+                    if kbps.is_empty() {
+                        tag =
+                            is_info_frame(data, i, (data[i + 3] >> 6) == 3, (data[i + 1] >> 3) & 3);
+                    }
+                    kbps.push(h.1);
+                    i += h.0;
+                }
+                _ => i += 1,
+            }
+        }
+        (kbps, tag)
+    }
+
+    /// `(ok, reason)`: ok when every audio frame has the same bitrate (the Info/Xing tag frame is not an audio frame). A variable
+    /// or free-format bitrate, an unreadable file or one with no frame is refused.
+    pub fn landing_ok(path: &std::path::Path) -> (bool, String) {
+        match std::fs::read(path) {
+            Ok(data) => landing_of(&data),
+            Err(e) => (false, format!("unreadable ({e})")),
+        }
+    }
+
+    pub fn landing_of(data: &[u8]) -> (bool, String) {
+        let (kbps, tag) = frames(data);
+        let audio = if tag {
+            kbps.get(1..).unwrap_or(&[])
+        } else {
+            &kbps[..]
+        };
+        let (Some(&lo), Some(&hi)) = (audio.iter().min(), audio.iter().max()) else {
+            return (false, "no MP3 frame found".into());
+        };
+        if lo == hi {
+            (true, format!("constant {lo} kb/s"))
+        } else {
+            (
+                false,
+                format!(
+                    "variable bitrate ({lo} to {hi} kb/s over {} frames): a seek into it would land off",
+                    audio.len()
+                ),
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ apply_cues (matching tau_library.py)
 
 fn file_info_for(entry: &Entry, folder: &Path) -> Option<FileInfo> {
@@ -1543,6 +1665,20 @@ pub fn apply_cues(common: &Path, entries: Vec<Entry>, warnings: &mut Vec<Warning
                 let inf = *infos
                     .entry(file_name.clone())
                     .or_insert_with(|| file_info_for(e, &folder));
+                // Only a constant-bitrate MP3 is seeked exactly: any other keeps its chapters out (all of them, like the reference).
+                if !chaps.is_empty() {
+                    let (ok, why) = landing::landing_ok(&folder.join(file_name));
+                    if !ok {
+                        warnings.push(Warning::new(
+                            WarningCode::ChaptersFallback,
+                            format!(
+                                "{label}: chapters not used: {why}; {} chapters not used",
+                                chaps.len()
+                            ),
+                        ));
+                        continue;
+                    }
+                }
                 let (marks, w2) = plan_chapters(
                     &chaps,
                     inf.map_or(0, |i| i.rate),

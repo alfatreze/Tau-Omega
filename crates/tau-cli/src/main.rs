@@ -63,6 +63,10 @@ fn main() -> ExitCode {
         tau_core::ledger_host::init(dir);
     }
     let json = flag(&mut args, "--json");
+    // Test option: write the cue index even where a core on the card cannot read it (its library then shows empty).
+    if flag(&mut args, "--force-cue-index") {
+        tau_core::compat::set_force_cue_index(true);
+    }
     let result = match command.as_str() {
         "cards" => cards(&args, json),
         "scan" => scan(&args, json),

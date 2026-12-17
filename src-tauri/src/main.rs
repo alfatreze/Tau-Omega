@@ -505,6 +505,9 @@ struct Prefs {
     enabled_image_packs: Vec<String>,
     /// Optional per-card + core pinned ROM folder for Game Bub (`card::core_id` -> card-relative path).
     gamebub_rom_folders: std::collections::BTreeMap<String, String>,
+    /// Test option: write the cue index even where a Tau core on the card cannot read it (that core then shows an empty library).
+    #[serde(default)]
+    force_cue_index: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -537,6 +540,7 @@ impl Default for Prefs {
                 "dyreschlock/pocket-platform-images#home".into(),
             ],
             gamebub_rom_folders: Default::default(),
+            force_cue_index: false,
         }
     }
 }
@@ -565,6 +569,7 @@ fn read_prefs(app: &tauri::AppHandle) -> Result<Prefs, TauError> {
                 prefs.omega_channel = "experimental".into();
             }
             tau_core::trim::set_active(prefs.trim);
+            tau_core::compat::set_force_cue_index(prefs.force_cue_index);
             for (root, edits) in &prefs.skip_edits {
                 tau_core::trim::set_overrides(Path::new(root), edits.clone());
             }

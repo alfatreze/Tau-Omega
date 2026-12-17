@@ -763,6 +763,206 @@ fn a_refresh_upgrades_a_plain_index_when_the_card_reads_version_two() {
     let _ = fs::remove_dir_all(backup);
 }
 
+#[test]
+fn every_core_sharing_the_library_must_read_version_two_and_a_marker_speaks_for_a_dev_core() {
+    use tau_core::compat::{CardIndexCapability, card_index_capability};
+    fn add_core(root: &Path, id: &str, version: &str, marker: Option<u64>) {
+        let core = root.join("Cores").join(id);
+        fs::create_dir_all(&core).unwrap();
+        fs::write(
+            core.join("core.json"),
+            format!(
+                r#"{{"core":{{"metadata":{{"author":"alfatreze","shortname":"TAU DEV","version":"{version}","platform_ids":["tau"]}}}}}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            core.join("data.json"),
+            r#"{"data":{"data_slots":[{"id":5,"filename":"tau-library.tdb","parameters":"0x1000000"}]}}"#,
+        )
+        .unwrap();
+        if let Some(v) = marker {
+            fs::write(
+                core.join("tau-compat.json"),
+                format!(
+                    r#"{{"schema":2,"packages":[{{"layout":[{{"path":"Assets/tau/common/tau-library.tdb","role":"generated","format":{{"name":"tau-library","version":{v}}}}}]}}]}}"#
+                ),
+            )
+            .unwrap();
+        }
+    }
+    let root = scratch("shared");
+    mock_card(&root, "0.7.5");
+    let media = root.join("Assets/tau/common");
+    // A DEV build without a marker cannot be told from its version: it never blocks.
+    add_core(&root, "alfatreze.TAU DEV 256", "0.7.5-dev.256", None);
+    match card_index_capability(&media) {
+        CardIndexCapability::V1Only { blockers } => {
+            assert_eq!(
+                blockers.len(),
+                1,
+                "only the stable 0.7.5 blocks: {blockers:?}"
+            );
+            assert_eq!(blockers[0].core_id, "alfatreze.TAU");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The marker of a DEV core that reads only version 1 blocks too, and the message names both.
+    add_core(&root, "alfatreze.TAU DEV 100", "0.7.5-dev.100", Some(1));
+    let CardIndexCapability::V1Only { blockers } = card_index_capability(&media) else {
+        panic!("expected a block")
+    };
+    let text = tau_core::compat::plain_files_message(&blockers);
+    assert!(text.contains("alfatreze.TAU 0.7.5") && text.contains("alfatreze.TAU DEV 100"));
+    assert!(
+        text.contains("cannot read cue sheets: update or remove it"),
+        "{text}"
+    );
+    // Remove the old cores: only a DEV core whose marker says 2 is left.
+    fs::remove_dir_all(root.join("Cores/alfatreze.TAU")).unwrap();
+    fs::remove_dir_all(root.join("Cores/alfatreze.TAU DEV 100")).unwrap();
+    add_core(&root, "alfatreze.TAU DEV 255", "0.7.5-dev.255", Some(2));
+    assert_eq!(card_index_capability(&media), CardIndexCapability::V2);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_plan_says_before_anything_is_written_that_a_core_blocks_the_cue_index() {
+    let root = scratch("plan-warning");
+    mock_card(&root, "0.7.5");
+    let common = root.join("Assets/tau/common");
+    fs::create_dir_all(&common).unwrap();
+    // A cue index already on the card (written by Tau Alpha's own tools).
+    let cue_index = build_index(
+        &cue_and_book_entries(),
+        &[],
+        "/Assets/tau/common/",
+        &mut Vec::new(),
+    )
+    .unwrap();
+    fs::write(common.join("tau-library.tdb"), cue_index).unwrap();
+    let source = source_album(&root);
+    let plan = sync::plan(
+        &[source],
+        &common,
+        "/Assets/tau/common/",
+        sync::PlanOptions::default(),
+        &mut None,
+    )
+    .unwrap();
+    let warning = plan
+        .warnings
+        .iter()
+        .find(|w| w.code == WarningCode::FirmwareUpgradeRecommended)
+        .expect("the plan warns");
+    assert!(
+        warning.message.contains("cannot read cue sheets"),
+        "{}",
+        warning.message
+    );
+    assert!(
+        warning.message.contains("replaced by a plain one"),
+        "{}",
+        warning.message
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+// ---------------------------------------------------------------- MP3 rules
+
+/// `n` MPEG-1 Layer III frames of one bitrate (index 9 = 128 kb/s, 11 = 192 kb/s) at 44.1 kHz.
+fn mp3_frames(bitrates: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &index in bitrates {
+        let kbps = [
+            0u32, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ][index as usize];
+        let len = (144 * kbps * 1000 / 44_100) as usize;
+        let mut f = vec![0u8; len];
+        f[..4].copy_from_slice(&[0xFF, 0xFB, index << 4, 0x00]);
+        out.extend(f);
+    }
+    out
+}
+
+fn mp3_with_chapters(frames: &[u8]) -> Vec<u8> {
+    fn frame(id: &str, body: &[u8]) -> Vec<u8> {
+        let mut f = id.as_bytes().to_vec();
+        f.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        f.extend_from_slice(&[0, 0]);
+        f.extend_from_slice(body);
+        f
+    }
+    let mut tag_frames = Vec::new();
+    for (i, id) in ["a", "b"].iter().enumerate() {
+        let mut b = id.as_bytes().to_vec();
+        b.push(0);
+        for v in [i as u32 * 2000, i as u32 * 2000 + 1999, u32::MAX, u32::MAX] {
+            b.extend_from_slice(&v.to_be_bytes());
+        }
+        b.extend(frame("TIT2", b"\x00Chapter"));
+        tag_frames.extend(frame("CHAP", &b));
+    }
+    let mut toc = b"t\0".to_vec();
+    toc.extend_from_slice(&[3, 2]);
+    toc.extend_from_slice(b"a\0b\0");
+    tag_frames.extend(frame("CTOC", &toc));
+    let n = tag_frames.len();
+    let mut file = b"ID3\x03\x00\x00".to_vec();
+    file.extend([
+        (n >> 21 & 0x7f) as u8,
+        (n >> 14 & 0x7f) as u8,
+        (n >> 7 & 0x7f) as u8,
+        (n & 0x7f) as u8,
+    ]);
+    file.extend(tag_frames);
+    file.extend_from_slice(frames);
+    file
+}
+
+#[test]
+fn only_a_constant_bitrate_mp3_is_seeked_exactly() {
+    let (ok, why) = cue::landing::landing_of(&mp3_frames(&[9; 40]));
+    assert!(ok, "{why}");
+    assert!(why.contains("constant 128 kb/s"));
+    let mixed: Vec<u8> = (0..40).map(|i| if i % 2 == 0 { 9 } else { 11 }).collect();
+    let (ok, why) = cue::landing::landing_of(&mp3_frames(&mixed));
+    assert!(!ok);
+    assert!(why.contains("variable bitrate (128 to 192 kb/s"), "{why}");
+    assert!(!cue::landing::landing_of(b"no audio here").0);
+}
+
+#[test]
+fn chapters_of_a_variable_bitrate_mp3_are_not_used_and_a_cbr_files_are() {
+    let (root, common) = library("mp3-landing");
+    let album = common.join("Album");
+    fs::write(
+        album.join("cbr.mp3"),
+        mp3_with_chapters(&mp3_frames(&[9; 400])),
+    )
+    .unwrap();
+    let mixed: Vec<u8> = (0..400).map(|i| if i % 3 == 0 { 11 } else { 9 }).collect();
+    fs::write(
+        album.join("vbr.mp3"),
+        mp3_with_chapters(&mp3_frames(&mixed)),
+    )
+    .unwrap();
+    let scan = scan_dir(&common, false).unwrap();
+    let by = |name: &str| scan.entries.iter().find(|e| e.file == name).unwrap();
+    assert_eq!(by("cbr.mp3").chapters.len(), 2);
+    assert!(by("vbr.mp3").chapters.is_empty());
+    assert!(
+        scan.warnings
+            .iter()
+            .any(|w| w.code == WarningCode::ChaptersFallback
+                && w.message.contains("vbr.mp3")
+                && w.message.contains("chapters not used: variable bitrate")),
+        "{:?}",
+        scan.warnings
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
 // ---------------------------------------------------------------- the reference tools
 
 /// Byte-for-byte against `tau_library.py` on the 15 albums of `make_cue_test_media.py` (when `../tau-alpha` is there).
