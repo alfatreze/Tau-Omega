@@ -18,9 +18,9 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-/// Single toggle gating cue sheets targeting MP3 files (seek-landing calibration pending in firmware).
-/// ID3 chapters on MP3 files are never held back by this switch.
-pub const CUE_MP3: bool = false;
+/// Single toggle gating cue sheets targeting MP3 files (Tau Alpha v0.8.0 cuts MP3 cue tracks
+/// and uses `TSEK` seek tables for variable-bitrate files).
+pub const CUE_MP3: bool = true;
 
 const FRAME_RATE: u64 = 75;
 const MAX_CUE_BYTES: usize = 1 << 20;
@@ -1260,36 +1260,7 @@ pub fn plan_chapters(
 /// first frame's bitrate, which is exact for a constant-bitrate file and wrong for any other (measured: up to 2 s off with a Xing
 /// table, tens of seconds with no tag). A copy of `mp3_landing.py`; the two builders must agree on every file.
 pub mod landing {
-    const BR_MPEG1: [u32; 15] = [
-        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
-    ];
-    const BR_LSF: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-
-    /// (frame bytes, kbit/s, sample rate) of the MPEG Layer III frame header at `i`.
-    fn header(b: &[u8], i: usize) -> Option<(usize, u32, u32)> {
-        let h = b.get(i..i + 4)?;
-        if h[0] != 0xFF || h[1] & 0xE0 != 0xE0 {
-            return None;
-        }
-        let (version, layer) = ((h[1] >> 3) & 3, (h[1] >> 1) & 3);
-        if version == 1 || layer != 1 {
-            return None;
-        }
-        let (bitrate, rate_index, pad) = ((h[2] >> 4) & 15, (h[2] >> 2) & 3, (h[2] >> 1) & 1);
-        if bitrate == 0 || bitrate == 15 || rate_index == 3 {
-            return None;
-        }
-        let mpeg1 = version == 3;
-        let kbps = if mpeg1 { BR_MPEG1 } else { BR_LSF }[bitrate as usize];
-        let rate = match version {
-            3 => [44_100, 48_000, 32_000],
-            2 => [22_050, 24_000, 16_000],
-            _ => [11_025, 12_000, 8_000],
-        }[rate_index as usize];
-        let len =
-            (if mpeg1 { 144 } else { 72 }) * kbps as usize * 1000 / rate as usize + pad as usize;
-        Some((len, kbps, rate))
-    }
+    use crate::seek::header;
 
     fn is_info_frame(b: &[u8], i: usize, mono: bool, version: u8) -> bool {
         let side = if version == 3 {
@@ -1453,8 +1424,8 @@ fn cue_tags(base: &Entry, sh: &Sheet, seg: &Segment, own: bool) -> BTreeMap<Stri
             }
         }
     } else {
-        // Carry non-text metadata keys (_det, _denc) if present; details are refreshed in cue_det below.
-        for k in ["_det", "_denc", "_sil", "_silx"] {
+        // Carry non-text metadata keys (_det, _denc, _sil, _silx, _sk) if present; details are refreshed in cue_det below.
+        for k in ["_det", "_denc", "_sil", "_silx", "_sk"] {
             if let Some(v) = ft.get(k) {
                 out.insert(k.to_string(), v.clone());
             }
@@ -1556,6 +1527,21 @@ pub fn apply_cues(common: &Path, entries: Vec<Entry>, warnings: &mut Vec<Warning
 
         let mut infos: BTreeMap<String, Option<FileInfo>> = BTreeMap::new();
         let mut claimed: BTreeSet<String> = BTreeSet::new();
+        let mut seen_landing: BTreeMap<String, (bool, String)> = BTreeMap::new();
+        let mut landing_for = |fname: &str| -> (bool, String) {
+            if let Some(hit) = seen_landing.get(fname) {
+                return hit.clone();
+            }
+            let res = if let Some(&idx) = files.get(fname)
+                && entries[idx].tags.get("_sk").is_some_and(|s| !s.is_empty())
+            {
+                (true, "seek table".into())
+            } else {
+                landing::landing_ok(&folder.join(fname))
+            };
+            seen_landing.insert(fname.to_string(), res.clone());
+            res
+        };
 
         let cue_files: Vec<String> = names
             .iter()
@@ -1604,6 +1590,7 @@ pub fn apply_cues(common: &Path, entries: Vec<Entry>, warnings: &mut Vec<Warning
                 &entries,
                 &mut claimed,
                 &mut replacements,
+                &mut landing_for,
                 warnings,
             );
         }
@@ -1650,6 +1637,7 @@ pub fn apply_cues(common: &Path, entries: Vec<Entry>, warnings: &mut Vec<Warning
                     &entries,
                     &mut claimed,
                     &mut replacements,
+                    &mut landing_for,
                     warnings,
                 );
             } else if e.fmt == 1 {
@@ -1665,9 +1653,9 @@ pub fn apply_cues(common: &Path, entries: Vec<Entry>, warnings: &mut Vec<Warning
                 let inf = *infos
                     .entry(file_name.clone())
                     .or_insert_with(|| file_info_for(e, &folder));
-                // Only a constant-bitrate MP3 is seeked exactly: any other keeps its chapters out (all of them, like the reference).
+                // A constant-bitrate MP3, or a variable-bitrate MP3 carrying a TSEK seek table, lands exactly.
                 if !chaps.is_empty() {
-                    let (ok, why) = landing::landing_ok(&folder.join(file_name));
+                    let (ok, why) = landing_for(file_name);
                     if !ok {
                         warnings.push(Warning::new(
                             WarningCode::ChaptersFallback,
@@ -1745,6 +1733,7 @@ fn take_plan(
     entries: &[Entry],
     claimed: &mut BTreeSet<String>,
     replacements: &mut BTreeMap<usize, Vec<Entry>>,
+    landing_for: &mut dyn FnMut(&str) -> (bool, String),
     warnings: &mut Vec<Warning>,
 ) -> bool {
     if !plan.ok {
@@ -1771,20 +1760,25 @@ fn take_plan(
         ));
         return false;
     }
-    if !CUE_MP3
-        && !plan.metadata_only
-        && plan
-            .files
-            .iter()
-            .any(|f| files.get(f).is_some_and(|&i| entries[i].fmt == 1))
-    {
-        warnings.push(Warning::new(
-            WarningCode::CueUnsupportedTarget,
-            format!(
-                "{label}: a cue on an MP3 file is not enabled yet (seek-landing measurement pending); the files stay plain"
-            ),
-        ));
-        return false;
+    if !plan.metadata_only {
+        for f in &plan.files {
+            if files.get(f).is_some_and(|&i| entries[i].fmt == 1) {
+                let (ok, why) = if CUE_MP3 {
+                    landing_for(f)
+                } else {
+                    (false, "MP3 cue tracks are switched off (CUE_MP3)".into())
+                };
+                if !ok {
+                    warnings.push(Warning::new(
+                        WarningCode::CueUnsupportedTarget,
+                        format!(
+                            "{label}: {f}: landing check: {why}; the cue is not used, the files stay plain"
+                        ),
+                    ));
+                    return false;
+                }
+            }
+        }
     }
     for w in &plan.warnings {
         warnings.push(Warning::new(
@@ -1796,7 +1790,11 @@ fn take_plan(
         claimed.insert(f.clone());
         let idx = files[f];
         let inf = infos.get(f).and_then(|x| *x);
-        let total = inf.map_or(0, |i| i.total);
+        let total = if entries[idx].fmt == 2 {
+            inf.map_or(0, |i| i.total)
+        } else {
+            0
+        };
         let rate = inf.map_or(0, |i| i.rate);
         replacements.insert(idx, cue_entries(&entries[idx], &plan, total, rate));
     }

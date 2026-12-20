@@ -26,6 +26,16 @@ pub struct Entry {
     pub chapters: Vec<(u32, String)>,
 }
 
+impl Entry {
+    /// Decodes the MP3 seek table (`_sk`) collected during an index-building scan, if any.
+    pub fn seek_table(&self) -> Vec<(u32, u32)> {
+        self.tags
+            .get("_sk")
+            .map(|h| crate::seek::decode_hex(h))
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Playlist {
@@ -349,6 +359,21 @@ fn read_track(path: &Path, convert: bool, kind: ScanKind) -> TagRead {
         result.0.insert("_det".into(), det.to_hex());
         result.0.insert("_denc".into(), det.encoder);
     }
+    // MP3 seek table (spec section 18): walk frames once during index-building scans so variable-bitrate
+    // MP3s get exact landing points and true duration when untagged. Empty `_sk` marks CBR / no-table files.
+    if kind.details && result.2 == 1 {
+        let sk = match fs::read(path) {
+            Ok(bytes) => {
+                let (tab, exact) = crate::seek::analyse(&bytes, crate::seek::SEEK_STEP_S);
+                if exact > 0 {
+                    result.1 = exact.min(u32::from(u16::MAX)) as u16;
+                }
+                crate::seek::encode_hex(&tab)
+            }
+            Err(_) => String::new(),
+        };
+        result.0.insert("_sk".into(), sk);
+    }
     // Leading and trailing silence at every level, only while trimming is switched on. A file that cannot be
     // measured is marked so it is not tried again on every scan.
     if kind.silence {
@@ -449,7 +474,8 @@ fn scan_dir_threads(
         })
         .map(|hit| {
             hit.filter(|h| {
-                (!kind.details || h.tags.contains_key("_det"))
+                (!kind.details
+                    || (h.tags.contains_key("_det") && (h.fmt != 1 || h.tags.contains_key("_sk"))))
                     && (!kind.silence
                         || h.tags.contains_key("_sil")
                         || h.tags.contains_key("_silx"))

@@ -325,6 +325,7 @@ fn build_index_inner(
     let mut details_b: Vec<u8> = Vec::new();
     let mut marks_b: Vec<u8> = Vec::new();
     let mut chap_b: Vec<u8> = Vec::new();
+    let mut seek_files: Vec<crate::seek::SeekFile> = Vec::new();
     let mut any_flag = false;
     let mut album_titles = Vec::new();
     let mut track_titles = Vec::new();
@@ -343,7 +344,12 @@ fn build_index_inner(
         album_titles.push(a.title.clone());
         for &i in &a.ids {
             let e = &entries[i];
-            track_new.insert(i, tracks.len() / 16);
+            let track_id = tracks.len() / 16;
+            track_new.insert(i, track_id);
+            let tab = e.seek_table();
+            if !tab.is_empty() {
+                seek_files.push((track_id as u16, e.rel.clone(), tab));
+            }
             // String pool order matches tau_library.py lines 601-611:
             // chapter titles before track title and track file.
             let (tflags, mark) = if let Some((s, end)) = e.marks {
@@ -486,6 +492,16 @@ fn build_index_inner(
         out.extend_from_slice(&marks_b);
         out.extend_from_slice(&chap_b);
         align(&mut out);
+    }
+    if !seek_files.is_empty() {
+        let seek_sec = crate::seek::build_section(&seek_files, warnings);
+        if !seek_sec.is_empty() {
+            if ext_off == 0 {
+                ext_off = out.len() as u32;
+            }
+            out.extend_from_slice(&seek_sec);
+            align(&mut out);
+        }
     }
     if out.len() > MAX_FILE || pool.buffer.len() > MAX_STRINGS {
         return Err(TauError::e(

@@ -90,6 +90,7 @@ pub mod release_check;
 pub mod remove;
 pub mod repo_info;
 pub mod screenshots;
+pub mod seek;
 pub mod settings_migrate;
 pub mod storage;
 pub mod sync;

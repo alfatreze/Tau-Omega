@@ -391,9 +391,8 @@ fn a_cue_image_becomes_cue_tracks_and_a_bad_cue_falls_back_whole() {
 }
 
 #[test]
-fn a_cue_on_an_mp3_stays_plain_and_a_wav_target_is_unsupported() {
-    // The MP3 switch is off; flipping it is a one-line change in `cue::CUE_MP3`.
-    const { assert!(!cue::CUE_MP3) };
+fn mp3_cue_switch_is_enabled_and_a_wav_target_is_unsupported() {
+    const { assert!(cue::CUE_MP3) };
     let names = vec!["Album.wav".to_string(), "Album.flac".to_string()];
     let (status, _) = cue::resolve_file("Album.wav", &names, None, false);
     assert_eq!(
@@ -933,34 +932,201 @@ fn only_a_constant_bitrate_mp3_is_seeked_exactly() {
 }
 
 #[test]
-fn chapters_of_a_variable_bitrate_mp3_are_not_used_and_a_cbr_files_are() {
+fn chapters_of_a_variable_bitrate_mp3_use_tsek_when_long_enough_and_skip_when_short() {
     let (root, common) = library("mp3-landing");
     let album = common.join("Album");
+    // CBR: keeps chapters with no TSEK entry.
     fs::write(
         album.join("cbr.mp3"),
         mp3_with_chapters(&mp3_frames(&[9; 400])),
     )
     .unwrap();
-    let mixed: Vec<u8> = (0..400).map(|i| if i % 3 == 0 { 11 } else { 9 }).collect();
+    // Long VBR (>= 4 s, 400 frames ~10.4 s): gets a TSEK seek table, so chapters are kept.
+    let mixed_long: Vec<u8> = (0..400).map(|i| if i % 3 == 0 { 11 } else { 9 }).collect();
     fs::write(
-        album.join("vbr.mp3"),
-        mp3_with_chapters(&mp3_frames(&mixed)),
+        album.join("vbr_long.mp3"),
+        mp3_with_chapters(&mp3_frames(&mixed_long)),
+    )
+    .unwrap();
+    // Short VBR (< 4 s, 80 frames ~2.1 s): no TSEK table, so landing check refuses chapters.
+    let mixed_short: Vec<u8> = (0..80).map(|i| if i % 3 == 0 { 11 } else { 9 }).collect();
+    fs::write(
+        album.join("vbr_short.mp3"),
+        mp3_with_chapters(&mp3_frames(&mixed_short)),
     )
     .unwrap();
     let scan = scan_dir(&common, false).unwrap();
     let by = |name: &str| scan.entries.iter().find(|e| e.file == name).unwrap();
     assert_eq!(by("cbr.mp3").chapters.len(), 2);
-    assert!(by("vbr.mp3").chapters.is_empty());
+    assert!(by("cbr.mp3").seek_table().is_empty());
+    assert_eq!(by("vbr_long.mp3").chapters.len(), 2);
+    assert!(by("vbr_long.mp3").seek_table().len() >= 2);
+    assert!(by("vbr_short.mp3").chapters.is_empty());
+    assert!(by("vbr_short.mp3").seek_table().is_empty());
     assert!(
         scan.warnings
             .iter()
             .any(|w| w.code == WarningCode::ChaptersFallback
-                && w.message.contains("vbr.mp3")
+                && w.message.contains("vbr_short.mp3")
                 && w.message.contains("chapters not used: variable bitrate")),
         "{:?}",
         scan.warnings
     );
+    let idx = build_index(&scan.entries, &[], "/Assets/tau/common/", &mut Vec::new()).unwrap();
+    let ix = parse(&idx).unwrap();
+    assert_eq!(ix.format_version, 2);
+    assert_eq!(ix.seek_track_count(), 1);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn tsek_seek_table_matches_spec_rules_and_rejects_corruptions() {
+    use tau_core::seek;
+    fn mp3_with_tag(bitrates: &[u8], tag: &[u8], id3_pad: usize) -> (Vec<u8>, Vec<u32>) {
+        let mut out = Vec::new();
+        if id3_pad > 0 {
+            out.extend_from_slice(b"ID3\x03\x00\x00");
+            out.extend_from_slice(&[0, 0, ((id3_pad >> 7) & 0x7f) as u8, (id3_pad & 0x7f) as u8]);
+            out.resize(10 + id3_pad, 0);
+        }
+        let mut offs = Vec::new();
+        let all: Vec<u8> = if tag.is_empty() {
+            bitrates.to_vec()
+        } else {
+            let mut v = vec![9u8];
+            v.extend_from_slice(bitrates);
+            v
+        };
+        const KBPS: [usize; 15] = [
+            0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ];
+        for (k, &br) in all.iter().enumerate() {
+            let len = 144 * KBPS[br as usize] * 1000 / 44_100;
+            offs.push(out.len() as u32);
+            let mut f = vec![0u8; len];
+            f[0] = 0xff;
+            f[1] = 0xfb;
+            f[2] = br << 4;
+            if !tag.is_empty() && k == 0 {
+                f[36..36 + tag.len()].copy_from_slice(tag);
+            }
+            out.extend_from_slice(&f);
+        }
+        out.extend_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+        out.resize(out.len() + 10, 0);
+        (out, offs)
+    }
+
+    let vbr: Vec<u8> = (0..2000).map(|i| if i % 2 == 0 { 9 } else { 11 }).collect();
+    let (data, offs) = mp3_with_tag(&vbr, b"", 0);
+    let (tab, exact_secs) = seek::analyse(&data, seek::SEEK_STEP_S);
+    assert_eq!(tab.first(), Some(&(0, 0)));
+    assert_eq!(tab.len(), 14);
+    assert_eq!(exact_secs, 52);
+    assert!(tab.iter().all(|&(b, f)| offs[f as usize] == b));
+    assert_eq!(seek::decode_hex(&seek::encode_hex(&tab)), tab);
+
+    // CBR untagged and CBR Info-tagged get no table.
+    assert!(seek::table_for(&mp3_with_tag(&[9; 2000], b"", 0).0).is_empty());
+    assert!(seek::table_for(&mp3_with_tag(&[9; 2000], b"Info", 0).0).is_empty());
+
+    // Xing tag always gets a table (even with constant frame bitrates), counting frame 0 as the tag frame.
+    let (xing_data, xing_offs) = mp3_with_tag(&[9; 2000], b"Xing", 0);
+    let xt = seek::table_for(&xing_data);
+    assert!(xt.len() > 5);
+    assert_eq!(xt[0], (0, 0));
+    assert!(xt.iter().all(|&(b, f)| xing_offs[f as usize] == b));
+
+    // Short VBR (< 4 s) gets no table.
+    assert!(seek::table_for(&mp3_with_tag(&vbr[..100], b"", 0).0).is_empty());
+
+    // ID3v2 tag is skipped cleanly.
+    let (id3_data, id3_offs) = mp3_with_tag(&vbr, b"", 3000);
+    let it = seek::table_for(&id3_data);
+    assert_eq!(it[0], (3010, 0));
+    assert!(it.iter().all(|&(b, f)| id3_offs[f as usize] == b));
+
+    // Budget widening & overflow warning.
+    assert_eq!(seek::budget_mult(&[14; 10], 10, seek::SEEK_BUDGET), 1);
+    assert_eq!(
+        seek::budget_mult(&vec![60; 2000], 2000, seek::SEEK_BUDGET),
+        1
+    );
+    assert_eq!(
+        seek::budget_mult(&vec![60; 7000], 7000, seek::SEEK_BUDGET),
+        4
+    );
+    assert_eq!(
+        seek::budget_mult(&vec![900; 40000], 40000, seek::SEEK_BUDGET),
+        0
+    );
+    let mut w = Vec::new();
+    let shared: Vec<(u32, u32)> = (0..5).map(|k| (1000 * k, 150 * k)).collect();
+    let sec = seek::build_section(
+        &[
+            (0, "a/img.mp3".into(), shared.clone()),
+            (1, "a/img.mp3".into(), shared.clone()),
+        ],
+        &mut w,
+    );
+    assert_eq!(u32::from_le_bytes(sec[8..12].try_into().unwrap()), 2);
+    assert_eq!(u32::from_le_bytes(sec[12..16].try_into().unwrap()), 5);
+
+    // Version 1 index with TSEK alone (no marks/chapters) stays version 1 and round-trips.
+    let mut plain_entries = cue_and_book_entries();
+    for e in &mut plain_entries {
+        e.marks = None;
+        e.chapters.clear();
+    }
+    plain_entries[0]
+        .tags
+        .insert("_sk".into(), seek::encode_hex(&tab));
+    let v1_tsek = build_index(&plain_entries, &[], "/Assets/tau/common/", &mut Vec::new()).unwrap();
+    assert_eq!(&v1_tsek[4..8], &[1, 0, 1, 0]);
+    let ix = parse(&v1_tsek).unwrap();
+    assert_eq!(ix.seek_track_count(), 1);
+    assert_eq!(ix.seek_entry_count(), tab.len());
+    let sk_tid = (0..ix.counts.tracks)
+        .find(|&id| ix.track_seek(id).is_some())
+        .unwrap();
+    assert_eq!(ix.track_seek(sk_tid), Some(tab.clone()));
+
+    // Corruption cases (spec section 18.3): E15, E14, E17.
+    let sk = ix.seek_off.unwrap();
+    assert_eq!(
+        code_of(&seal_all(set16(v1_tsek.clone(), sk + 4, 2))),
+        ErrorCode::IndexSectionRange.as_u16()
+    );
+    assert_eq!(
+        code_of(&seal_all(set16(v1_tsek.clone(), sk + 6, 4))),
+        ErrorCode::IndexSectionRange.as_u16()
+    );
+    assert_eq!(
+        code_of(&seal_all(set32(v1_tsek.clone(), sk + 8, 999))),
+        ErrorCode::IndexSectionRange.as_u16()
+    );
+    assert_eq!(
+        code_of(&seal_all(set32(
+            v1_tsek.clone(),
+            sk + 12,
+            (seek::MAX_ENTRIES + 1) as u32
+        ))),
+        ErrorCode::IndexCapExceeded.as_u16()
+    );
+    assert_eq!(
+        code_of(&seal_all(set16(v1_tsek.clone(), sk + 16, 999))),
+        ErrorCode::IndexRecordRange.as_u16()
+    );
+    assert_eq!(
+        code_of(&seal_all(set16(v1_tsek.clone(), sk + 18, 0))),
+        ErrorCode::IndexRecordRange.as_u16()
+    );
+    // Entry frame index not strictly increasing -> E17.
+    let ents_off = sk + 16 + 8;
+    assert_eq!(
+        code_of(&seal_all(set32(v1_tsek, ents_off + 8 + 4, 0))),
+        ErrorCode::IndexRecordRange.as_u16()
+    );
 }
 
 // ---------------------------------------------------------------- the reference tools
@@ -1028,6 +1194,10 @@ fn the_index_is_byte_identical_to_the_python_reference_on_the_cue_test_media() {
         (a.format_version, a.ext_off != 0),
         (b.format_version, b.ext_off != 0)
     );
+    assert_eq!(
+        (a.seek_track_count(), a.seek_entry_count()),
+        (b.seek_track_count(), b.seek_entry_count())
+    );
     let text = |ix: &tau_core::Index,
                 section: &str,
                 rec: usize,
@@ -1075,6 +1245,7 @@ fn the_index_is_byte_identical_to_the_python_reference_on_the_cue_test_media() {
         );
         assert_eq!(a.track_chapters(id).unwrap(), b.track_chapters(id).unwrap());
         assert_eq!(a.track_mark(id), b.track_mark(id));
+        assert_eq!(a.track_seek(id), b.track_seek(id), "seek table track {id}");
     }
     for section in ["album_by_title", "track_by_title", "letters"] {
         let (oa, la) = a.sections[section];
