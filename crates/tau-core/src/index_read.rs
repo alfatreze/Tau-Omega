@@ -19,6 +19,10 @@ pub struct Index {
     /// Byte offset in `data` of the first 8-byte chapter record (`chapter_count` records), when `TMRK` is present.
     pub chapters_off: Option<usize>,
     pub chapter_count: u16,
+    /// Byte offset in `data` of the optional `TSEK` section header (spec section 18), when present.
+    pub seek_off: Option<usize>,
+    pub seek_files: u32,
+    pub seek_entries: u32,
 }
 
 impl Index {
@@ -80,6 +84,42 @@ impl Index {
         (0..self.counts.tracks as usize)
             .filter(|&i| self.data[tracks + i * 16 + 15] & TF_CHAP != 0)
             .count()
+    }
+
+    pub fn seek_track_count(&self) -> usize {
+        self.seek_files as usize
+    }
+
+    pub fn seek_entry_count(&self) -> usize {
+        self.seek_entries as usize
+    }
+
+    /// Binary-searches the optional `TSEK` directory for `id` and returns its `(byte_off, frame_idx)` entries.
+    pub fn track_seek(&self, id: u16) -> Option<Vec<(u32, u32)>> {
+        let sk = self.seek_off?;
+        let n_files = self.seek_files as usize;
+        let dirs = sk + 16;
+        let ents = dirs + n_files * 8;
+        let (mut lo, mut hi) = (0usize, n_files);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let t = u16_at(&self.data, dirs + mid * 8);
+            match t.cmp(&id) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => {
+                    let count = u16_at(&self.data, dirs + mid * 8 + 2) as usize;
+                    let first = u32_at(&self.data, dirs + mid * 8 + 4) as usize;
+                    let mut out = Vec::with_capacity(count);
+                    for k in 0..count {
+                        let rec = ents + (first + k) * 8;
+                        out.push((u32_at(&self.data, rec), u32_at(&self.data, rec + 4)));
+                    }
+                    return Some(out);
+                }
+            }
+        }
+        None
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,12 +208,9 @@ pub fn parse(data: impl AsRef<[u8]>) -> Result<Index, TauError> {
     if sections["strings"].1 > MAX_STRINGS {
         return Err(TauError::e(ErrorCode::IndexCapExceeded, "string cap"));
     }
-    let ext_off = if format_version >= 2 {
-        u32_at(data, 120)
-    } else {
-        0
-    };
-    let (marks_off, chapters_off, chapter_count) = if ext_off != 0 {
+    let raw_ext_off = u32_at(data, 120);
+    let ext_off = if format_version >= 2 { raw_ext_off } else { 0 };
+    let (marks_off, chapters_off, chapter_count, seek_cand) = if ext_off != 0 {
         let eo = ext_off as usize;
         if !eo.is_multiple_of(16)
             || eo < HEADER
@@ -214,9 +251,87 @@ pub fn parse(data: impl AsRef<[u8]>) -> Result<Index, TauError> {
         }
         let mk = eo + 16;
         let ch = mk + n_marks as usize * 8;
-        (Some(mk), Some(ch), n_chapters as u16)
+        let after = (eo + 16 + 8 * (n_marks as usize + n_chapters as usize) + 15) & !15;
+        (Some(mk), Some(ch), n_chapters as u16, after)
     } else {
-        (None, None, 0)
+        (None, None, 0, raw_ext_off as usize)
+    };
+    let (seek_off, seek_files, seek_entries) = if seek_cand != 0
+        && seek_cand + 4 <= data.len()
+        && u32_at(data, seek_cand) == crate::seek::MAGIC
+    {
+        if !seek_cand.is_multiple_of(16)
+            || seek_cand < HEADER
+            || seek_cand.checked_add(16).is_none_or(|end| end > data.len())
+        {
+            return Err(TauError::e(
+                ErrorCode::IndexSectionRange,
+                "seek section out of range",
+            ));
+        }
+        let sec_ver = u16_at(data, seek_cand + 4);
+        let rec_size = u16_at(data, seek_cand + 6);
+        let n_files = u32_at(data, seek_cand + 8);
+        let n_entries = u32_at(data, seek_cand + 12);
+        if sec_ver != 1 || rec_size != 8 || n_files > counts.tracks as u32 {
+            return Err(TauError::e(ErrorCode::IndexSectionRange, "bad seek header"));
+        }
+        if n_entries as usize > crate::seek::MAX_ENTRIES {
+            return Err(TauError::e(
+                ErrorCode::IndexCapExceeded,
+                "seek entry count above cap",
+            ));
+        }
+        let body_bytes = (n_files as usize)
+            .checked_add(n_entries as usize)
+            .and_then(|n| n.checked_mul(8));
+        if body_bytes
+            .and_then(|b| seek_cand.checked_add(16 + b))
+            .is_none_or(|end| end > data.len())
+        {
+            return Err(TauError::e(
+                ErrorCode::IndexSectionRange,
+                "seek section truncated",
+            ));
+        }
+        let dirs = seek_cand + 16;
+        let ents = dirs + n_files as usize * 8;
+        let mut prev_track: Option<u16> = None;
+        for i in 0..n_files as usize {
+            let d_at = dirs + i * 8;
+            let t = u16_at(data, d_at);
+            let count = u16_at(data, d_at + 2);
+            let first = u32_at(data, d_at + 4);
+            if prev_track.is_some_and(|p| t <= p)
+                || t >= counts.tracks
+                || count == 0
+                || first
+                    .checked_add(u32::from(count))
+                    .is_none_or(|end| end > n_entries)
+            {
+                return Err(TauError::e(
+                    ErrorCode::IndexRecordRange,
+                    "invalid seek directory record",
+                ));
+            }
+            prev_track = Some(t);
+            let mut prev_pair: Option<(u32, u32)> = None;
+            for k in 0..count as usize {
+                let e_at = ents + (first as usize + k) * 8;
+                let byte_off = u32_at(data, e_at);
+                let frame_idx = u32_at(data, e_at + 4);
+                if prev_pair.is_some_and(|(pb, pf)| byte_off <= pb || frame_idx <= pf) {
+                    return Err(TauError::e(
+                        ErrorCode::IndexRecordRange,
+                        "seek entries do not strictly increase",
+                    ));
+                }
+                prev_pair = Some((byte_off, frame_idx));
+            }
+        }
+        (Some(seek_cand), n_files, n_entries)
+    } else {
+        (None, 0, 0)
     };
     let ix = Index {
         data: data.to_vec(),
@@ -231,6 +346,9 @@ pub fn parse(data: impl AsRef<[u8]>) -> Result<Index, TauError> {
         marks_off,
         chapters_off,
         chapter_count,
+        seek_off,
+        seek_files,
+        seek_entries,
     };
     walk(&ix)?;
     Ok(ix)

@@ -94,6 +94,7 @@ pub mod repo_info;
 pub mod results;
 pub mod run_notes;
 pub mod screenshots;
+pub mod seek;
 pub mod settings_migrate;
 pub mod storage;
 pub mod sync;

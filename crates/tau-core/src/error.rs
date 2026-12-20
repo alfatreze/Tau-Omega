@@ -189,6 +189,8 @@ pub enum WarningCode {
     ChaptersFallback,
     /// The card runs an older Tau Alpha firmware that only reads library index v1, so the index was written as v1.
     FirmwareUpgradeRecommended,
+    /// Notice about the optional MP3 seek table (`TSEK`) when the step is widened or omitted to stay within budget.
+    SeekTable,
 }
 
 impl WarningCode {
@@ -210,6 +212,7 @@ impl WarningCode {
             Self::CueUnsupportedTarget => "cue_unsupported_target",
             Self::ChaptersFallback => "chapters_fallback",
             Self::FirmwareUpgradeRecommended => "firmware_upgrade_recommended",
+            Self::SeekTable => "seek_table",
         }
     }
 }

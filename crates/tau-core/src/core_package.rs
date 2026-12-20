@@ -69,46 +69,90 @@ fn safe_path(name: &str) -> Option<String> {
     (!bad).then(|| trimmed.to_string())
 }
 
-/// Harmless top-level release notes/licence files (and macOS archive junk) that community openFPGA
-/// zips often ship alongside `Cores/`, `Assets/`, and `Platforms/`. They are ignored during vetting
-/// and never written to the card root.
+/// Non-card documentation or archive metadata directories that community openFPGA zips may bundle
+/// alongside `Cores/`, `Assets/`, and `Platforms/`. Ignored during vetting and never written onto the card.
+fn is_ignored_meta_dir(top: &str) -> bool {
+    matches!(
+        top.to_ascii_lowercase().as_str(),
+        "__macosx" | "docs" | "doc" | "licenses" | "license" | "licences" | "licence" | ".github"
+    )
+}
+
+/// Harmless top-level release notes/licence/metadata files and non-card documentation directories
+/// that community openFPGA zips often ship alongside `Cores/`, `Assets/`, and `Platforms/`.
+/// They are ignored during vetting and never written to the card root.
 pub fn is_ignored_root_doc(path: &str) -> bool {
-    let p = path.trim_start_matches("./");
-    if p.starts_with("__MACOSX/") || p == "__MACOSX" {
+    let p = path.trim_start_matches("./").trim_end_matches('/');
+    if p.is_empty() {
+        return false;
+    }
+    let top = p.split('/').next().unwrap_or_default();
+    if is_ignored_meta_dir(top) {
         return true;
     }
     if p.contains('/') {
         return false;
     }
     let lower = p.to_ascii_lowercase();
-    if lower == ".ds_store" || lower.starts_with("._") {
+    if lower == ".ds_store"
+        || lower == "thumbs.db"
+        || lower == "desktop.ini"
+        || lower.starts_with("._")
+    {
+        return true;
+    }
+    if matches!(
+        lower.rsplit_once('.').map(|(_, ext)| ext),
+        Some(
+            "txt"
+                | "md"
+                | "markdown"
+                | "rst"
+                | "json"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "csv"
+                | "pdf"
+                | "html"
+                | "htm"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "svg"
+                | "webp"
+                | "ico"
+                | "log"
+        )
+    ) {
         return true;
     }
     matches!(
         lower.as_str(),
         "readme"
-            | "readme.md"
-            | "readme.txt"
             | "install"
-            | "install.md"
-            | "install.txt"
             | "license"
-            | "license.md"
-            | "license.txt"
             | "licence"
-            | "licence.md"
-            | "licence.txt"
             | "changelog"
-            | "changelog.md"
-            | "changelog.txt"
+            | "changes"
             | "copying"
-            | "copying.txt"
             | "notice"
-            | "notice.txt"
             | "credits"
-            | "credits.md"
-            | "credits.txt"
-    )
+            | "authors"
+            | "contributors"
+            | "history"
+            | "thanks"
+            | "patents"
+            | "source"
+            | "version"
+            | "todo"
+    ) || lower.starts_with("license")
+        || lower.starts_with("licence")
+        || lower.starts_with("readme")
+        || lower.starts_with("copying")
+        || lower.starts_with("changelog")
+        || lower.starts_with("notice")
 }
 
 /// Vets `zip_path` for the catalog core `expected_id`.
@@ -148,7 +192,12 @@ pub fn vet_zip(zip_path: &Path, expected_id: &str, limits: Limits) -> Result<Vet
         }
         let top = path.split('/').next().unwrap_or_default();
         if !matches!(top, "Cores" | "Assets" | "Platforms") {
-            if is_ignored_root_doc(&path) {
+            let ignored = if entry.is_dir() {
+                is_ignored_meta_dir(top)
+            } else {
+                is_ignored_root_doc(&path)
+            };
+            if ignored {
                 continue;
             }
             return Err(refuse(format!(
@@ -444,6 +493,46 @@ mod tests {
         let p = d.join("x.zip");
         fs::write(&p, b"PK nope").unwrap();
         assert!(vet_zip(&p, "agg23.Arduboy", Limits::default()).is_err());
+        fs::remove_dir_all(&d).ok();
+    }
+    #[test]
+    fn license_and_notice_md_vet_and_are_never_installed() {
+        let d = scratch("root-docs");
+        let card = d.join("card");
+        fs::create_dir_all(&card).unwrap();
+        let entries = good(&[
+            ("LICENSE", b"Apache-2.0", 0o644),
+            ("NOTICE.md", b"# Notice", 0o644),
+            ("LICENSE-MIT", b"MIT", 0o644),
+            ("docs/", b"", 0o755),
+            ("docs/guide.md", b"# Guide", 0o644),
+            ("__MACOSX/._foo", b"junk", 0o644),
+        ]);
+        let refs: Vec<(&str, &[u8], u32)> = entries
+            .iter()
+            .map(|(n, b, m)| (*n, b.as_slice(), *m))
+            .collect();
+        let zip = make(&d, &refs);
+
+        let vetted = vet_zip(&zip, "agg23.Arduboy", Limits::default()).unwrap();
+        assert_eq!(vetted.core_id, "agg23.Arduboy");
+        assert_eq!(vetted.files, 4);
+        assert_eq!(vetted.asset_files, 1);
+
+        let plan = crate::package::plan_install(&zip, &card).unwrap();
+        assert_eq!(plan.new_files, 4);
+        let report = crate::package::execute_install(&zip, &card, &plan, &plan.id).unwrap();
+        assert_eq!(report.written, 4);
+
+        assert!(card.join("Cores/agg23.Arduboy/core.json").is_file());
+        assert!(card.join("Assets/ardu/common/.gitkeep").is_file());
+        assert!(card.join("Platforms/ardu.json").is_file());
+        for skipped in ["LICENSE", "NOTICE.md", "LICENSE-MIT", "docs", "__MACOSX"] {
+            assert!(
+                !card.join(skipped).exists(),
+                "non-card entry {skipped} must never be written to the card"
+            );
+        }
         fs::remove_dir_all(&d).ok();
     }
 }

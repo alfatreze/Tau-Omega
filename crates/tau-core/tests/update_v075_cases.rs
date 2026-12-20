@@ -239,11 +239,13 @@ fn case_7_the_release_manifest_says_what_the_sheet_says() {
     let bytes = fs::read(dir.join("tau-compat.json")).unwrap();
     let doc = compat::parse_compat(&bytes).unwrap();
     assert_eq!(doc.meter_settings_version, Some(1));
-    assert_eq!(
-        doc.persist_ids_changed,
-        [10, 15, 16, 20, 21, 22, 23, 27, 28, 29, 30, 33]
-    );
-    assert_eq!(doc.min_omega, "0.6.0");
+    if doc.release == "v0.7.5" {
+        assert_eq!(
+            doc.persist_ids_changed,
+            [10, 15, 16, 20, 21, 22, 23, 27, 28, 29, 30, 33]
+        );
+        assert_eq!(doc.min_omega, "0.6.0");
+    }
     let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     for pkg in raw["packages"].as_array().unwrap() {
         let e = pkg["layout"]

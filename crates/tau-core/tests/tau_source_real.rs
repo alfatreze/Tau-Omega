@@ -11,7 +11,11 @@ fn real_tau_alpha_release_zips_pass_the_marketplace_vetting() {
     let mut checked = 0;
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".zip") || !name.starts_with("alfatreze.TAU_Preview_") {
+        if !name.ends_with(".zip")
+            || !(name.starts_with("alfatreze.TAU_Preview_")
+                || name.starts_with("alfatreze.TAU_0.8.")
+                || name.starts_with("alfatreze.TAU_Diagnostics_0.8."))
+        {
             continue;
         }
         let stem = name.split("_0.").next().unwrap().replace('_', " ");
@@ -30,7 +34,27 @@ fn real_tau_alpha_release_zips_pass_the_marketplace_vetting() {
         assert_eq!(platform.manufacturer, "alfatreze", "{name}");
         assert_eq!(platform.year, 2026, "{name}");
         assert_eq!(preview.firmware_required, "1.1", "{name}");
+        // Package inspection / planning must ignore root LICENSE and NOTICE.md (v0.8.0+).
+        let manifest = tau_core::package::inspect(&e.path()).unwrap();
+        assert!(
+            !manifest
+                .entries
+                .iter()
+                .any(|entry| entry.path == "LICENSE" || entry.path == "NOTICE.md"),
+            "{name}: root LICENSE/NOTICE.md must not be installed to the card"
+        );
+        if name.starts_with("alfatreze.TAU_0.8.") {
+            assert_eq!(platform.name, "Tau Alpha - Music Player", "{name}");
+        }
         checked += 1;
+    }
+    let compat_path = dir.join("tau-compat.json");
+    if compat_path.is_file() {
+        let doc = tau_core::compat::parse_compat(&std::fs::read(&compat_path).unwrap()).unwrap();
+        assert!(
+            tau_core::compat::requirements_unmet(&doc, env!("CARGO_PKG_VERSION")).is_empty(),
+            "current Omega must satisfy v0.8.0 tau-compat.json requirements"
+        );
     }
     eprintln!("vetted {checked} real Tau zips");
 }
