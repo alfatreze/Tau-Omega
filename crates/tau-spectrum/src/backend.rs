@@ -125,6 +125,7 @@ fn incoming(game: &SendGame) -> Result<publish::Incoming> {
         part_order: game.part_order,
         cover: game.cover.as_ref().and_then(unpack),
         replace_cover: game.replace_cover,
+        replace_controls: game.replace_controls,
         controls,
     })
 }
@@ -183,6 +184,7 @@ fn merged(old: &CardFiles, games: &[SendGame], media_dir: &str) -> Result<Merge>
         updated: merged.updated,
         covers_added: merged.covers_added,
         controls_count: merged.controls_count,
+        controls_replaced: merged.controls_replaced,
         notes,
     })
 }
@@ -333,5 +335,9 @@ impl LibraryBackend for SpectrumLibrary {
 
     fn validate_controls(&self, json: &str) -> std::result::Result<String, String> {
         controls::parse_json(json)?.to_canonical_json()
+    }
+
+    fn known_controls(&self, title: &str) -> Option<String> {
+        curated::lookup(title)?.controls.to_canonical_json().ok()
     }
 }

@@ -18,6 +18,10 @@ covers: boolean,
  */
 replace_covers: boolean, 
 /**
+ * Put the plugin's own controls in place of the card's, for games it has some for and the user has not set in Omega.
+ */
+replace_controls: boolean, 
+/**
  * Put a new library over one Omega cannot read, after backing it up.
  */
 replace_unreadable: boolean, };

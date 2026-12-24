@@ -231,6 +231,7 @@ fn another_plugin_scans_converts_and_sends_with_the_same_code() {
         conversions: ConversionSettings::default(),
         covers: true,
         replace_covers: false,
+        replace_controls: false,
         replace_unreadable: false,
     };
     let no_art: Box<publish::Covers> = Box::new(|_: &[String]| Default::default());

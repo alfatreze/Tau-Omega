@@ -21,6 +21,7 @@
     providers: providersOf(get(pluginSettings), pluginId),
     covers: true,
     replace_covers: false,
+    replace_controls: false,
     replace_unreadable: false,
   };
   let plan: PublishPlan | null = null;
@@ -84,6 +85,17 @@
         />
       </div>
     {/if}
+    {#if plugin?.library?.controls_schema}
+      <div class="send-option">
+        <span>Replace controls on the card with Omega's<br /><small>Games without controls always get them. This also changes the ones already there, except your own.</small></span>
+        <ToggleSwitch
+          label="Replace controls on the card with Omega's"
+          checked={options.replace_controls}
+          disabled={sending}
+          on:click={() => (options = { ...options, replace_controls: !options.replace_controls })}
+        />
+      </div>
+    {/if}
     {#if plan?.unreadable || options.replace_unreadable}
       <div class="send-option">
         <span>Replace the library Omega cannot read (it is backed up first)</span>
@@ -104,10 +116,10 @@
           <li>{plural(plan.files.length, 'file')} to copy ({size(plan.bytes_to_write)})</li>
           <li>{plural(plan.covers_added, 'new cover')}</li>
           {#if plan.controls_count > 0}
-            <li>{plural(plan.controls_count, 'game')} with custom controls (v1.2)</li>
+            <li>{plural(plan.controls_count, 'game')} with its own controls{plan.controls_replaced ? `, ${plan.controls_replaced} replaced on the card` : ''}</li>
           {/if}
         </ul>
-        <p class="send-note">Games already on the card stay. Saved controls and system files are not touched.</p>
+        <p class="send-note">Games already on the card stay. Controls you changed on the Pocket itself and system files are not touched.</p>
         {#if plan.files.length}
           <ul class="send-files" aria-label="Files to copy">
             {#each plan.files.slice(0, 50) as file (file.rel_path)}
@@ -137,6 +149,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+  }
+  .send-option small {
+    color: var(--text-muted);
+    font-size: 12px;
   }
   .send-note,
   .send-block {

@@ -8,7 +8,11 @@ export type PublishPlan = {
 /**
  * Send this back to carry the plan out; it changes if anything it was built from changes.
  */
-plan_id: string, games_added: number, games_updated: number, covers_added: number, controls_count: number, files: Array<PublishFile>, bytes_to_write: number, 
+plan_id: string, games_added: number, games_updated: number, covers_added: number, controls_count: number, 
+/**
+ * Games whose controls on the card change to the plugin's own.
+ */
+controls_replaced: number, files: Array<PublishFile>, bytes_to_write: number, 
 /**
  * The card's library files will be rewritten.
  */

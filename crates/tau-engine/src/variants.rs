@@ -1063,6 +1063,9 @@ pub struct PublishOptions {
     /// Replace existing cover pictures on the card when newer/enhanced covers are available.
     #[cfg_attr(feature = "serde", serde(default))]
     pub replace_covers: bool,
+    /// Put the plugin's own controls in place of the card's, for games it has some for and the user has not set in Omega.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub replace_controls: bool,
     /// Put a new library over one Omega cannot read, after backing it up.
     pub replace_unreadable: bool,
 }
@@ -1119,6 +1122,9 @@ pub struct PublishPlan {
     pub games_updated: u32,
     pub covers_added: u32,
     pub controls_count: u32,
+    /// Games whose controls on the card change to the plugin's own.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub controls_replaced: u32,
     pub files: Vec<PublishFile>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes_to_write: u64,

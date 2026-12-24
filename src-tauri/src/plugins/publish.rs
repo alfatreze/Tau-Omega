@@ -279,6 +279,7 @@ fn prepare(
             cover: None,
             replace_cover: options.replace_covers,
             controls_json: game.controls_json.clone(),
+            replace_controls: options.replace_controls,
         });
     }
     let mut from_screens = 0;
@@ -383,6 +384,7 @@ fn prepare(
             games_updated: merged.updated,
             covers_added: merged.covers_added,
             controls_count: merged.controls_count,
+            controls_replaced: merged.controls_replaced,
             files,
             bytes_to_write,
             writes_library: !merged.files.is_empty(),

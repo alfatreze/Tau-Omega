@@ -9,6 +9,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { platformFallbackArt } from './platformArt';
 import corePlugins from './generated/corePlugins.json';
+import { makePresetControls } from './spectrumControls';
 import type { CompareRow, CoreFacts, FactState, FactValue } from './types';
 
 const CARD = '/Volumes/Pocket';
@@ -186,9 +187,10 @@ const mockSpectrumPlan = (options: import('./generated').PublishOptions): import
   const unreadable = mode === 'unreadable';
   const blocked = unreadable && !options.replace_unreadable;
   return {
-    plan_id: `plan-${options.covers}-${options.replace_unreadable}${options.replace_covers ? '-replace' : ''}`,
+    plan_id: `plan-${options.covers}-${options.replace_unreadable}${options.replace_covers ? '-replace' : ''}${options.replace_controls ? '-controls' : ''}`,
     games_added: 1, games_updated: 1, covers_added: options.covers ? 2 : 0,
-    controls_count: Object.keys(mockSpectrumControls).length,
+    controls_count: Object.keys(mockSpectrumControls).length || (options.replace_controls ? 1 : 0),
+    controls_replaced: options.replace_controls ? 1 : 0,
     files: [
       { rel_path: 'Assets/spectrumdeck/common/Games/Manic Miner [0badcafe].tzx', title: 'Manic Miner', bytes: 49152, copy_only: false },
       { rel_path: 'Assets/spectrumdeck/common/Games/Atic Atac [1badcafe].trd', title: 'Atic Atac', bytes: 655360, copy_only: true },
@@ -2027,6 +2029,7 @@ const handlers: Record<string, (args: any) => unknown> = {
     return offline ? { asked: 0, found: 0, remaining: 2, problem: 'Could not reach the service. Are you offline?' } : { asked: 2, found: 1, remaining: 0, problem: null };
   },
   plugin_set_preferred: (a) => { mockSpectrumChoice = a.sha256 ? { gameId: String(a.gameId), sha256: String(a.sha256) } : null; },
+  plugin_known_controls: (a) => (a.title === 'Atic Atac' ? JSON.stringify(makePresetControls('qaop_space')) : null),
   plugin_set_controls: (a) => {
     const id = String(a.gameId);
     if (a.controlsJson) mockSpectrumControls[id] = String(a.controlsJson);

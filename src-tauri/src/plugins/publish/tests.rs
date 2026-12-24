@@ -135,6 +135,7 @@ fn options(replace_unreadable: bool) -> PublishOptions {
         conversions: ConversionSettings::default(),
         covers: true,
         replace_covers: false,
+        replace_controls: false,
         replace_unreadable,
     }
 }
@@ -539,6 +540,37 @@ fn sends_and_preserves_ctl1_controls() {
 }
 
 #[test]
+fn built_in_controls_replace_the_cards_only_when_asked_and_never_the_users_own() {
+    let rig = Rig::new("publish-known-controls");
+    rig.add("Manic Miner.tap", b"manic-tape");
+    let view = refresh(&rig.store, &spectrum(), Some(&rig.card), &rig.converted(), &ConversionSettings::default(), &[]).unwrap();
+    let gid = &view.games[0].game_id;
+    let mine = tau_spectrum::controls::preset_cursor().to_canonical_json().unwrap();
+    rig.store.plugin_set_controls(PLUGIN, gid, Some(&mine)).unwrap();
+    rig.send(false, &rig.plan(false).plan_id).unwrap();
+
+    let no_covers: Box<Covers> = Box::new(|_: &[String]| Default::default());
+    let planned = |replace_controls| {
+        let options = PublishOptions { replace_controls, ..options(false) };
+        plan(&rig.store, &spectrum(), &rig.card, &options, &no_covers, &rig.converted()).unwrap()
+    };
+    // Set in Omega: the user's word holds either way.
+    assert_eq!(planned(true).controls_replaced, 0);
+    rig.store.plugin_set_controls(PLUGIN, gid, None).unwrap();
+    // Only on the card now: kept, unless asked.
+    let kept = planned(false);
+    assert!(!kept.writes_library);
+    assert_eq!(kept.controls_replaced, 0);
+    let replaced = planned(true);
+    assert!(replaced.writes_library);
+    assert_eq!((replaced.controls_replaced, replaced.files.len()), (1, 0));
+
+    let known = spectrum().backend.known_controls("Manic Miner").unwrap();
+    assert_ne!(known, mine);
+    assert!(spectrum().backend.known_controls("Homebrew Test").is_none());
+}
+
+#[test]
 fn replace_covers_updates_existing_card_artwork_when_enabled() {
     let rig = Rig::new("publish-replace-covers");
     rig.add("Jet Pac.tap", b"jetpac-tape");
@@ -556,6 +588,7 @@ fn replace_covers_updates_existing_card_artwork_when_enabled() {
     });
     let opts_keep = PublishOptions {
         replace_covers: false,
+        replace_controls: false,
         ..options(false)
     };
     let p_keep = plan(
@@ -571,6 +604,7 @@ fn replace_covers_updates_existing_card_artwork_when_enabled() {
 
     let opts_replace = PublishOptions {
         replace_covers: true,
+        replace_controls: false,
         ..options(false)
     };
     let p_rep = plan(
@@ -810,6 +844,7 @@ fn live_sync_card_from_env() {
         conversions: ConversionSettings::default(),
         covers: true,
         replace_covers: false,
+        replace_controls: false,
         replace_unreadable: false,
     };
     let planned = plan(&store, &plugin, &card, &opts, &covers, &converted).expect("plan failed");

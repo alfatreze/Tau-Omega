@@ -296,6 +296,7 @@ fn merge_preserves_updates_and_reindexes_ctl1_on_resort() {
         part_order: None,
         cover: None,
         replace_cover: false,
+        replace_controls: false,
         controls: None,
     };
     let incoming_earlier = Incoming {
@@ -312,6 +313,7 @@ fn merge_preserves_updates_and_reindexes_ctl1_on_resort() {
         part_order: None,
         cover: None,
         replace_cover: false,
+        replace_controls: false,
         controls: Some(controls::preset_kempston()),
     };
 

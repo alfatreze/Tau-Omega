@@ -366,6 +366,8 @@ export const pluginMetadataLookup = (pluginId: string, providerId: string) =>
   invoke<import('./generated').LookupReport>('plugin_metadata_lookup', { pluginId, providerId });
 export const pluginSetPreferred = (pluginId: string, gameId: string, sha256: string | null) =>
   invoke<void>('plugin_set_preferred', { pluginId, gameId, sha256 });
+/** The controls the plugin itself has for a game of this title, or null. */
+export const pluginKnownControls = (pluginId: string, title: string) => invoke<string | null>('plugin_known_controls', { pluginId, title });
 export const pluginSetControls = (pluginId: string, gameId: string, controlsJson: string | null) =>
   invoke<void>('plugin_set_controls', { pluginId, gameId, controlsJson });
 export const pluginPublishPlan = (pluginId: string, card: string, options: import('./generated').PublishOptions) =>

@@ -26,6 +26,8 @@
   export let gameTitle: string;
   export let savedJson: string | null = null;
   export let cardJson: string | null = null;
+  /** The controls that come with Omega for this game, if any. */
+  export let knownJson: string | null = null;
   export let busy = false;
   export let error = '';
   export let onSave: (controlsJson: string | null) => Promise<void>;
@@ -39,10 +41,12 @@
     ? 'omega'
     : parseControls(cardJson)
       ? 'card'
-      : 'default';
+      : parseControls(knownJson)
+        ? 'known'
+        : 'default';
 
   let draft: GameControls = cloneControls(
-    parseControls(savedJson) ?? parseControls(cardJson) ?? makePresetControls('kempston'),
+    parseControls(savedJson) ?? parseControls(cardJson) ?? parseControls(knownJson) ?? makePresetControls('kempston'),
   );
   activeScheme = Math.min(draft.defaultScheme, Math.max(0, draft.schemes.length - 1));
 
@@ -59,6 +63,15 @@
   function syncRadial(nextRows: typeof radialRows) {
     radialRows = nextRows;
     draft = { ...draft, radial: nextRows.map((r) => ({ label: r.label, bind: { ...r.bind } })) };
+  }
+
+  $: known = parseControls(knownJson);
+  $: isKnown = !!known && JSON.stringify(draft) === JSON.stringify(cloneControls(known));
+  function useKnown() {
+    if (!known) return;
+    draft = cloneControls(known);
+    activeScheme = Math.min(draft.defaultScheme, Math.max(0, draft.schemes.length - 1));
+    radialRows = paddedRadial();
   }
 
   function applyPreset(id: PresetId) {
@@ -182,7 +195,7 @@
 
 <Modal
   size="xl"
-  eyebrow="SpectrumDeck v1.2 (CTL1)"
+  eyebrow="SPECTRUMDECK"
   title={`Controls — ${gameTitle}`}
   {busy}
   closeLabel="Cancel"
@@ -192,16 +205,22 @@
     <div class="ctl-banner">
       <div class="ctl-banner-text">
         {#if initialSource === 'omega'}
-          <Badge tone="accent">Saved in Tau Omega</Badge>
-          <span>Sent to SD card in <code>index.bin</code> (<code>CTL1</code>) on the next send.</span>
+          <Badge tone="accent">Your own</Badge>
+          <span>They go to the card the next time you send games.</span>
         {:else if initialSource === 'card'}
-          <Badge tone="info">Inherited from card</Badge>
-          <span>Loaded from the card’s current <code>CTL1</code> block. Saving stores an override in Omega.</span>
+          <Badge tone="info">From the card</Badge>
+          <span>These are on the card now. Save them to make them your own.</span>
+        {:else if initialSource === 'known'}
+          <Badge tone="info">Come with Omega</Badge>
+          <span>Omega knows this game. These go to the card unless you change them.</span>
         {:else}
-          <Badge>No custom mapping</Badge>
-          <span>Starting from the Kempston preset. Save to include this game in <code>CTL1</code>.</span>
+          <Badge>None yet</Badge>
+          <span>This starts from Kempston joystick controls. Save to use them for this game.</span>
         {/if}
       </div>
+      {#if known && !isKnown}
+        <Button variant="secondary" size="xs" disabled={busy} on:click={useKnown}>Use Omega's controls for this game</Button>
+      {/if}
     </div>
 
     <div class="ctl-presets">
@@ -252,7 +271,7 @@
 
         <div class="ctl-scheme-meta">
           <label class="ctl-field">
-            <span>Scheme name <small>({nameBytes}/11 B)</small></span>
+            <span>Scheme name <small>({nameBytes} of 11)</small></span>
             <Input
               size="xs"
               maxlength={11}
@@ -637,7 +656,7 @@
   <svelte:fragment slot="footer">
     {#if savedJson}
       <Button variant="ghost" size="sm" disabled={busy} on:click={clearOverride}>
-        Clear custom mapping
+        Remove my controls
       </Button>
     {/if}
     <Button variant="primary" size="sm" disabled={busy || !!validationError} on:click={save}>

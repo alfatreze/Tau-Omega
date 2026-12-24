@@ -36,6 +36,7 @@ fn incoming(n: u8, title: &str, extension: &str) -> Incoming {
         part_order: None,
         cover: Some(tile_from_rgb(4, 4, &[n; 48]).unwrap()),
         replace_cover: false,
+        replace_controls: false,
         controls: None,
     }
 }
@@ -172,6 +173,7 @@ fn replace_cover_updates_existing_tile_when_requested() {
     let keep = Incoming {
         cover: Some(replacement_tile.clone()),
         replace_cover: false,
+        replace_controls: false,
         ..incoming(1, "Miner", "tap")
     };
     let m_keep = merge(Some((m1.catalog.clone(), m1.artwork.clone())), &[keep]).unwrap();
@@ -181,6 +183,7 @@ fn replace_cover_updates_existing_tile_when_requested() {
     let replace = Incoming {
         cover: Some(replacement_tile.clone()),
         replace_cover: true,
+        replace_controls: false,
         ..incoming(1, "Miner", "tap")
     };
     let m_rep = merge(Some((m1.catalog, m1.artwork)), &[replace]).unwrap();

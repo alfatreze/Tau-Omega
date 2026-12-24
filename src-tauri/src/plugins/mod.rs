@@ -380,6 +380,12 @@ pub fn plugin_set_controls(
         .map_err(failed)
 }
 
+/// The controls the plugin itself has for a game of this title, or nothing.
+#[tauri::command(async)]
+pub fn plugin_known_controls(plugin_id: String, title: String) -> Result<Option<String>, TauError> {
+    Ok(plugin(&plugin_id)?.backend.known_controls(&title))
+}
+
 /// What sending the library to the card would do. Writes nothing to the card.
 #[tauri::command(async)]
 pub fn plugin_publish_plan(

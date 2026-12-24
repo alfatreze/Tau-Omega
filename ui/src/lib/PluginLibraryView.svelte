@@ -17,6 +17,7 @@
     pluginGameCovers,
     pluginLibraryRefresh,
     pluginMetadataLookup,
+    pluginKnownControls,
     pluginSetControls,
     pluginSetPreferred,
   } from './tau-api';
@@ -32,6 +33,7 @@
   let pulling = false;
   let dismissedCardPullKey = '';
   let editingControls: GameView | null = null;
+  let knownControls: string | null = null;
   $: cardPullKey =
     card && library?.card.state === 'present' && library.card.only_on_card > 0
       ? `${card}:${library.card.only_on_card}`
@@ -101,6 +103,12 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  async function editControls(game: GameView) {
+    controlsError = '';
+    knownControls = await pluginKnownControls(pluginId, game.title).catch(() => null);
+    editingControls = game;
   }
 
   async function saveControls(gameId: string, controlsJson: string | null) {
@@ -277,7 +285,7 @@
                 {#if supportsControls}
                   {@const ctl = controlsOf(game)}
                   {#if ctl}
-                    <Badge tone={game.controls_json ? 'info' : 'neutral'} title={game.controls_json ? 'Custom controls saved in Omega' : 'Controls read from card'}>
+                    <Badge tone={game.controls_json ? 'info' : 'neutral'} title={game.controls_json ? 'Your own controls' : 'The controls on the card'}>
                       {schemeBadge(ctl)}
                     </Badge>
                   {/if}
@@ -317,9 +325,9 @@
                 <span class="spec-note">
                   {#if supportsControls}
                     {#if ctl}
-                      Controls: <strong>{summarizeControls(ctl)}</strong> ({game.controls_json ? 'saved in Omega' : 'on card'})
+                      Controls: <strong>{summarizeControls(ctl)}</strong> ({game.controls_json ? 'your own' : 'on the card'})
                     {:else}
-                      Controls: default (not customized)
+                      Controls: none set. Games Omega knows get theirs when you send.
                     {/if}
                   {/if}
                 </span>
@@ -341,7 +349,7 @@
                       size="xs"
                       ariaLabel={`Edit controls for ${game.title}`}
                       disabled={loading}
-                      on:click={() => { controlsError = ''; editingControls = game; }}
+                      on:click={() => editControls(game)}
                     >
                       <Icon name="game-controller" size={14} /> Controls…
                     </Button>
@@ -385,6 +393,7 @@
     gameTitle={editingControls.title}
     savedJson={editingControls.controls_json}
     cardJson={editingControls.card_controls_json}
+    knownJson={knownControls}
     busy={savingControls}
     error={controlsError}
     onSave={(json) => saveControls(editingControls!.game_id, json)}

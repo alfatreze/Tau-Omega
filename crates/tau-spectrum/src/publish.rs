@@ -61,6 +61,8 @@ pub struct Incoming {
     pub cover: Option<Tile>,
     pub replace_cover: bool,
     pub controls: Option<GameControls>,
+    /// Without `controls`, the built-in ones for this title take the place of the card's.
+    pub replace_controls: bool,
 }
 
 /// A file the card must hold afterwards.
@@ -87,6 +89,8 @@ pub struct Merged {
     pub covers_dropped: u32,
     /// Total games carrying `CTL1` control mappings in `catalog`.
     pub controls_count: u32,
+    /// Games whose controls were changed to the built-in ones.
+    pub controls_replaced: u32,
 }
 
 /// A file name the Pocket's browser and the core can both show: plain ASCII, no path characters.
@@ -176,6 +180,7 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
     let before = catalog.clone();
     let mut media: BTreeMap<[u8; 32], Media> = BTreeMap::new();
     let (mut added, mut covers_added, mut covers_dropped) = (0, 0, 0);
+    let mut controls_replaced = 0;
     let mut touched = BTreeSet::new();
     let mut part_orders: BTreeMap<[u8; 32], u32> = BTreeMap::new();
     for item in incoming {
@@ -359,10 +364,14 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
             if game.controls.as_ref() != Some(&canonical) {
                 game.controls = Some(canonical);
             }
-        } else if game.controls.is_none()
+        } else if (game.controls.is_none() || item.replace_controls)
             && let Some(entry) = curated_hit
         {
-            game.controls = Some(entry.controls.canonicalize().map_err(crate::Error)?);
+            let known = Some(entry.controls.canonicalize().map_err(crate::Error)?);
+            if game.controls.is_some() && game.controls != known {
+                controls_replaced += 1;
+            }
+            game.controls = known;
         }
         touched.insert(game.id);
     }
@@ -427,5 +436,6 @@ pub fn merge(card: Option<(Catalog, Option<Artwork>)>, incoming: &[Incoming]) ->
         covers_added,
         covers_dropped,
         controls_count,
+        controls_replaced,
     })
 }

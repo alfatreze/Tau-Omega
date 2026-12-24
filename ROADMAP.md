@@ -17,8 +17,9 @@ Experimental channel.
    real saves have been tried both ways.
 5. **Finish the library. Built 2026-12-24 (D-044):** past imports with undo, a system for a file a scan did not list, discs kept together and
    sent together, a BIOS checklist on the Card page. Left: copying or moving a disc made of several files during an import.
-6. **Spectrum controls:** GitHub issue 7: the full controls list (its ODbL licence asks for attribution; bundling it needs the owner's yes),
-   "fill missing" and "replace all", updating one game again.
+6. **Spectrum controls** (GitHub issue 7). Built 2026-12-24: replacing the card's controls when sending (missing ones were always filled),
+   and going back to Omega's for one game. **Waits for the owner's yes:** bundling the full list of 4,813 titles, whose ODbL licence asks for
+   attribution.
 
 Installer signing stays parked. The blocks below are older; what they list as open and is not above is not scheduled.
 

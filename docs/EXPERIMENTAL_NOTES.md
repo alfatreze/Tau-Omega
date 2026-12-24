@@ -14,6 +14,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Import a mixed folder: Tau Omega sorts it, says why, shows the plan first and can undo it.
 - Game Bub and DSpico cards alongside the Analogue Pocket.
 - ZX Spectrum games through SpectrumDeck: tapes converted when needed, covers, and on-screen controls for the classics.
+- Spectrum controls that come with Omega can be used for one game again, or replace the ones on the card when you send. Your own are kept.
 - Patch games (IPS, BPS, UPS and more) into a new file. The original stays as it is.
 - Choose games while the card is not plugged in, and send them when it is.
 - Compare cores in the Marketplace, and give Jotego arcade cores readable names on the Pocket.
@@ -38,4 +39,4 @@ Edit this in the same commit as the change it describes; each build publishes it
 - The installers are not code-signed, so macOS and Windows warn when you first open the app.
 - Discs made of several files (such as CUE and BIN) can only be left in place when importing, not copied or moved.
 - Converted Spectrum tapes have not all been tried on a real Pocket. They are marked as untested.
-- Automatic Spectrum controls cover a built-in set of classics only.
+- Automatic Spectrum controls cover a built-in set of classics only, not the full list of about 4,800 games.

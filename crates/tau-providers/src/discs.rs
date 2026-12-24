@@ -40,6 +40,13 @@ pub struct DiscPart {
 
 /// The files `rel` (a `.cue` or `.gdi` under `root`) needs that are there. Paths that leave `root` are not followed.
 pub fn parts_of(root: &Path, rel: &str) -> Vec<DiscPart> {
+    parts_with(root, rel, &mut Folders::new())
+}
+
+/// The names in each folder looked at, so one is read once however many tracks and discs it holds.
+type Folders = BTreeMap<String, Vec<String>>;
+
+fn parts_with(root: &Path, rel: &str, folders: &mut Folders) -> Vec<DiscPart> {
     let extension = filetypes::extension_of(rel);
     if !matches!(extension.as_str(), "cue" | "gdi") {
         return Vec::new();
@@ -66,7 +73,7 @@ pub fn parts_of(root: &Path, rel: &str) -> Vec<DiscPart> {
         } else {
             format!("{folder}/{name}")
         };
-        let Some((rel_path, bytes)) = on_disk(root, &part) else {
+        let Some((rel_path, bytes)) = on_disk(root, &part, folders) else {
             continue;
         };
         if rel_path != rel && !out.iter().any(|p| p.rel_path == rel_path) {
@@ -80,24 +87,30 @@ pub fn parts_of(root: &Path, rel: &str) -> Vec<DiscPart> {
 }
 
 /// The file as the disk spells it: a cue often differs from its tracks in capitals.
-fn on_disk(root: &Path, rel: &str) -> Option<(String, u64)> {
+fn on_disk(root: &Path, rel: &str, folders: &mut Folders) -> Option<(String, u64)> {
     let (folder, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-    let entry = fs::read_dir(root.join(folder)).ok()?.flatten().find(|e| {
-        let found = e.file_name().to_string_lossy().into_owned();
-        found == name || found.to_lowercase() == name.to_lowercase()
-    })?;
-    let meta = fs::symlink_metadata(entry.path())
+    let names = folders.entry(folder.to_string()).or_insert_with(|| {
+        fs::read_dir(root.join(folder))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    let lower = name.to_lowercase();
+    let found = names
+        .iter()
+        .find(|n| *n == name)
+        .or_else(|| names.iter().find(|n| n.to_lowercase() == lower))?;
+    let rel = if folder.is_empty() {
+        found.clone()
+    } else {
+        format!("{folder}/{found}")
+    };
+    let meta = fs::symlink_metadata(root.join(&rel))
         .ok()
         .filter(|m| m.is_file())?;
-    let found = entry.file_name().to_string_lossy().into_owned();
-    Some((
-        if folder.is_empty() {
-            found
-        } else {
-            format!("{folder}/{found}")
-        },
-        meta.len(),
-    ))
+    Some((rel, meta.len()))
 }
 
 /// Every disc among these files, by the path of the file that names its parts.
@@ -105,7 +118,8 @@ pub fn sets<'a>(
     root: &Path,
     rels: impl Iterator<Item = &'a str>,
 ) -> BTreeMap<String, Vec<DiscPart>> {
-    rels.map(|rel| (rel.to_string(), parts_of(root, rel)))
+    let mut folders = Folders::new();
+    rels.map(|rel| (rel.to_string(), parts_with(root, rel, &mut folders)))
         .filter(|(_, parts)| !parts.is_empty())
         .collect()
 }

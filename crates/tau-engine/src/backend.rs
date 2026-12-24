@@ -60,6 +60,8 @@ pub struct SendGame {
     pub cover: Option<Cover>,
     pub replace_cover: bool,
     pub controls_json: Option<String>,
+    /// Without `controls_json`, the plugin's own controls for this game take the place of the card's.
+    pub replace_controls: bool,
 }
 
 /// A game file the card must hold afterwards.
@@ -84,6 +86,8 @@ pub struct Merge {
     pub covers_added: u32,
     /// Total games carrying per-game control mappings in the written index, when supported.
     pub controls_count: u32,
+    /// Games whose controls on the card change to the plugin's own.
+    pub controls_replaced: u32,
     /// Anything the user should know before agreeing.
     pub notes: Vec<String>,
 }
@@ -159,5 +163,10 @@ pub trait LibraryBackend: Send + Sync {
     /// Validates and canonicalizes a per-game control mapping JSON string.
     fn validate_controls(&self, _json: &str) -> Result<String, String> {
         Err("this plugin does not support custom controls".into())
+    }
+
+    /// The controls the plugin itself has for a game of this title, as canonical JSON.
+    fn known_controls(&self, _title: &str) -> Option<String> {
+        None
     }
 }
