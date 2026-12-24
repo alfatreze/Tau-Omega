@@ -82,8 +82,8 @@
     'Search all Zelda games and add to my Analogue Pocket',
     'What metroidvania games do I have?',
     'Create a Smart Collection for Mario',
-    'Run auto-enrichers for missing metadata and art',
-    'Inspect Safe Trash Quarantine',
+    'Fill in missing covers and details',
+    'Show what is in the Trash',
   ];
 
   let config: BitConfig | null = null;
@@ -246,12 +246,12 @@
     switch (plan.kind) {
       case 'search_only':
         return plan.matched_games.length > 0
-          ? ['Run auto-enrichers for missing art', 'Search all Zelda games']
-          : ['Run auto-enrichers for missing art', 'Inspect Safe Trash Quarantine'];
+          ? ['Fill in missing covers and details', 'Search all Zelda games']
+          : ['Fill in missing covers and details', 'Show what is in the Trash'];
       case 'add_to_card':
         return [
           q ? `Create a Smart Collection for ${q}` : 'Create a Smart Collection',
-          'Run auto-enrichers for missing art',
+          'Fill in missing covers and details',
         ];
       case 'create_collection':
         return [
@@ -259,10 +259,10 @@
           'Search all Zelda games',
         ];
       case 'run_enrichers':
-        return ['What metroidvania games do I have?', 'Inspect Safe Trash Quarantine'];
+        return ['What metroidvania games do I have?', 'Show what is in the Trash'];
       case 'inspect_trash':
         return [
-          'Run auto-enrichers for missing art',
+          'Fill in missing covers and details',
           'Search all Zelda games and add to my Analogue Pocket',
         ];
       case 'compare_cores':
@@ -770,7 +770,7 @@
         (t) => ({
           ...t,
           actionBusy: false,
-          actionStatus: 'Auto-Enrichers finished updating library metadata & artwork.',
+          actionStatus: 'Covers and details are filled in.',
         }),
         true,
       );
@@ -893,8 +893,8 @@
           variant="ghost"
           size="xs"
           iconOnly
-          title="Configure Bit AI providers"
-          ariaLabel="Configure Bit AI providers"
+          title="Bit settings"
+          ariaLabel="Bit settings"
           on:click={openBitSettings}
         >
           <Icon name="gear" size={15} />
@@ -978,7 +978,7 @@
             </button>
             <h3>Ask Bit to find games or prep your handheld</h3>
             <p>
-              Search your vault, inspect missing cores on your card, review alternatives, and confirm changes safely.
+              Bit can search your library, find cores your card is missing, and prepare a list of changes. Nothing changes until you confirm.
             </p>
           </div>
 
@@ -1097,7 +1097,7 @@
                             <div class="bd-check-label">
                               <span class="bd-plat-name">{mc.platform_name}</span>
                               {#if mc.affected_game_count > 0}
-                                <span class="bd-muted">({mc.affected_game_count} in vault)</span>
+                                <span class="bd-muted">({mc.affected_game_count} in your library)</span>
                               {/if}
                             </div>
                           {/if}
@@ -1396,8 +1396,8 @@
                 <section class="bd-card">
                   <div class="bd-card-head">
                     <div>
-                      <strong>Auto-Enrichers</strong>
-                      <p class="bd-card-sub">{plan.enricher_summary ?? 'Ready to enrich metadata and artwork.'}</p>
+                      <strong>Covers and details</strong>
+                      <p class="bd-card-sub">{plan.enricher_summary ?? 'Ready to look for missing covers and details.'}</p>
                     </div>
                   </div>
                   <div class="bd-card-actions">
@@ -1408,7 +1408,7 @@
                       on:click={() => confirmRunEnrichers(turn)}
                     >
                       <Icon name="sparkle" size={14} />
-                      {turn.actionBusy ? 'Enriching...' : 'Run Auto-Enrichers now'}
+                      {turn.actionBusy ? 'Filling in…' : 'Fill in now'}
                     </Button>
                   </div>
                 </section>
@@ -1418,8 +1418,8 @@
                 <section class="bd-card">
                   <div class="bd-card-head">
                     <div>
-                      <strong>Safe Trash Quarantine</strong>
-                      <p class="bd-card-sub">{plan.trash_count ?? 0} quarantined item(s).</p>
+                      <strong>Trash</strong>
+                      <p class="bd-card-sub">{plan.trash_count ?? 0} {plan.trash_count === 1 ? 'file' : 'files'} in the Trash.</p>
                     </div>
                   </div>
                   <div class="bd-card-actions">
@@ -1432,7 +1432,7 @@
                       }}
                     >
                       <Icon name="trash" size={14} />
-                      Open Quarantine in Library
+                      Open the Trash
                     </Button>
                   </div>
                 </section>

@@ -252,7 +252,7 @@ pub fn bit_chat(
 
     if last_user_text.is_empty() {
         return Ok(BitChatResponse {
-            reply: "Ask me to search your library, prepare games for your Analogue Pocket or Game Bub, create a Smart Collection, or inspect Safe Trash.".to_string(),
+            reply: "Ask me to find games, get them ready for your Analogue Pocket or Game Bub, make a collection, or show the Trash.".to_string(),
             used_provider: BitProviderKind::Offline,
             used_model: "built-in".to_string(),
             fell_back_offline: false,
@@ -513,16 +513,16 @@ fn build_action_plan(
             let trash = state.store.trash_list(None).map_err(map_host_err)?;
             let count = trash.len() as u32;
             let msg = if count == 0 {
-                "Your Safe Trash Quarantine is currently empty.".to_string()
+                "The Trash is empty.".to_string()
             } else {
                 format!(
-                    "There are {count} item(s) held in Safe Trash Quarantine ready to restore or permanently purge."
+                    "The Trash holds {count} file(s). You can restore them or delete them for good."
                 )
             };
             Ok((
                 Some(BitActionPlan {
                     kind: BitActionKind::InspectTrash,
-                    summary: format!("Inspect Safe Trash Quarantine ({count} items)"),
+                    summary: format!("Show the Trash ({count} files)"),
                     query: String::new(),
                     target_card_id: None,
                     target_card_label: None,
@@ -542,13 +542,13 @@ fn build_action_plan(
         }
         BitActionKind::RunEnrichers => {
             let summary = format!(
-                "{} indexed library item(s) ready for metadata, artwork, and boxart enrichment.",
+                "{} file(s) in your library to look up.",
                 all_items.len()
             );
             Ok((
                 Some(BitActionPlan {
                     kind: BitActionKind::RunEnrichers,
-                    summary: "Run Auto-Enrichers across library".to_string(),
+                    summary: "Fill in missing covers and details".to_string(),
                     query: String::new(),
                     target_card_id: None,
                     target_card_label: None,
@@ -563,7 +563,7 @@ fn build_action_plan(
                     compare_platform_name: None,
                     warnings: Vec::new(),
                 }),
-                format!("Ready to run Auto-Enrichers. {summary}"),
+                format!("Ready to fill in covers and details. {summary}"),
             ))
         }
         BitActionKind::CreateCollection => {
@@ -595,7 +595,7 @@ fn build_action_plan(
                 include_mods: intent.include_mods,
             };
             let reply = if matches.is_empty() {
-                format!("Prepared Smart Collection \"{name}\", though 0 existing vault items match right now.")
+                format!("Prepared Smart Collection \"{name}\", but nothing in your library matches it yet.")
             } else {
                 format!(
                     "Prepared {} collection \"{name}\" matching {} item(s) in your library. Confirm below to save it.",
@@ -689,7 +689,7 @@ fn build_action_plan(
                     "No Analogue Pocket, Game Bub, or DSpico SD card is currently selected or bound. Connect a card or bind one in Cards & Targets to check cores and copy games.".to_string(),
                 ];
                 if count == 0 {
-                    warnings.push(format!("No vault titles matched \"{}\".", intent.query));
+                    warnings.push(format!("Nothing in your library matches \"{}\".", intent.query));
                 }
                 return Ok((
                     Some(BitActionPlan {
@@ -1456,7 +1456,7 @@ fn summarize_library(items: &[VaultItemRecord]) -> String {
         .map(|(k, v)| format!("{k}:{v}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("{} total vault ROMs ({})", items.len(), plat_summary)
+    format!("{} files in the library ({})", items.len(), plat_summary)
 }
 
 fn summarize_targets(

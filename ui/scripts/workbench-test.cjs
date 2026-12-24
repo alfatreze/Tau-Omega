@@ -340,14 +340,14 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
   // --- narrow windows: a menu instead of a vanishing sidebar ---------------------------
   await fresh(); await p.setViewportSize({ width: 720, height: 450 }); await p.waitForTimeout(400);
-  assert.equal(await p.locator('#sidebar').isVisible(), false); assert.equal(await p.getByRole('button', { name: 'Menu' }).isVisible(), true); ok('at 200% zoom the sidebar is replaced by a Menu button');
-  await p.getByRole('button', { name: 'Menu' }).click(); await p.waitForTimeout(300);
+  assert.equal(await p.locator('#sidebar').isVisible(), false); assert.equal(await p.getByRole('button', { name: 'Menu', exact: true }).isVisible(), true); ok('at 200% zoom the sidebar is replaced by a Menu button');
+  await p.getByRole('button', { name: 'Menu', exact: true }).click(); await p.waitForTimeout(300);
   assert.equal(await p.locator('#sidebar').isVisible(), true); assert.equal(await p.evaluate(() => !!document.activeElement?.closest('#sidebar')), true); ok('the menu opens with focus inside it');
   for (let i = 0; i < 20; i++) await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(() => !!document.activeElement?.closest('#sidebar')), true); ok('Tab stays inside the open menu');
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   assert.equal(await p.locator('#sidebar').isVisible(), false); assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Menu'); ok('Escape closes it and returns focus to the Menu button');
-  await p.getByRole('button', { name: 'Menu' }).click(); await p.locator('#sidebar nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(400);
+  await p.getByRole('button', { name: 'Menu', exact: true }).click(); await p.locator('#sidebar nav .nav-group', { hasText: 'Cores' }).click(); await p.waitForTimeout(400);
   assert.equal(await p.locator('#sidebar').isVisible(), false); assert.match(await text(p.locator('main')), /Cores|grouped like the openFPGA Library/); ok('choosing a page closes the menu and shows it');
   await p.setViewportSize({ width: 1440, height: 900 });
 

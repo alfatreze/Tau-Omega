@@ -102,7 +102,7 @@
   $: if (card !== jtCheckedFor) { jtCheckedFor = card; jtDrift = null; if (card) void checkJotegoDrift(); }
   const JT_EXAMPLES: Record<string, string> = { jtbiocom: 'Bionic Commando', jtkicker: 'Kicker', jtcps1: 'Capcom CPS1' };
   $: jtSampleSlug = jtDrift?.sample_slugs?.[0] ?? '';
-  $: jtShowBanner = !!card && !!jtDrift && jtDrift.stock_count > 0 && !jtDrift.external_manager_detected && jtDismissed !== card;
+  $: jtShowBanner = !!card && !!jtDrift && jtDrift.stock_count > 0 && !jtDrift.external_manager_detected && jtDismissed !== card && !$coresSelection.core;
 
   $: detail = unified?.detail ?? null;
   $: files = unified?.files ?? null;
@@ -577,7 +577,7 @@
     <div class="jt-banner" role="status" data-testid="jt-banner">
       <Icon name="info" size={16} />
       <span>
-        <strong>{plural(jtDrift.stock_count, 'Jotego core')} {jtDrift.stock_count === 1 ? 'is' : 'are'} using raw slugs</strong>{#if jtSampleSlug} (e.g. <code>{jtSampleSlug}</code>{#if JT_EXAMPLES[jtSampleSlug]} <Icon name="arrow-right" size={12} /> {JT_EXAMPLES[jtSampleSlug]}{/if}){/if}. Review and give them clean game names on the Pocket menu.
+        <strong>{plural(jtDrift.stock_count, 'Jotego core')} {jtDrift.stock_count === 1 ? 'is' : 'are'} showing code names</strong>{#if jtSampleSlug}{' '}(such as <code>{jtSampleSlug}</code>{#if JT_EXAMPLES[jtSampleSlug]} <Icon name="arrow-right" size={12} /> {JT_EXAMPLES[jtSampleSlug]}{/if}){/if}. Give them their game’s name in the Pocket menu.
       </span>
       <Button variant="primary" size="xs" on:click={() => (showJotegoRename = true)}>Review &amp; rename</Button>
       <Button variant="ghost" size="xs" on:click={() => (jtDismissed = card)}>Dismiss</Button>

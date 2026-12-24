@@ -216,7 +216,7 @@ function contrastRatio(rgb1, rgb2) {
   await p.waitForTimeout(150);
   await p.getByRole('tabpanel').locator('.cf-row').first().locator('.cf-row-main').click();
   await p.waitForTimeout(300);
-  assert.match(await p.locator('.gv').innerText(), /About & Metadata/i);
+  assert.match(await p.locator('.gv').innerText(), /About this game/i);
   const gvHeadingContrast = await p.evaluate(() => {
     const h = document.querySelector('.gv-title');
     return { bg: getComputedStyle(document.body).backgroundColor, fg: h ? getComputedStyle(h).color : '' };

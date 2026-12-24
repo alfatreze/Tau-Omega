@@ -464,7 +464,7 @@ const SEED_LIBRARY_SOURCES: import('./generated').LibrarySourceConfig[] = [
   {
     id: 'local-default',
     kind: 'local_vault',
-    name: 'Local Host Vault',
+    name: 'My games',
     location: '~/ROMs',
     enabled: true,
     capabilities: {
@@ -1036,6 +1036,8 @@ const handlers: Record<string, (args: any) => unknown> = {
   },
   get_manual_players: () => [],
   inspect_card: () => {
+    // `?card_cores=spectrum` is a card without Tau or any other music core.
+    if (new URLSearchParams(window.location.search).get('card_cores') === 'spectrum') return [];
     const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('card_cores') : null;
     if (mode === 'tau') return cores.filter((c) => !c.id.toLowerCase().startsWith('harpmudd.'));
     if (mode === 'harpmudd') return cores.filter((c) => !c.id.toLowerCase().startsWith('tau.'));
@@ -3362,14 +3364,14 @@ const handlers: Record<string, (args: any) => unknown> = {
 
     if (lower.includes('trash') || lower.includes('quarantine')) {
       return {
-        reply: `Safe Trash Quarantine currently holds ${mockTrash.length} item(s).`,
+        reply: `The Trash holds ${mockTrash.length} file(s).`,
         used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
         plan: {
           kind: 'inspect_trash',
-          summary: `Inspect Safe Trash Quarantine (${mockTrash.length} items)`,
+          summary: `Show the Trash (${mockTrash.length} files)`,
           query: '',
           target_card_id: null,
           target_card_label: null,
@@ -3389,14 +3391,14 @@ const handlers: Record<string, (args: any) => unknown> = {
 
     if (lower.includes('enrich')) {
       return {
-        reply: `Prepared an Auto-Enricher pass across ${mockVaultItems.length} vault item(s).`,
+        reply: `Ready to fill in covers and details for ${mockVaultItems.length} file(s).`,
         used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
         plan: {
           kind: 'run_enrichers',
-          summary: 'Run Auto-Enrichers across library',
+          summary: 'Fill in missing covers and details',
           query: '',
           target_card_id: null,
           target_card_label: null,

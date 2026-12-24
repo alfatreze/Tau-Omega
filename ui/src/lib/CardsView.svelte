@@ -3,6 +3,10 @@
   // (every sync). Cores are not listed here: the Cores section has them, grouped like the openFPGA Library.
   import { Button, Badge, EmptyState, Tabs } from '@ui';
   import CardIcon from './CardIcon.svelte';
+  import StartGuide from './StartGuide.svelte';
+  import { matchingPlugins } from './pluginMatch';
+  import { activationOf, placementOf, pluginSettings, setPlacement } from './pluginSettingsStore';
+  import { showToast } from './toastStore';
   import { coreUpdateCount } from './marketStore';
   import { coresGroups, coresTotal, coresTreeStore } from './coresStore';
   import { checkStorageCapacity, listScreenshots } from './tau-api';
@@ -20,6 +24,7 @@
   export let cardName: (cardPath: string) => string;
   export let chooseFolder: (which: 'card') => unknown; export let openFolder: () => unknown; export let openKnownCard: (card: string) => unknown;
   export let openCoreLibrary: (core: Core) => unknown; export let openCore: (id: string) => unknown; export let browseCores: () => unknown; export let openUpdates: () => unknown;
+  export let openMarketplace: () => unknown = () => {}; export let openLibraryPage: () => unknown = () => {};
   /** Which tab shows; the page above can switch it (a sync's "View details" opens History). */
   export let tab: 'overview' | 'history' = 'overview';
   const TABS: ['overview' | 'history', string][] = [['overview', 'Overview'], ['history', 'History']];
@@ -46,6 +51,23 @@
       return { key, rep, cores: sorted, tracks: tracksVal };
     });
   })();
+  // A music library sits several clicks deep in its core. Offer the main menu once; either answer is stored as the placement.
+  $: menuOffer = (() => {
+    const core = libraryGroups[0]?.rep;
+    if (!core) return null;
+    for (const plugin of matchingPlugins({ device: 'analogue_pocket', coreId: core.id, platformIds: [core.platform], core })) {
+      if (activationOf($pluginSettings, plugin.id) === 'off') continue;
+      const section = plugin.sections.find((s) => s.core_page && placementOf($pluginSettings, plugin.id, s) === 'core_page' && !$pluginSettings[plugin.id]?.placement?.[s.id]);
+      if (section) return { plugin: plugin.id, section: section.id, label: section.label };
+    }
+    return null;
+  })();
+  function answerMenuOffer(show: boolean) {
+    if (!menuOffer) return;
+    const { plugin, section, label } = menuOffer;
+    setPlacement(plugin, section, show ? 'both' : 'core_page');
+    if (show) showToast(`${label} is in the main menu. You can change this in Settings, Plugins.`);
+  }
   // Card-wide numbers: space on the volume, what is on it, how many screenshots. Read-only; a failure just hides that figure.
   let space: VolumeSpace | null = null; let shots: number | null = null; let statsFor = '';
   $: if (path && statsFor !== path) { statsFor = path; space = null; shots = null; void loadStats(path); }
@@ -59,8 +81,9 @@
   $: platformCount = $coresTreeStore.filter((n) => n.platform.id !== '_none').length;
 </script>
 
-<section class="page" id="cards"><header><div><p class="eyebrow">YOUR CARD</p><h1>Card</h1><p class="lede">The card as a whole: what is on it, what needs attention, and what was synced.</p></div><Button variant="primary" size="md" on:click={() => chooseFolder('card')}>Open folder</Button></header>
+<section class="page" id="cards"><header><div><p class="eyebrow">YOUR CARD</p><h1>Card</h1><p class="lede">What is on your card, and what needs attention.</p></div><Button variant="primary" size="md" on:click={() => chooseFolder('card')}>Open card…</Button></header>
     {#if cardMounted === false}<div class="ejected-banner" role="status"><span>{ejectedSafely && ejectedSafely === path ? 'Safely ejected. You can unplug it now.' : 'This card is no longer connected.'}</span><Button variant="ghost" size="xs" on:click={() => openKnownCard(path)}>Reconnect</Button></div>{/if}
+    <StartGuide cardOpen={!!path && cardMounted === true} takesCores={$cardTargetInspectStore?.topology !== 'system_or_cart'} coreCount={Math.max(cores.length, $coresTotal)} {tracks} playsMusic={libraryGroups.length > 0} returning={!path && knownCards.length > 0} openCard={() => chooseFolder('card')} {openMarketplace} openLibrary={openLibraryPage} openMusic={() => libraryGroups[0] && openCoreLibrary(libraryGroups[0].rep)} />
     {#if knownCards.length}<section class="known-cards" aria-labelledby="known-cards-title"><p class="eyebrow">QUICK OPEN</p><h2 id="known-cards-title">Known cards</h2><div class="known-card-list">{#each knownCards as card}<button class="known-card" class:active={path === card} on:click={() => openKnownCard(card)}><span class="known-card-icon" aria-hidden="true"><CardIcon size={24} /></span><span class="known-card-body"><strong class="known-card-name">{cardName(card)}</strong><span class="known-card-badge" class:mounted={mountedCards.includes(card)}>{mountedCards.includes(card) ? 'Available now' : 'Recently used'}</span><span class="known-card-path">{card}</span></span></button>{/each}</div></section>{/if}
     <Tabs
       className="card-tabs"
@@ -100,14 +123,14 @@
         </div>
         <dl class="sum-stats" aria-label="System totals">
           <div><dt>Hardware</dt><dd>{insp.hardware_name}</dd></div>
-          <div><dt>Stack</dt><dd>{insp.stack_name ?? 'None'}</dd></div>
+          <div><dt>Software</dt><dd>{insp.stack_name ?? 'None'}</dd></div>
           <div><dt>ROMs</dt><dd>{insp.rom_count}</dd></div>
           <div><dt>Saves</dt><dd>{insp.save_count}</dd></div>
-          <div><dt>Cheats DB</dt><dd>{insp.cheat_db_present ? 'Ready' : 'Not present'}</dd></div>
+          <div><dt>Cheats</dt><dd>{insp.cheat_db_present ? 'Ready' : 'Not present'}</dd></div>
         </dl>
         {#if insp.loader_files.length}
-          <h3 class="sum-h">Required loader files</h3>
-          <ul class="sum-list" aria-label="Required loader files">
+          <h3 class="sum-h">Files this card needs</h3>
+          <ul class="sum-list" aria-label="Files this card needs">
             {#each insp.loader_files as lf (lf.rel_path)}
               <li class="loader-row">
                 <code>/{lf.rel_path}</code>
@@ -117,8 +140,8 @@
           </ul>
         {/if}
         {#if insp.optional_blobs.length}
-          <h3 class="sum-h">Optional BIOS / blobs</h3>
-          <ul class="sum-list" aria-label="Optional BIOS files">
+          <h3 class="sum-h">Optional files</h3>
+          <ul class="sum-list" aria-label="Optional files">
             {#each insp.optional_blobs as ob (ob.rel_path)}
               <li class="loader-row">
                 <code>/{ob.rel_path}</code>
@@ -159,14 +182,20 @@
               <li>
                 <Button variant="ghost" size="sm" className="sum-row-btn" on:click={() => openCoreLibrary(g.rep)}>
                   <strong>{g.rep.shortname || g.rep.id}</strong>
-                  <small>{g.tracks === null ? 'No index yet' : plural(g.tracks, 'track')}{g.cores.length > 1 ? ` · shared by ${g.cores.length} cores` : ''} · open library</small>
+                  <small>{g.tracks === null ? 'Not set up yet' : plural(g.tracks, 'track')}{g.cores.length > 1 ? ` · shared by ${g.cores.length} cores` : ''} · open library</small>
                 </Button>
               </li>
             {/each}
           </ul>
+          {#if menuOffer}
+            <div class="sum-offer" role="group" aria-label={`${menuOffer.label} in the main menu`}>
+              <span>Want {menuOffer.label} in the main menu, one click away?</span>
+              <span class="sum-actions"><Button variant="secondary" size="sm" on:click={() => answerMenuOffer(true)}>Add it to the menu</Button><Button variant="ghost" size="sm" on:click={() => answerMenuOffer(false)}>Leave it</Button></span>
+            </div>
+          {/if}
         {/if}
       </section>
-    {:else}<EmptyState icon="handheld" title="No card selected" description="Open a card folder to see its cores and library health." />{/if}
+    {:else}<EmptyState icon="handheld" title="No card selected" description="Open your card to see its cores and music." />{/if}
     <FirmwarePanel card={path} />
     {/if}
     </div>
@@ -177,7 +206,7 @@
   .sum-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:12px 0 0}.sum-stats>div{background:var(--bg-subtle);border:1px solid var(--bg-hover);border-radius:9px;padding:9px 12px}.sum-stats dt{font-size:11.5px;color:var(--text-muted)}.sum-stats dd{margin:2px 0 0;font-size:17px;font-weight:700;color:var(--text)}
   .sum-space{margin:12px 0 0}.sum-space p{margin:6px 0 0;font-size:12.5px;color:var(--text-secondary)}.sum-bar{height:8px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);overflow:hidden}.sum-bar span{display:block;height:100%;background:var(--accent-solid)}
   .sum-link{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--warn-text);cursor:pointer;text-align:left}.sum-link small{font-size:11.5px;font-weight:400;color:var(--warn-text)}.sum-link:hover{text-decoration:underline}.sum-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .sum-actions{display:flex;gap:4px}
+  .sum-actions{display:flex;gap:4px}.sum-offer{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:8px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:13px}
   .sum-h{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.sum-ok{font-size:13px;color:var(--accent-soft-text);margin:10px 0 0}
   .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list :global(.sum-row-btn){width:100%;justify-content:flex-start;text-align:left;gap:8px}.sum-list small{color:var(--text-muted);font-size:12px}
   .card-bind-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elevated);font-size:13px}

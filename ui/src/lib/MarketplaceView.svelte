@@ -290,16 +290,16 @@
     className="mk-section-tabs"
     idPrefix="mksec"
     ariaLabel="Marketplace sections"
-    items={[{ id: 'cores', label: 'Cores' }, { id: 'packs', label: 'Systems & Packs' }]}
+    items={[{ id: 'cores', label: 'Cores' }, { id: 'packs', label: 'Devices' }]}
     value={mkSection}
     onChange={(v) => (mkSection = v === 'packs' ? 'packs' : 'cores')}
   />
 
   {#if mkSection === 'packs'}
-    <section class="mk-packs" aria-label="Modular hardware and software stack packs">
+    <section class="mk-packs" aria-label="Devices and software">
       {#if packNotice}<p class="err mk-note" role="alert">{packNotice}</p>{/if}
       <h2>Hardware systems</h2>
-      <p class="mk-small">Analogue Pocket is built in by default. Enable only the hardware targets you own so Tau Omega stays focused.</p>
+      <p class="mk-small">The Analogue Pocket is always on. Turn on the other devices you own.</p>
       <div class="mk-pack-grid">
         {#each $packCatalogStore.filter((p) => p.kind === 'hardware') as pack (pack.id)}
           <article class="mk-pack-card" data-testid={`pack-card-${pack.id}`}>
@@ -312,8 +312,8 @@
             </div>
             <p class="mk-pack-desc">{pack.summary}</p>
             <div class="mk-pack-meta">
-              <Badge tone="neutral" size="sm">{pack.topology === 'system_or_cart' ? 'Flashcart / System SD' : 'Multi-Core Host'}</Badge>
-              {#each pack.compatible_stacks as sid}<Badge tone="info" size="sm">Stack: {sid}</Badge>{/each}
+              <Badge tone="neutral" size="sm">{pack.topology === 'system_or_cart' ? 'Uses its own card' : 'Runs cores'}</Badge>
+              {#each pack.compatible_stacks as sid}<Badge tone="info" size="sm">Works with {sid}</Badge>{/each}
             </div>
             <div class="mk-pack-actions">
               <Button
@@ -513,7 +513,7 @@
               <div>
                 <strong>Install {selected.name} on {cardShortName(card)}</strong>
                 <p class="mk-small">
-                  {#if gbDownload}Downloaded {size(gbDownload.bytes)} · SHA-256 verified · {/if}
+                  {#if gbDownload}Downloaded {size(gbDownload.bytes)} · checked · {/if}
                   {gbPlan.files_to_write.length} {gbPlan.files_to_write.length === 1 ? 'file' : 'files'} to write under <code>/cores/</code>
                   {#if gbPlan.backup_files.length} · {gbPlan.backup_files.length} existing backed up first{/if}
                 </p>

@@ -69,8 +69,8 @@
 <Modal eyebrow="SD CARD" title="Clean Jotego names" titleId="jt-title" size="lg" className="jt-modal" busy={busy} {onClose}>
   <div class="jt-body">
     <p class="jt-lede">
-      Jotego’s cores ship with raw slugs like <code>jtbiocom</code> as their platform name. This review replaces them with the game’s real name, so the Pocket menu reads
-      “Bionic Commando”, not the slug. Only the display details in <code>Platforms/jt*.json</code> change; <code>Cores/</code> is never touched.
+      Jotego’s cores come with code names like <code>jtbiocom</code>. This gives them the game’s real name, so the Pocket menu reads
+      “Bionic Commando”, not the code. Only the display details in <code>Platforms/jt*.json</code> change; <code>Cores/</code> is never touched.
       Original files are backed up before anything is written, and the Pocket’s platform cache (<code>System/platforms_cache.bin</code>) is cleared so the new names show right away.
     </p>
 

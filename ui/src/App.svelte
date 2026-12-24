@@ -64,7 +64,7 @@
   async function reviewPackageInstall() { packagePlan = null; packageReport = null; packagePlanNotice = ''; packageConfirmNotice = ''; try { packagePlan = await planPackageInstall(packageZipPath, packageCardPath); packagePlanNotice = `Plan ${packagePlan.id} is ready for review. Nothing has been written.`; } catch (error) { packagePlanNotice = `Could not plan this install: ${errorMessage(error)}`; } }
   async function confirmPackageInstall() { if (!packagePlan) return; try { packageReport = await executePackageInstall(packageZipPath, packageCardPath, packagePlan.id); packageConfirmNotice = 'Installed and verified. Nothing else was changed.'; packagePlan = null; } catch (error) { packageConfirmNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
   let removeCores: Core[] = []; let removeCoresNotice = ''; let removeCoreId = ''; let removePlan: RemovePlan | null = null; let removePlanNotice = ''; let removeKeepMedia = true; let removeReport: RemoveReport | null = null; let removeConfirmNotice = '';
-  async function loadCoresToRemove() { removeCores = []; removeCoreId = ''; removePlan = null; removeReport = null; removePlanNotice = ''; removeConfirmNotice = ''; try { removeCores = await inspectCard(packageCardPath); removeCoresNotice = `${removeCores.length} core${removeCores.length === 1 ? '' : 's'} found. This is a read-only inspection.`; } catch (error) { removeCoresNotice = `Could not inspect this card: ${errorMessage(error)}`; } }
+  async function loadCoresToRemove() { removeCores = []; removeCoreId = ''; removePlan = null; removeReport = null; removePlanNotice = ''; removeConfirmNotice = ''; try { removeCores = await inspectCard(packageCardPath); removeCoresNotice = `${removeCores.length} core${removeCores.length === 1 ? '' : 's'} found. Nothing was changed.`; } catch (error) { removeCoresNotice = `Could not inspect this card: ${errorMessage(error)}`; } }
   async function reviewRemoveCore() { removePlan = null; removeReport = null; removeConfirmNotice = ''; try { removePlan = await planRemoveCore(packageCardPath, removeCoreId, removeKeepMedia); removePlanNotice = `Plan ${removePlan.id} is ready for review. Nothing has been deleted.`; } catch (error) { removePlanNotice = `Could not plan this removal: ${errorMessage(error)}`; } }
   async function confirmRemoveCore() { if (!removePlan) return; try { removeReport = await executeRemoveCore(packageCardPath, removeCoreId, removePlan.id, removeKeepMedia); removeConfirmNotice = 'Removed and verified.'; removePlan = null; await loadCoresToRemove(); } catch (error) { removeConfirmNotice = `Nothing was reported as complete: ${errorMessage(error)}`; } }
   // Where journals are written (the user's folder, or the app's default). Sync history reads from the same place.
@@ -226,7 +226,7 @@
         syncDetectedMusicCores(cores);
         activeCore = null;
         cardMounted = true;
-        notice = `Game Bub card opened (${gb.cores.length} core${gb.cores.length === 1 ? '' : 's'} found). This is a read-only inspection.`;
+        notice = `Game Bub card opened (${gb.cores.length} core${gb.cores.length === 1 ? '' : 's'} found). Nothing was changed.`;
         recordRecentCard(path).then(() => refreshKnownCards()).catch(() => {});
         return;
       }
@@ -235,13 +235,13 @@
         syncDetectedMusicCores(cores);
         activeCore = null;
         cardMounted = true;
-        notice = `${targetInsp.hardware_name} card opened (${targetInsp.rom_count} ROM${targetInsp.rom_count === 1 ? '' : 's'}, ${targetInsp.save_count} save${targetInsp.save_count === 1 ? '' : 's'}). Read-only inspection.`;
+        notice = `${targetInsp.hardware_name} card opened (${targetInsp.rom_count} ROM${targetInsp.rom_count === 1 ? '' : 's'}, ${targetInsp.save_count} save${targetInsp.save_count === 1 ? '' : 's'}). Nothing was changed.`;
         recordRecentCard(path).then(() => refreshKnownCards()).catch(() => {});
         return;
       }
       cores = await inspectCard(path);
       syncDetectedMusicCores(cores);
-      notice = `${cores.length} core${cores.length === 1 ? '' : 's'} found. This is a read-only inspection.`;
+      notice = `${cores.length} core${cores.length === 1 ? '' : 's'} found. Nothing was changed.`;
       cardMounted = true;
       // Keep the same core selected across a refresh of the same card;
       // otherwise the reactive default-pick below chooses a fresh one.
@@ -477,7 +477,7 @@
       <Icon name="package" size={16} />
       <span class="nav-label">Marketplace{#if $coreUpdateCount > 0}<span class="nav-count" aria-label={`${$coreUpdateCount} core updates`}>{$coreUpdateCount}</span>{/if}</span>
     </button>
-    <button class:active={bitOpen} on:click={() => (bitOpen = !bitOpen)} title={railCollapsed ? 'Bit AI (Cmd+J)' : undefined} aria-label="Bit Assistant">
+    <button class:active={bitOpen} on:click={() => (bitOpen = !bitOpen)} title={railCollapsed ? 'Bit (Cmd+J)' : undefined} aria-label="Bit Assistant">
       <BitAvatar3D size={28} state={sidebarBitState} activity={sidebarBitActivity} />
       <span class="nav-label">Bit</span>
     </button>
@@ -520,6 +520,7 @@
   <div class="content">
   <SystemAlertsHost
     {path}
+    onCardPage={page === 'cards'}
     {cores}
     openPackage={(zip) => { tauUpdateZip = zip; }}
     changed={() => { void openFolder(); }}
@@ -533,7 +534,7 @@
     }}
   />
   {#if page === 'cards'}
-    <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
+    <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} openMarketplace={() => (page = 'marketplace')} openLibraryPage={() => (page = 'library')} bind:tab={cardTab}>
       <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if (pluginSections.some((s) => s.id === 'music')) openSection('music'); else browseCores(); }} />
     </CardsView>
   {:else if page === 'section'}

@@ -54,7 +54,7 @@ const ok = (msg) => {
   ok('Empty Library shows one-time setup with Local and RomM cards and no RomM Server Adapter / D-030 banner');
 
   // b) Local folder scan enters full-view streaming progress with Pause / Resume -> populates Library
-  await setup.locator('[data-testid="setup-local-card"]').getByRole('button', { name: 'Choose local folder' }).click();
+  await setup.locator('[data-testid="setup-local-card"]').getByRole('button', { name: 'Choose a folder' }).click();
 
   const scanFull = p.locator('[data-testid="vault-scan-fullview"]');
   await scanFull.waitFor({ state: 'visible' });
@@ -126,7 +126,7 @@ const ok = (msg) => {
   await p.goto(`${baseUrl}?emptyLibrary=1&scanDelayMs=250`, { waitUntil: 'networkidle' });
   await p.locator('#sidebar nav > button[aria-label="Library"]').click();
   await setup.waitFor({ state: 'visible' });
-  await setup.locator('[data-testid="setup-local-card"]').getByRole('button', { name: 'Choose local folder' }).click();
+  await setup.locator('[data-testid="setup-local-card"]').getByRole('button', { name: 'Choose a folder' }).click();
 
   await scanFull.waitFor({ state: 'visible' });
   await scanFull.getByRole('button', { name: 'Cancel scan' }).click();

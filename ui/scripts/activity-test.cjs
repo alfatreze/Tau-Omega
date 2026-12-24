@@ -56,26 +56,26 @@ const ok = (msg) => {
   assert.ok(filters.some((f) => f.includes('Needs recovery (1)')), 'Needs recovery count matches');
   ok('Activity filters render counts');
 
-  // Verify the 6-step Durability Evidence Ladder renders in detail pane
+  // Verify the 6-step progress list renders in detail pane
   const ladderSteps = await p.locator('.ladder .step strong').allInnerTexts();
   assert.deepEqual(ladderSteps, [
     'Planned',
-    'Staged',
-    'Committed',
-    'Flushed',
-    'Verified',
+    'Prepared',
+    'Written',
+    'Saved to card',
+    'Checked',
     'Safe to eject',
   ]);
   const firstHeading = await p.locator('#act-detail-title').innerText();
   assert.ok(firstHeading.includes('Music library sync'), 'Newest verified sync selected by default');
-  ok('6-step Durability Evidence Ladder renders for completed item');
+  ok('6-step progress list renders for completed item');
 
   // Switch to Needs recovery filter and verify recovery guidance
   await p.locator('.act-filters button', { hasText: 'Needs recovery' }).click();
   const recoveryDetail = await p.locator('#act-detail-title').innerText();
   assert.ok(recoveryDetail.includes('Core update interrupted'), 'Filtered to interrupted operation');
   const recoveryText = await p.locator('.recovery-card').innerText();
-  assert.ok(recoveryText.includes('Needs recovery'), 'Recovery guidance callout shown');
+  assert.ok(recoveryText.includes('This stopped partway'), 'Recovery guidance callout shown');
   ok('Needs recovery filter shows recovery guidance');
 
   assert.deepEqual(errors, [], `No console/page errors expected, got: ${errors.join('; ')}`);

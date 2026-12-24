@@ -9,8 +9,9 @@ Experimental channel.
    patching and sending never lose a file, Spotlight question on Macs only, Bit asks before going online.
 2. **A channel people can trust. Built 2026-12-24, first run on GitHub owed:** Experimental is published only after Verify passes; every
    browser suite and the app-shell tests run there; hand-written notes (`docs/EXPERIMENTAL_NOTES.md`).
-3. **First run and plain language:** a short start guide on the Card page, one wording pass with a small word list, technical details under
-   "Details", Help rewritten around tasks, Music offered in the main menu when a card has Tau, layout and contrast faults.
+3. **First run and plain language. DONE 2026-12-24 (seen with sample data only):** start guide on the Card page, one wording pass (word
+   list in `docs/UI_COMPONENTS.md`), Help by task, Music offered in the main menu, layout and contrast faults. Owed: a few real people
+   trying the first run.
 4. **Saves that work:** back up and restore first (the save folder comes from the chosen card and core, dated copies on this computer, a
    reviewed plan), then compare two devices. A conflict never has a highlighted button. Needs decision D-043.
 5. **Finish the library:** a list of past imports with undo (`import_jobs` holds the records), choosing a system for a file a scan did not

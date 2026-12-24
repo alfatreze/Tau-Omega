@@ -47,8 +47,8 @@ const ok = (msg) => {
 
   const detailTabs = p.getByRole('tablist', { name: 'Library game sections' });
   await detailTabs.waitFor({ state: 'visible' });
-  await p.locator('.libv-card', { hasText: 'About & Metadata' }).waitFor({ state: 'visible' });
-  await p.locator('.libv-card', { hasText: 'Layer-2 content identity' }).waitFor({ state: 'visible' });
+  await p.locator('.libv-card', { hasText: 'About this game' }).waitFor({ state: 'visible' });
+  await p.locator('.libv-card', { hasText: 'Is this the right file?' }).waitFor({ state: 'visible' });
 
   await detailTabs.getByRole('tab', { name: /Variants/ }).click();
   await p.locator('[data-testid="libv-variants"]').waitFor({ state: 'visible' });

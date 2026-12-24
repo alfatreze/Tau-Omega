@@ -117,14 +117,14 @@
           <Icon name="info" size={15} />
           <strong>No known system markers found yet</strong>
         </div>
-        <p class="wiz-reasons">Select the hardware and software stack for this SD card, or prepare blank folder structure safely.</p>
+        <p class="wiz-reasons">Choose what this card is for. Tau Omega can also make the folders it needs.</p>
       </div>
     {/if}
 
     <div class="wiz-fields">
       <label class="wiz-field">
-        <span>Hardware device</span>
-        <Select value={hardwareId} on:change={(e) => onHardwareChange(e.currentTarget.value)} aria-label="Hardware device">
+        <span>Device</span>
+        <Select value={hardwareId} on:change={(e) => onHardwareChange(e.currentTarget.value)} aria-label="Device">
           {#each hardwarePacks as hw (hw.id)}
             <option value={hw.id}>{hw.name} ({hw.manufacturer_or_repo})</option>
           {/each}
@@ -133,8 +133,8 @@
 
       {#if selectedHw?.revisions.length}
         <label class="wiz-field">
-          <span>Hardware revision</span>
-          <Select bind:value={revisionId} aria-label="Hardware revision">
+          <span>Version of the device</span>
+          <Select bind:value={revisionId} aria-label="Version of the device">
             {#each selectedHw.revisions as rev (rev.id)}
               <option value={rev.id}>{rev.label} — {rev.visual_cue}</option>
             {/each}
@@ -144,8 +144,8 @@
 
       {#if compatibleStacks.length}
         <label class="wiz-field">
-          <span>Software stack / loader</span>
-          <Select bind:value={stackId} aria-label="Software stack">
+          <span>Software on the card</span>
+          <Select bind:value={stackId} aria-label="Software on the card">
             {#each compatibleStacks as st (st.id)}
               <option value={st.id}>{st.name} ({st.manufacturer_or_repo})</option>
             {/each}
@@ -157,11 +157,11 @@
         <legend>SD card folders</legend>
         <label>
           <input type="radio" name="wiz-layout" value="keep_existing" bind:group={layoutMode} />
-          <span><strong>Keep existing files</strong> (bind card without creating folders)</span>
+          <span><strong>Keep existing files</strong> (no folders are made)</span>
         </label>
         <label>
           <input type="radio" name="wiz-layout" value="prepared_blank" bind:group={layoutMode} />
-          <span><strong>Prepare card folders</strong> (create canonical ROM / loader directories via W1)</span>
+          <span><strong>Prepare card folders</strong> (makes the usual folders for games and software)</span>
         </label>
       </fieldset>
     </div>
@@ -179,7 +179,7 @@
     {/if}
 
     {#if stackBlocked}
-      <p class="wiz-err" role="alert">Selected software stack is marked unsafe for this hardware revision.</p>
+      <p class="wiz-err" role="alert">This software is not safe on this version of the device.</p>
     {/if}
     {#if error}
       <p class="wiz-err" role="alert">{error}</p>

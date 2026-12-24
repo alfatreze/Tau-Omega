@@ -594,10 +594,10 @@
         exclude_unlicensed: true,
       });
       oneG1rKeptSet = new Set(res.kept_items.map((x) => `${x.source_id}:${x.rel_path}`));
-      oneG1rSummary = `1G1R active (${res.kept_count} of ${res.total_count} ROMs)`;
+      oneG1rSummary = `One version per game: ${res.kept_count} of ${res.total_count} files shown`;
     } catch (err) {
       use1g1r = false;
-      onNotice(`Could not apply 1G1R filter: ${errorMessage(err)}`);
+      onNotice(`Could not pick one version per game: ${errorMessage(err)}`);
     }
   }
 
@@ -635,7 +635,7 @@
     try {
       identifyResult = await vaultIdentifyFile(absPathFor(item), item.platform_id, null);
     } catch (err) {
-      onNotice(`Hash check failed: ${errorMessage(err)}`);
+      onNotice(`Could not check this file: ${errorMessage(err)}`);
     } finally {
       identifying = false;
     }
@@ -804,7 +804,7 @@
       const picked = await open({
         directory: false,
         multiple: false,
-        title: 'Add follow-up patch to stack',
+        title: 'Add another patch',
       });
       if (typeof picked === 'string') {
         const steps = allPatchSteps();
@@ -963,9 +963,9 @@
         if ($cardBindingStore?.card_key === activeBinding.card_key) {
           await refreshOfflineReconcile(activeBinding.card_key);
         }
-        patchNotice = `Saved virtual recipe & queued non-destructive patch-on-sync for ${activeBinding.card_label}.`;
+        patchNotice = `Saved. The patched game goes to ${activeBinding.card_label} the next time you send.`;
       } else {
-        patchNotice = `Saved virtual patch-on-sync recipe "${recipe.output_filename}" (0 B extra stored in vault).`;
+        patchNotice = `Saved "${recipe.output_filename}". It is made when you send it, so it takes no space here.`;
       }
       await onChanged();
     } catch (err) {
@@ -995,7 +995,7 @@
       trashConfirmActive = false;
       if (closeAfter) activeGroupKey = '';
       await onChanged();
-      onNotice(`Moved "${fileNameOnly(item.rel_path)}" to Trash quarantine.`);
+      onNotice(`Moved "${fileNameOnly(item.rel_path)}" to the Trash.`);
     } catch (err) {
       onNotice(`Could not move to Trash: ${errorMessage(err)}`);
     } finally {
@@ -1117,7 +1117,7 @@
       }
       intentNotice = `Queued "${rec.title}" -> ${rec.dest_rel_path} for ${rec.card_label}.`;
     } catch (err) {
-      intentNotice = `Could not queue offline intent: ${errorMessage(err)}`;
+      intentNotice = `Could not add this to the waiting list: ${errorMessage(err)}`;
     } finally {
       intentBusy = false;
     }
@@ -1132,7 +1132,7 @@
         await refreshOfflineReconcile(intent.card_key);
       }
     } catch (err) {
-      onNotice(`Could not dismiss intent: ${errorMessage(err)}`);
+      onNotice(`Could not remove this from the waiting list: ${errorMessage(err)}`);
     } finally {
       intentBusy = false;
     }
@@ -1223,7 +1223,7 @@
                 {activeDetails?.has_override ? 'Change custom artwork…' : 'Change artwork…'}
               </Button>
               {#if !trashConfirmActive}
-                <Button variant="ghost" size="sm" on:click={() => (trashConfirmActive = true)} title="Move active ROM file to Trash quarantine">
+                <Button variant="ghost" size="sm" on:click={() => (trashConfirmActive = true)} title="Move active ROM file to the Trash">
                   <Icon name="trash" size={14} />
                 </Button>
               {:else}
@@ -1328,9 +1328,9 @@
                     {/if}
                   </div>
                   {#if detailsLoading}
-                    <p class="libv-notice">Loading provider artwork &amp; metadata…</p>
+                    <p class="libv-notice">Loading covers and details…</p>
                   {:else if activeDetails && activeDetails.images.length > 0}
-                    <div class="hero-gallery" aria-label="Provider artwork">
+                    <div class="hero-gallery" aria-label="Pictures">
                       {#each activeDetails.images.slice(0, 6) as pic, i (pic.kind + pic.name + i)}
                         <button type="button" class="hero-gal-btn" title={pic.name} on:click={() => (lightboxIndex = i)}>
                           <img src={pic.data_url} alt={pic.name} loading="lazy" />
@@ -1339,7 +1339,7 @@
                       {/each}
                     </div>
                   {:else}
-                    <p class="libv-notice">No provider artwork found yet. Use <strong>Change artwork…</strong> to pick or upload art.</p>
+                    <p class="libv-notice">No pictures found yet. Use <strong>Change artwork…</strong> to pick or upload art.</p>
                   {/if}
                 </div>
 
@@ -1353,13 +1353,13 @@
                   {#if activeNotes.length}
                     <p class="libv-notice">{activeNotes[0].text}</p>
                   {:else}
-                    <p class="libv-notice">Keep local progress notes, patch versions, or reminders synced with your Core Game view.</p>
+                    <p class="libv-notice">Keep notes about your progress, patches or anything to remember.</p>
                   {/if}
                 </div>
               </div>
 
               <div class="libv-card">
-                <h3>About &amp; Metadata</h3>
+                <h3>About this game</h3>
                 <dl class="libv-facts">
                   <div><dt>System</dt><dd>{platform.name}</dd></div>
                   <div><dt>Genre</dt><dd>{heroMeta?.genre || '—'}</dd></div>
@@ -1374,55 +1374,60 @@
                       <small class="mono"> · {fmtBytes(activeVariant.bytes)} · {day(activeVariant.modified)}</small>
                     </dd>
                   </div>
-                  <div><dt>Provider match</dt><dd>{activeDetails?.meta.matched_name || 'Libretro / local'}</dd></div>
+                  <div><dt>Details from</dt><dd>{activeDetails?.meta.matched_name || 'Libretro / local'}</dd></div>
                 </dl>
               </div>
             </div>
 
             <div class="libv-card">
               <div class="libv-card-head">
-                <h3>Layer-2 content identity &amp; ROM header</h3>
+                <h3>Is this the right file?</h3>
                 <div class="romm-actions">
                   <Button variant="secondary" size="sm" on:click={() => identifyInternalForItem(activeItem)} disabled={internalBusy}>
                     <Icon name="sparkle" size={13} />
-                    {internalBusy ? 'Identifying…' : 'Identify by internal ID'}
+                    {internalBusy ? 'Reading…' : 'Read the game’s own code'}
                   </Button>
                   <Button variant="ghost" size="sm" on:click={() => verifyIdentity(activeItem)} disabled={identifying}>
-                    {identifying ? 'Hashing…' : 'Verify hash'}
+                    {identifying ? 'Checking…' : 'Check this file'}
                   </Button>
                 </div>
               </div>
               <dl class="libv-facts">
-                <div><dt>Internal ID / Code</dt><dd class="mono">{activeItem.internal_id ?? '—'}</dd></div>
-                <div><dt>Internal header title</dt><dd>{activeItem.internal_title ?? '—'}</dd></div>
-                <div><dt>Hash method</dt><dd>{identifyResult?.identity.hash_method ?? activeItem.hash_method ?? 'Not scanned yet'}</dd></div>
-                <div><dt>Normalized CRC32</dt><dd class="mono">{identifyResult?.identity.normalized_crc32 ?? activeItem.normalized_crc32 ?? '—'}</dd></div>
-                <div><dt>Normalized SHA-256</dt><dd class="mono">{(identifyResult?.identity.normalized_sha256 ?? activeItem.normalized_sha256 ?? '—').slice(0, 16)}{activeItem.normalized_sha256 || identifyResult ? '…' : ''}</dd></div>
-                <div><dt>Canonical DAT title</dt><dd>{identifyResult?.dat_match?.canonical_title ?? activeItem.canonical_title ?? 'Unverified locally'}</dd></div>
+                <div><dt>Official title</dt><dd>{identifyResult?.dat_match?.canonical_title ?? activeItem.canonical_title ?? 'Not known yet'}</dd></div>
               </dl>
+              <details class="libv-tech">
+              <summary>Technical details</summary>
+              <dl class="libv-facts">
+                <div><dt>Game code</dt><dd class="mono">{activeItem.internal_id ?? '—'}</dd></div>
+                <div><dt>Title inside the file</dt><dd>{activeItem.internal_title ?? '—'}</dd></div>
+                <div><dt>Fingerprint type</dt><dd>{identifyResult?.identity.hash_method ?? activeItem.hash_method ?? 'Not scanned yet'}</dd></div>
+                <div><dt>CRC32</dt><dd class="mono">{identifyResult?.identity.normalized_crc32 ?? activeItem.normalized_crc32 ?? '—'}</dd></div>
+                <div><dt>SHA-256</dt><dd class="mono">{(identifyResult?.identity.normalized_sha256 ?? activeItem.normalized_sha256 ?? '—').slice(0, 16)}{activeItem.normalized_sha256 || identifyResult ? '…' : ''}</dd></div>
+              </dl>
+              </details>
             </div>
 
             <div class="libv-card" data-testid="offline-intent-queue-card">
               <div class="libv-card-head">
-                <h3>Queue for bound SD card (Offline Intent)</h3>
+                <h3>Send later</h3>
                 {#if activeBinding}
                   <Badge tone="neutral">{activeBinding.hardware_id}</Badge>
                 {/if}
               </div>
               {#if bindings.length === 0}
-                <p class="libv-notice">No bound SD cards yet. Bind a card from the Card view first so you can queue transfers while it is unplugged.</p>
+                <p class="libv-notice">Open your card once on the Card page. After that you can choose games for it while it is not plugged in.</p>
               {:else}
                 <div class="save-sync-row">
                   <label>
-                    <span>Target SD card</span>
-                    <Select bind:value={selectedBindingKey} ariaLabel="Target bound SD card">
+                    <span>Card</span>
+                    <Select bind:value={selectedBindingKey} ariaLabel="Card to send to">
                       {#each bindings as b (b.card_key)}
                         <option value={b.card_key}>{b.card_label || fileNameOnly(b.card_key)} ({b.hardware_id})</option>
                       {/each}
                     </Select>
                   </label>
                   <label class="intent-dest-label">
-                    <span>Destination path on card</span>
+                    <span>Folder on the card</span>
                     <input
                       type="text"
                       bind:value={intentDestRel}
@@ -1568,7 +1573,7 @@
                       <div class="romm-actions">
                         <Button variant="ghost" size="xs" on:click={() => { inspectorModItem = m; inspectorTab = 'metadata'; }}>
                           <Icon name="pencil-simple" size={12} />
-                          Metadata
+                          Details
                         </Button>
                         <Button variant="secondary" size="xs" on:click={() => { inspectorModItem = m; inspectorTab = 'patch'; }}>
                           <Icon name="arrow-clockwise" size={12} />
@@ -1578,7 +1583,7 @@
                         <Button variant="ghost" size="xs" on:click={() => { modRenameRel = m.rel_path; modRenameDraft = fileNameOnly(m.rel_path); }}>Rename</Button>
                         <Button variant="ghost" size="xs" on:click={() => sendMods([m])}>Send…</Button>
                         <Button variant="ghost" size="xs" disabled={modBusy} on:click={() => unlinkModItem(m)}>Unlink</Button>
-                        <Button variant="ghost" size="xs" disabled={trashBusy} title="Move mod to Trash quarantine" on:click={() => moveVariantOrModToTrash(m, 'Removed mod from game detail')}>
+                        <Button variant="ghost" size="xs" disabled={trashBusy} title="Move mod to the Trash" on:click={() => moveVariantOrModToTrash(m, 'Removed mod from game detail')}>
                           <Icon name="trash" size={12} />
                         </Button>
                       </div>
@@ -1590,15 +1595,15 @@
 
             <div class="libv-card">
               <div class="libv-card-head">
-                <h3>Virtual patch-on-sync recipes ({activeSyncRecipes.length})</h3>
-                <Badge tone="info" size="sm">0 B duplicate storage</Badge>
+                <h3>Patched when sent ({activeSyncRecipes.length})</h3>
+                <Badge tone="info" size="sm">Takes no space here</Badge>
               </div>
               {#if activeSyncRecipes.length === 0}
                 <p class="libv-notice">
-                  No virtual patch-on-sync recipes attached yet. Use the <strong>Patcher</strong> tab to save a non-destructive patch stack that applies on card sync without storing duplicate ROMs.
+                  None yet. In the <strong>Patcher</strong> tab you can save patches that are applied when the game is sent, so no second copy is kept here.
                 </p>
               {:else}
-                <ul class="variants-list" aria-label="Virtual patch-on-sync recipes">
+                <ul class="variants-list" aria-label="Patched when sent">
                   {#each activeSyncRecipes as r (r.id)}
                     <li class="mod-row">
                       <div class="variant-main">
@@ -1659,7 +1664,7 @@
                 {/each}
               </div>
             {:else}
-              <p class="libv-notice">No provider artwork cached yet. Click <strong>Change artwork…</strong> to search Libretro or pick an image from your computer.</p>
+              <p class="libv-notice">No pictures yet. Click <strong>Change artwork…</strong> to search Libretro or pick an image from your computer.</p>
             {/if}
           </div>
         {:else if gameDetailTab === 'notes'}
@@ -1784,14 +1789,14 @@
           <div class="libv-tab-stack">
             <div class="libv-card">
               <div class="libv-card-head">
-                <h3>Non-destructive ROM patcher (IPS / BPS / UPS / xdelta3 / PPF / APS / RUP)</h3>
+                <h3>Patch a game (IPS, BPS, UPS, xdelta3, PPF, APS, RUP)</h3>
                 <Badge tone="info" size="sm">Drop patch files anywhere on a game</Badge>
               </div>
               <div class="patch-form">
                 <div class="patch-row">
                   <input type="text" aria-label="Patch file path" placeholder="Path to .ips, .bps, .ups, .xdelta, .ppf, .aps, or .rup patch…" bind:value={patchPath} />
                   <Button variant="secondary" size="sm" on:click={() => choosePatchFile(0)}>Browse…</Button>
-                  <Button variant="ghost" size="sm" on:click={() => addPatchStep()} title="Stack an additional patch on top">
+                  <Button variant="ghost" size="sm" on:click={() => addPatchStep()} title="Add another patch on top">
                     <Icon name="plus" size={13} />
                     Add step
                   </Button>
@@ -1877,7 +1882,7 @@
                 {:else if chainPreview}
                   <div class="patch-preview">
                     <p>
-                      Patch stack: <strong>{chainPreview.steps.length} steps</strong> ·
+                      Patches: <strong>{chainPreview.steps.length} steps</strong> ·
                       Base CRC32: <code>{chainPreview.base_crc32}</code> ·
                       Expected output: <strong>{chainPreview.expected_output_bytes ? fmtBytes(chainPreview.expected_output_bytes) : 'Unknown'}</strong>
                     </p>
@@ -2048,8 +2053,8 @@
               <Icon name="eye-slash" size={13} />
               Hidden
             </Button>
-            <Button variant={use1g1r ? 'primary' : 'secondary'} size="sm" ariaPressed={use1g1r} on:click={toggle1g1r}>
-              {use1g1r ? '1G1R On' : '1G1R'}
+            <Button variant={use1g1r ? 'primary' : 'secondary'} size="sm" ariaPressed={use1g1r} title="Show the best version of each game and leave out the others. No file is changed." on:click={toggle1g1r}>
+              One version per game
             </Button>
             <ViewToggle value={gamesViewMode} onChange={setGamesViewMode} label="Games view mode" />
             <span class="cf-actions">
@@ -2281,11 +2286,11 @@
         <div class="libv-tab-stack">
           <div class="libv-card">
             <div class="libv-card-head">
-              <h3>Non-destructive ROM patcher (IPS / BPS / UPS / xdelta3 / PPF / APS / RUP)</h3>
-              <Badge tone="info" size="sm">Base ROM never modified</Badge>
+              <h3>Patch a game (IPS, BPS, UPS, xdelta3, PPF, APS, RUP)</h3>
+              <Badge tone="info" size="sm">The original stays as it is</Badge>
             </div>
             {#if !activePlatPatchItem}
-              <p class="libv-notice">No {platform.name} ROMs indexed yet to patch.</p>
+              <p class="libv-notice">No {platform.name} games in your library to patch yet.</p>
             {:else}
               <div class="patch-form">
                 <label class="lpd-field">
@@ -2360,7 +2365,7 @@
                 {:else if chainPreview}
                   <div class="patch-preview">
                     <p>
-                      Patch stack: <strong>{chainPreview.steps.length} steps</strong> ·
+                      Patches: <strong>{chainPreview.steps.length} steps</strong> ·
                       Base CRC32: <code>{chainPreview.base_crc32}</code> ·
                       Expected output: <strong>{chainPreview.expected_output_bytes ? fmtBytes(chainPreview.expected_output_bytes) : 'Unknown'}</strong>
                     </p>
@@ -2403,16 +2408,16 @@
       {:else if platTab === 'details'}
         <div class="libv-tab-stack">
           <div class="libv-card">
-            <h3>Platform specification</h3>
+            <h3>About this system</h3>
             <dl class="libv-facts">
               <div><dt>Name</dt><dd>{platform.name}</dd></div>
               <div><dt>Manufacturer</dt><dd>{platform.manufacturer}</dd></div>
               <div><dt>Category</dt><dd>{platform.category}</dd></div>
               <div><dt>Release year</dt><dd>{platform.year ?? '—'}</dd></div>
-              <div><dt>Slug &amp; aliases</dt><dd class="mono">{[platform.id, ...platform.aliases].join(', ')}</dd></div>
-              <div><dt>Vault folders</dt><dd class="mono">{platform.folders.length ? platform.folders.join(', ') : '—'}</dd></div>
-              <div><dt>Indexed titles</dt><dd>{groups.length}</dd></div>
-              <div><dt>Total ROM files</dt><dd>{platform.romCount} ({fmtBytes(platform.totalBytes)})</dd></div>
+              <div><dt>Short names</dt><dd class="mono">{[platform.id, ...platform.aliases].join(', ')}</dd></div>
+              <div><dt>Library folders</dt><dd class="mono">{platform.folders.length ? platform.folders.join(', ') : '—'}</dd></div>
+              <div><dt>Games</dt><dd>{groups.length}</dd></div>
+              <div><dt>Files</dt><dd>{platform.romCount} ({fmtBytes(platform.totalBytes)})</dd></div>
             </dl>
           </div>
 
@@ -2437,8 +2442,8 @@
           {#if platformQueuedIntents.length}
             <div class="libv-card" data-testid="plat-queued-intents">
               <div class="libv-card-head">
-                <h3>Queued offline intents for {platform.shortName}</h3>
-                <Badge tone="accent">{platformQueuedIntents.length} queued</Badge>
+                <h3>Waiting to be sent: {platform.shortName}</h3>
+                <Badge tone="accent">{platformQueuedIntents.length} waiting</Badge>
               </div>
               <ul class="intent-queue-list">
                 {#each platformQueuedIntents as intent (intent.id)}
@@ -2857,4 +2862,6 @@
     background: var(--bg-input); color: var(--text); font-size: 12.5px;
   }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .libv-tech summary { cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
+  .libv-tech .libv-facts { margin-top: 8px; }
 </style>

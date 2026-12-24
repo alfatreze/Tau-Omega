@@ -325,7 +325,7 @@
 >
   <div class="lsm" data-testid="library-send-modal">
     {#if bindings.length === 0}
-      <p class="lsm-note">No bound SD cards yet. Open an SD card under <strong>Card</strong> first so Tau Omega knows where to send these games.</p>
+      <p class="lsm-note">Open your card once on the <strong>Card</strong> page, so Tau Omega knows where to send these games.</p>
     {:else}
       <div class="lsm-field">
         <label for="lsm-card-select">Target card / system</label>

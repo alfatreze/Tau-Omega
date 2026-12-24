@@ -49,6 +49,25 @@ To add a new icon:
 1. Add its SVG inner markup to `ICONS` in `ui/src/lib/icons/phosphor.ts` (Phosphor `0 0 256 256` coordinate space, `currentColor` fills/strokes).
 2. Render it via `<Icon name="..." size={...} />` from `@ui`. Never paste raw `<svg>` markup inside feature views.
 
+## Words
+
+One word per thing, in everything the user reads. Technical facts go under a closed "Technical details".
+
+| Say | Not |
+|---|---|
+| library | vault, index |
+| Trash | quarantine, safe trash |
+| details, covers | metadata, enrichment, provider artwork |
+| fingerprint | hash, headerless hash |
+| system | platform ID, slug |
+| waiting to be sent, send later | offline intent, queue, reconcile |
+| your card | bound card, target card, staging folder |
+| this computer's password store | Keychain, SQLite |
+| one version per game | 1G1R |
+| patched when sent | virtual patch-on-sync recipe |
+| checked | hash verified, readback |
+| software on the card | stack, loader |
+
 ## Design Tokens
 
 Use CSS custom properties defined in `ui/src/styles.css`:

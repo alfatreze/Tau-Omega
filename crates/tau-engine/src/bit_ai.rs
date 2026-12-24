@@ -684,7 +684,7 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             target_hint: None,
             collection_name: None,
             smart_collection: false,
-            reply: "I can search your library (e.g. \"search all Zelda games and add to my Analogue Pocket\"), compare openFPGA cores (e.g. \"what's the best GBA core?\"), check missing cores on your handheld cards, draft Smart Collections, run Auto-Enrichers, or inspect Safe Trash.".to_string(),
+            reply: "I can search your library (e.g. \"search all Zelda games and add to my Analogue Pocket\"), compare cores (e.g. \"what's the best GBA core?\"), check missing cores on your handheld cards, make collections, fill in missing covers and details, or show what is in the Trash.".to_string(),
         };
     }
 
@@ -701,13 +701,12 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             target_hint,
             collection_name: None,
             smart_collection: false,
-            reply:
-                "Let's review your Safe Trash Quarantine so you can restore or purge staged items."
-                    .to_string(),
+            reply: "Here is the Trash. You can restore files or delete them for good.".to_string(),
         };
     }
 
     if lower.contains("enrich")
+        || lower.contains("missing cover")
         || lower.contains("metadata")
         || lower.contains("boxart")
         || lower.contains("artwork")
@@ -720,8 +719,7 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             target_hint,
             collection_name: None,
             smart_collection: false,
-            reply: "I prepared an Auto-Enricher pass to fill missing metadata and artwork across your vault."
-                .to_string(),
+            reply: "I can look for the missing covers and details in your library.".to_string(),
         };
     }
 
@@ -822,7 +820,7 @@ pub fn parse_offline_intent(user_text: &str) -> BitParsedIntent {
             if query.is_empty() { "library" } else { &query }
         )
     } else {
-        format!("Here is what I found in your vault matching \"{}\".", query)
+        format!("Here is what I found in your library for \"{}\".", query)
     };
 
     BitParsedIntent {
@@ -1392,6 +1390,14 @@ mod tests {
         assert_eq!(col.query, "metroid");
         assert_eq!(col.collection_name.as_deref(), Some("Metroid Collection"));
 
+        assert_eq!(
+            parse_offline_intent("Fill in missing covers and details").kind,
+            BitActionKind::RunEnrichers
+        );
+        assert_eq!(
+            parse_offline_intent("Show what is in the Trash").kind,
+            BitActionKind::InspectTrash
+        );
         let enrich = parse_offline_intent("run auto enrichers for missing artwork");
         assert_eq!(enrich.kind, BitActionKind::RunEnrichers);
 

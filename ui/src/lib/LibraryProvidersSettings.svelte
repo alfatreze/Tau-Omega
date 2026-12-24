@@ -105,9 +105,9 @@
     enrichConfig = next;
     try {
       enrichConfig = await vaultEnricherConfigSet(next);
-      enrichNotice = 'Auto-enricher preferences saved.';
+      enrichNotice = 'Saved.';
     } catch (err) {
-      enrichNotice = `Could not save enricher setting: ${errorMessage(err)}`;
+      enrichNotice = `Could not save that: ${errorMessage(err)}`;
     }
   }
 
@@ -116,10 +116,10 @@
     const rep = await startVaultEnrich({ configOverride: enrichConfig });
     if (rep) {
       enrichNotice = rep.cancelled
-        ? 'Enrichment cancelled.'
-        : `Enriched ${rep.headers_enriched} headers, ${rep.hashes_computed} hashes, ${rep.mods_linked} mods, ${rep.artwork_fetched} covers.`;
+        ? 'Cancelled.'
+        : `Done: ${rep.headers_enriched} files read, ${rep.hashes_computed} fingerprints, ${rep.mods_linked} mods, ${rep.artwork_fetched} covers.`;
     } else if ($activeVaultEnrich.error) {
-      enrichNotice = `Enrichment failed: ${$activeVaultEnrich.error}`;
+      enrichNotice = `Could not fill in the details: ${$activeVaultEnrich.error}`;
     }
   }
 
@@ -131,10 +131,10 @@
   async function addLocalFolder() {
     notice = '';
     try {
-      const picked = await open({ directory: true, multiple: false, title: 'Select Local ROM Vault Folder' });
+      const picked = await open({ directory: true, multiple: false, title: 'Choose your games folder' });
       const folder = typeof picked === 'string' ? picked : null;
       if (!folder) return;
-      const name = folder.split(/[/\\]/).filter(Boolean).pop() ?? 'Local ROM Vault';
+      const name = folder.split(/[/\\]/).filter(Boolean).pop() ?? 'My games';
       const id = `local-${Date.now().toString(36)}`;
       const cfg: LibrarySourceConfig = {
         id,
@@ -153,12 +153,12 @@
       await loadSources();
       const items = await startVaultScan(cfg, computeHashes);
       if (items) {
-        notice = `Scanned ${cfg.name}: indexed ${items.length} ROMs.`;
+        notice = `Scanned ${cfg.name}: ${items.length} files.`;
       } else if ($activeVaultScan.cancelled) {
         notice = 'Scan cancelled.';
       }
     } catch (err) {
-      notice = `Could not add vault folder: ${errorMessage(err)}`;
+      notice = `Could not add that folder: ${errorMessage(err)}`;
     }
   }
 
@@ -166,7 +166,7 @@
     notice = '';
     const items = await startVaultScan(src, computeHashes);
     if (items) {
-      notice = `Scanned ${src.name}: indexed ${items.length} ROMs.`;
+      notice = `Scanned ${src.name}: ${items.length} files.`;
     } else if ($activeVaultScan.cancelled) {
       notice = 'Scan cancelled.';
     } else if ($activeVaultScan.error) {
@@ -231,7 +231,7 @@
     <div class="lps-opts">
       <label class="lps-check">
         <input type="checkbox" bind:checked={computeHashes} />
-        <span>Compute headerless CRC32 / SHA-256 hashes when scanning</span>
+        <span>Take a fingerprint of every file while scanning (slower; helps find duplicates and official titles)</span>
       </label>
     </div>
 
@@ -262,7 +262,7 @@
     {#if loading}
       <p class="lps-sub">Loading library sources…</p>
     {:else if sources.length === 0}
-      <p class="lps-empty" data-testid="lps-empty-sources">No library sources configured yet. Add a local folder above or connect a remote provider below.</p>
+      <p class="lps-empty" data-testid="lps-empty-sources">No folders yet. Add one above, or connect a server below.</p>
     {:else}
       <ul class="lps-list">
         {#each sources as src (src.id)}
@@ -271,7 +271,7 @@
               <div class="lps-row-title">
                 <Icon name={src.kind === 'local_vault' ? 'hard-drive' : 'desktop-tower'} size={15} />
                 <strong>{src.name}</strong>
-                <Badge tone="accent" size="sm">{src.kind === 'local_vault' ? 'Local Vault' : 'RomM'}</Badge>
+                <Badge tone="accent" size="sm">{src.kind === 'local_vault' ? 'This computer' : 'RomM'}</Badge>
               </div>
               <small class="mono">{src.location}</small>
             </div>
@@ -326,10 +326,9 @@
   <section class="lps-card" aria-labelledby="lps-remote-title">
     <div class="lps-head">
       <div>
-        <h2 id="lps-remote-title">Remote library providers</h2>
-        <p class="lps-sub">Connect self-hosted servers to browse alongside your local ROMs. API tokens are stored in OS Keychain.</p>
+        <h2 id="lps-remote-title">Your own server</h2>
+        <p class="lps-sub">Browse the games on a server you run beside the ones on this computer. Your password is kept in this computer’s password store.</p>
       </div>
-      <Badge tone="neutral" size="sm">Extensible</Badge>
     </div>
 
     <div class="lps-provider" aria-label="Connect RomM server">
@@ -352,7 +351,7 @@
         </label>
         <label>
           <span>API token / password</span>
-          <input type="password" aria-label="RomM API token" bind:value={rommToken} placeholder="Stored in Keychain only" />
+          <input type="password" aria-label="RomM API token" bind:value={rommToken} placeholder="Kept in this computer’s password store" />
         </label>
       </div>
       <div class="lps-provider-actions">
@@ -362,22 +361,20 @@
         {#if rommNotice}<span class="lps-notice" role="status">{rommNotice}</span>{/if}
       </div>
     </div>
-
-    <p class="lps-future">Additional remote library providers (NAS / WebDAV / other self-hosted servers) will appear here without cluttering the Library view.</p>
   </section>
 
   <section class="lps-card" aria-labelledby="lps-enrich-title">
     <div class="lps-head">
       <div>
-        <h2 id="lps-enrich-title">Auto-Enrichers</h2>
-        <p class="lps-sub">Automatically inspect internal ROM headers, compute hashes, link high-confidence mods, and prefetch cover art.</p>
+        <h2 id="lps-enrich-title">Covers and details</h2>
+        <p class="lps-sub">What Tau Omega fills in about your games, and when.</p>
       </div>
       {#if $activeVaultEnrich.running}
         <Button variant="ghost" size="sm" on:click={cancelVaultEnrich}>Cancel</Button>
       {:else}
         <Button variant="secondary" size="sm" on:click={runEnrichNow} disabled={sources.length === 0}>
           <Icon name="sparkle" size={14} />
-          Run enrichers now
+          Fill in now
         </Button>
       {/if}
     </div>
@@ -386,9 +383,9 @@
       {@const ep = $activeVaultEnrich.progress}
       <div class="lps-scan-bar" role="status">
         <div class="lps-scan-top">
-          <strong>Enriching ({ep.stage})</strong>
+          <strong>Filling in covers and details</strong>
           <small>
-            {ep.items_done}/{ep.items_total} · {ep.headers_enriched} headers · {ep.mods_linked} mods · {ep.artwork_fetched} covers
+            {ep.items_done}/{ep.items_total} · {ep.headers_enriched} files read · {ep.mods_linked} mods · {ep.artwork_fetched} covers
           </small>
         </div>
         <div class="lps-progress-track">
@@ -404,37 +401,37 @@
       <div class="lps-toggle-row">
         <div>
           <strong>Run automatically after library scan</strong>
-          <small>Runs selected enrichment stages right after a local vault scan finishes.</small>
+          <small>Fills in what is chosen below after each scan.</small>
         </div>
         <ToggleSwitch label="Run automatically after library scan" checked={enrichConfig.run_after_scan} on:click={() => toggleEnrichOption('run_after_scan')} />
       </div>
       <div class="lps-toggle-row">
         <div>
           <strong>Run automatically after file import</strong>
-          <small>Enriches newly dropped or imported ROMs immediately.</small>
+          <small>Fills in what is chosen below for new files.</small>
         </div>
         <ToggleSwitch label="Run automatically after file import" checked={enrichConfig.run_after_import} on:click={() => toggleEnrichOption('run_after_import')} />
       </div>
       <div class="lps-toggle-row">
         <div>
-          <strong>Extract internal ROM headers &amp; IDs</strong>
-          <small>Reads embedded cartridge/disc codes and titles locally (zero network).</small>
+          <strong>Read the title and code inside each game</strong>
+          <small>Done on this computer. Nothing is sent.</small>
         </div>
-        <ToggleSwitch label="Extract internal ROM headers" checked={enrichConfig.extract_headers} on:click={() => toggleEnrichOption('extract_headers')} />
+        <ToggleSwitch label="Read the title and code inside each game" checked={enrichConfig.extract_headers} on:click={() => toggleEnrichOption('extract_headers')} />
       </div>
       <div class="lps-toggle-row">
         <div>
-          <strong>Compute headerless CRC32 &amp; SHA-256</strong>
-          <small>Computes canonical No-Intro / Redump hashes for unhashed ROMs.</small>
+          <strong>Take a fingerprint of every file</strong>
+          <small>Helps find duplicates and official titles. Slow on large libraries.</small>
         </div>
-        <ToggleSwitch label="Compute headerless hashes" checked={enrichConfig.compute_hashes} on:click={() => toggleEnrichOption('compute_hashes')} />
+        <ToggleSwitch label="Take a fingerprint of every file" checked={enrichConfig.compute_hashes} on:click={() => toggleEnrichOption('compute_hashes')} />
       </div>
       <div class="lps-toggle-row">
         <div>
-          <strong>Verify titles online via Hasheous</strong>
+          <strong>Look up titles online with Hasheous</strong>
           <small>Sends file fingerprints to hasheous.org to find proper names and covers. Off: nothing about your files is sent.</small>
         </div>
-        <ToggleSwitch label="Verify titles online via Hasheous" checked={enrichConfig.lookup_hasheous} on:click={() => toggleEnrichOption('lookup_hasheous')} />
+        <ToggleSwitch label="Look up titles online with Hasheous" checked={enrichConfig.lookup_hasheous} on:click={() => toggleEnrichOption('lookup_hasheous')} />
       </div>
       <div class="lps-toggle-row">
         <div>
@@ -445,17 +442,17 @@
       </div>
       <div class="lps-toggle-row">
         <div>
-          <strong>Auto-link high-confidence mods</strong>
-          <small>Stacks hacks, translations, and undubs onto matching parent ROMs.</small>
+          <strong>Put mods with their game</strong>
+          <small>Shows hacks and translations under the original game when the match is clear.</small>
         </div>
-        <ToggleSwitch label="Auto-link high-confidence mods" checked={enrichConfig.auto_link_high_confidence_mods} on:click={() => toggleEnrichOption('auto_link_high_confidence_mods')} />
+        <ToggleSwitch label="Put mods with their game" checked={enrichConfig.auto_link_high_confidence_mods} on:click={() => toggleEnrichOption('auto_link_high_confidence_mods')} />
       </div>
       <div class="lps-toggle-row">
         <div>
-          <strong>Prefetch missing cover art</strong>
-          <small>Caches boxart in the background so grids open instantly.</small>
+          <strong>Get missing covers</strong>
+          <small>Downloads covers in the background and keeps them on this computer.</small>
         </div>
-        <ToggleSwitch label="Prefetch missing cover art" checked={enrichConfig.prefetch_artwork} on:click={() => toggleEnrichOption('prefetch_artwork')} />
+        <ToggleSwitch label="Get missing covers" checked={enrichConfig.prefetch_artwork} on:click={() => toggleEnrichOption('prefetch_artwork')} />
       </div>
     </div>
 
@@ -503,7 +500,6 @@
   .lps-progress-fill { height: 100%; border-radius: 999px; background: var(--accent-solid); transition: width 0.2s ease; }
   .lps-progress-fill.indeterminate { opacity: 0.7; }
   .lps-notice { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
-  .lps-future { margin: 0; font-size: 12px; color: var(--text-muted); }
   .lps-toggle-list { display: grid; gap: 6px; }
   .lps-toggle-row {
     display: flex; justify-content: space-between; align-items: center; gap: 14px;

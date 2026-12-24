@@ -45,7 +45,9 @@ const ok = (msg) => {
 
   // Open the SNES game & verify headerless SMC identity evidence
   await openGame(p, 'snes', 'Chrono Trigger');
-  const factsText = await p.locator('.libv-card', { hasText: 'Layer-2 content identity' }).locator('.libv-facts').innerText();
+  const check = p.locator('.libv-card', { hasText: 'Is this the right file?' });
+  await check.getByText('Technical details').click();
+  const factsText = await check.innerText();
   assert.ok(factsText.includes('headerless_smc'), 'Layer-2 headerless hash method displayed');
   assert.ok(factsText.includes('2d201c90'), 'Headerless CRC32 displayed');
   ok('Platform page and Layer-2 headerless hash identity render cleanly');

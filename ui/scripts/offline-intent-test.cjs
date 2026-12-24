@@ -107,24 +107,24 @@ const ok = (msg) => {
   const alertBar = p.locator('[data-system-alert="offline_intent"]');
   await alertBar.waitFor({ state: 'visible' });
   const alertText = await alertBar.innerText();
-  assert.match(alertText, /4 queued offline changes for Pocket/);
-  assert.match(alertText, /1 ready, 1 conflict\(s\), 1 already on card/);
+  assert.match(alertText, /4 files are waiting for Pocket/);
+  assert.match(alertText, /1 ready, 1 changed on the card, 1 already on card/);
   ok('reconnecting bound Pocket card displays scoped offline_intent alert in SystemAlertsHost');
 
   // e) Review & Reconcile modal: verify verdicts, drift toggle, and Apply
-  await alertBar.getByRole('button', { name: 'Review & Reconcile…' }).click();
-  const modal = p.getByRole('dialog', { name: 'Reconcile queued changes for Pocket' });
+  await alertBar.getByRole('button', { name: 'Review and send…' }).click();
+  const modal = p.getByRole('dialog', { name: 'Send what is waiting to Pocket' });
   await modal.waitFor({ state: 'visible' });
 
   const listText = await modal.locator('.or-list').innerText();
-  for (const label of ['Ready', 'Drift conflict', 'Already on card', 'Missing source']) {
+  for (const label of ['Ready', 'Changed on the card', 'Already on card', 'File not found here']) {
     assert.ok(listText.includes(label), `Expected verdict badge "${label}" in modal list: ${listText}`);
   }
   ok('OfflineReconcileModal displays Ready, Drift conflict, Already on card, and Missing source badges');
 
   const applyBtn = modal.locator('footer button.primary');
   assert.equal((await applyBtn.innerText()).trim(), 'Apply 2 changes to card');
-  await modal.getByLabel(/Overwrite drift conflicts/).check();
+  await modal.getByLabel(/Replace files that changed on the card/).check();
   assert.equal((await applyBtn.innerText()).trim(), 'Apply 3 changes to card');
   ok('toggling Overwrite drift conflicts updates primary Apply button count from 2 to 3');
 
@@ -133,12 +133,12 @@ const ok = (msg) => {
 
   const note = p.locator('.sys-reconcile-note');
   await note.waitFor({ state: 'visible' });
-  assert.match(await note.innerText(), /Reconciliation complete: 2 applied, 1 already on card\./);
+  assert.match(await note.innerText(), /Done: 2 sent, 1 already on the card\./);
   ok('applying reconciliation closes modal and shows Reconciliation complete summary');
 
   // The blocked [missing] item remains queued until dismissed
-  assert.match(await alertBar.innerText(), /1 queued offline change for Pocket: 0 ready/);
-  await alertBar.getByRole('button', { name: 'Review & Reconcile…' }).click();
+  assert.match(await alertBar.innerText(), /1 file is waiting for Pocket: 0 ready/);
+  await alertBar.getByRole('button', { name: 'Review and send…' }).click();
   await modal.waitFor({ state: 'visible' });
   await modal.getByRole('button', { name: 'Dismiss' }).click();
   await modal.waitFor({ state: 'hidden' });

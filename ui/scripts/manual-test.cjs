@@ -35,7 +35,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await read();
   let t = await text();
   assert.match(t, /Unlisted[\s\S]*someone · version 1\.0\.0[\s\S]*Computer › Somebody Ltd\. › Unlisted Computer/); ok('the preview names the core and where it sits in the Library grouping');
-  assert.match(t, /Not in the openFPGA Library\. Omega cannot tell what this bitstream does/); ok('the unlisted-core warning is always shown');
+  assert.match(t, /Not in the openFPGA Library\. Tau Omega cannot tell what this core does/); ok('the unlisted-core warning is always shown');
   assert.match(t, /Pocket firmware\s*2\.1 or newer[\s\S]*Dock\s*Yes[\s\S]*Link port\s*No[\s\S]*Sleep\s*Yes/); ok('requirements come from the core');
   assert.match(t, /You supply 1 file: unlisted\.rom[\s\S]*unlisted\.rom[\s\S]*you supply this[\s\S]*Assets\/unlisted\/common[\s\S]*pal\.bin[\s\S]*in the package/i); ok('files it needs are listed and the ones to supply are called out');
   assert.match(t, /Scanlines · Region · Overscan/); assert.match(t, /Ported by someone/); ok('settings and the author\'s text are shown');

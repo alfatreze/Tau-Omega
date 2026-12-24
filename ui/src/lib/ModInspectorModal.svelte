@@ -46,7 +46,7 @@
         'Removed mod via Mod Inspector',
       );
       confirmTrash = false;
-      await onTrashed(`Moved "${fileNameOnly(modItem.rel_path)}" to Trash quarantine.`);
+      await onTrashed(`Moved "${fileNameOnly(modItem.rel_path)}" to the Trash.`);
       onClose();
     } catch (err) {
       trashError = errorMessage(err);
@@ -402,9 +402,9 @@
 
 {#if openModal}
   <Modal
-    eyebrow="MOD INSPECTOR & PATCH LINEAGE"
+    eyebrow="MOD"
     title={displayName || fileNameOnly(modItem.rel_path)}
-    ariaLabel="Inspect mod metadata and patch updates"
+    ariaLabel="Mod details and patches"
     size="lg"
     on:close={onClose}
   >

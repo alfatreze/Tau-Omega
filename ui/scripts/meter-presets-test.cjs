@@ -13,7 +13,7 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(1000);
   // The one-time notices above the page are answered first, so the page is measured as it is from then on.
   await p.getByRole('button', { name: 'No thanks' }).click();
-  await openCoreTab(p, 'Meter Lab'); await p.getByRole('button', { name: 'Dismiss' }).first().click(); await p.waitForTimeout(1200);
+  await openCoreTab(p, 'Meter Lab'); await p.waitForTimeout(1200);
   const t = (id) => p.locator(`[data-testid=${id}]`);
   const go = async (name) => { await t(`mp-tab-${name}`).click(); };   // the controls are in tabs: Settings, Presets, Common
   const items = () => p.locator('[data-testid=mp-list] li:not(.mp-default):not(.mp-empty)');

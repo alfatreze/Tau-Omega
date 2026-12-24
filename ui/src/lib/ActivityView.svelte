@@ -16,11 +16,11 @@
   };
 
   const LADDER: { stage: DurabilityStage; label: string; hint: string }[] = [
-    { stage: 'planned', label: 'Planned', hint: 'Deterministic diff locked' },
-    { stage: 'staged', label: 'Staged', hint: 'Backups & staging ready' },
-    { stage: 'committed', label: 'Committed', hint: 'Journaled & written' },
-    { stage: 'flushed', label: 'Flushed', hint: 'Volume cache synced' },
-    { stage: 'verified', label: 'Verified', hint: 'Readback hash checked' },
+    { stage: 'planned', label: 'Planned', hint: 'The changes are listed' },
+    { stage: 'staged', label: 'Prepared', hint: 'Backups are made' },
+    { stage: 'committed', label: 'Written', hint: 'Files are written' },
+    { stage: 'flushed', label: 'Saved to card', hint: 'Nothing is left in memory' },
+    { stage: 'verified', label: 'Checked', hint: 'Read back and checked' },
     { stage: 'safe_to_eject', label: 'Safe to eject', hint: 'Ready for removal' },
   ];
 
@@ -45,7 +45,7 @@
     return {
       id: `journal:${e.path}`,
       kind: e.kind === 'core_copy' || e.kind === 'core_move' ? 'card_transfer' : 'library_sync',
-      title: e.context?.card ? `Sync · ${e.context.card}` : 'Library sync journal',
+      title: e.context?.card ? `Sync · ${e.context.card}` : 'Music sync',
       detail: `${e.copied ?? 0} copied · ${e.edited ?? 0} edited · ${e.deleted ?? 0} removed`,
       target_device: null,
       card_label: e.context?.card ?? null,
@@ -247,13 +247,13 @@
             <Badge tone={statusTone(rec)} size="md">{statusLabel(rec)}</Badge>
           </div>
 
-          <div class="ladder-box" aria-label="Durability Evidence Ladder">
+          <div class="ladder-box" aria-label="How far it got">
             <div class="ladder-top">
-              <span class="ladder-title">Durability evidence ladder</span>
+              <span class="ladder-title">How far it got</span>
               <span class="ladder-scope">
                 {rec.evidence.host_verified_only
-                  ? 'Host-verified bytes (device boot visibility depends on target)'
-                  : 'Verified & finalized for removal'}
+                  ? 'Checked on this computer, not yet on the handheld'
+                  : 'Checked, and ready to remove'}
               </span>
             </div>
             <ol class="ladder">
@@ -280,31 +280,31 @@
             <div class="recovery-card" role="note">
               <div class="recovery-title">
                 <Icon name="warning" size={16} />
-                <strong>Needs recovery — your backup &amp; host journal are intact</strong>
+                <strong>{rec.evidence.backup_path ? 'This stopped partway. Files it replaced are in the backup folder below.' : 'This stopped partway.'}</strong>
               </div>
               <p>
-                {rec.error_message ?? 'This write stopped before full readback verification completed. No card files were removed silently.'}
+                {rec.error_message ?? 'It stopped before every file was checked. Open the card and run it again.'}
               </p>
               <div class="recovery-actions">
-                <Button variant="primary" size="sm" on:click={openCards}>Review target card</Button>
+                <Button variant="primary" size="sm" on:click={openCards}>Open the card</Button>
               </div>
             </div>
           {/if}
 
           <dl class="act-facts">
             {#if rec.card_label}
-              <div><dt>Target card</dt><dd>{rec.card_label}</dd></div>
+              <div><dt>Card</dt><dd>{rec.card_label}</dd></div>
             {/if}
-            <div><dt>Bytes written</dt><dd>{fmtSize(rec.evidence.bytes_written)}</dd></div>
-            <div><dt>Files verified</dt><dd>{rec.evidence.verified_files}</dd></div>
+            <div><dt>Written</dt><dd>{fmtSize(rec.evidence.bytes_written)}</dd></div>
+            <div><dt>Files checked</dt><dd>{rec.evidence.verified_files}</dd></div>
             {#if rec.evidence.plan_token}
-              <div><dt>Plan token</dt><dd class="mono">{rec.evidence.plan_token}</dd></div>
+              <div><dt>Plan number</dt><dd class="mono">{rec.evidence.plan_token}</dd></div>
             {/if}
             {#if rec.evidence.backup_path}
-              <div><dt>Pre-change backup</dt><dd class="mono">{rec.evidence.backup_path}</dd></div>
+              <div><dt>Backup folder</dt><dd class="mono">{rec.evidence.backup_path}</dd></div>
             {/if}
             {#if rec.evidence.journal_path}
-              <div><dt>Host journal</dt><dd class="mono">{rec.evidence.journal_path}</dd></div>
+              <div><dt>Log file</dt><dd class="mono">{rec.evidence.journal_path}</dd></div>
             {/if}
           </dl>
         </article>

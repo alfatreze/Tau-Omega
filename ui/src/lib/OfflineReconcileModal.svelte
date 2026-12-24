@@ -26,8 +26,8 @@
   const LABEL: Record<ReconcileVerdict, string> = {
     ready: 'Ready',
     already_satisfied: 'Already on card',
-    drift_conflict: 'Drift conflict',
-    blocked_missing_source: 'Missing source',
+    drift_conflict: 'Changed on the card',
+    blocked_missing_source: 'File not found here',
   };
 
   $: actionableCount =
@@ -70,15 +70,15 @@
 </script>
 
 <Modal
-  eyebrow="OFFLINE INTENT RECONCILIATION"
-  title={`Reconcile queued changes for ${plan.card_label}`}
+  eyebrow="WAITING TO BE SENT"
+  title={`Send what is waiting to ${plan.card_label}`}
   size="lg"
   {busy}
   closeLabel="Later"
   on:close={() => dispatch('close')}
 >
   <p class="or-sub">
-    Card path: <code>{plan.card_key}</code> · {plural(plan.items.length, 'queued change')}
+    Card path: <code>{plan.card_key}</code> · {plural(plan.items.length, 'file')}
     {#if plan.bytes_to_write > 0} · {size(plan.bytes_to_write)} to write{/if}
   </p>
 
@@ -86,7 +86,7 @@
     <p class="or-warn" role="note">{w}</p>
   {/each}
 
-  <ul class="or-list" aria-label="Queued offline intents for reconciliation">
+  <ul class="or-list" aria-label="Waiting to be sent">
     {#each plan.items as it (it.intent.id)}
       <li>
         <div class="or-row-main">
@@ -112,12 +112,12 @@
   {#if plan.conflict_count > 0}
     <label class="or-check">
       <input type="checkbox" bind:checked={includeConflicts} />
-      <span>Overwrite drift conflicts (verified outside-card backup created before writing)</span>
+      <span>Replace files that changed on the card (they are backed up on this computer first)</span>
     </label>
   {/if}
 
   <p class="or-safe">
-    Every write stages through an isolated temp root, backs up overwritten files outside the card, and verifies SHA-256 checksums before advancing the Activity log.
+    Replaced files are backed up on this computer first, and every copy is checked.
   </p>
 
   {#if error}<p class="or-err" role="alert">{error}</p>{/if}

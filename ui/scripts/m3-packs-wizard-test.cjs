@@ -54,7 +54,7 @@ const ok = (msg) => {
   assert.equal(await deviceSwitch.locator('[data-testid="mk-device-gamebub"]').count(), 0);
   ok('Marketplace defaults to Analogue Pocket only in Cores view');
 
-  await p.getByRole('tab', { name: 'Systems & Packs' }).click();
+  await p.getByRole('tab', { name: 'Devices' }).click();
   const pocketCard = p.locator('[data-testid="pack-card-analogue_pocket"]');
   const gamebubCard = p.locator('[data-testid="pack-card-game_bub"]');
   const dspicoCard = p.locator('[data-testid="pack-card-dspico"]');
@@ -99,7 +99,7 @@ const ok = (msg) => {
 
   // Enable Game Bub too and verify FirmwarePanel exposes all 3 modules
   await p.locator('#sidebar nav > button[aria-label="Marketplace"]').click();
-  await p.getByRole('tab', { name: 'Systems & Packs' }).click();
+  await p.getByRole('tab', { name: 'Devices' }).click();
   await gamebubCard.getByRole('button', { name: 'Enable' }).click();
   await p.waitForFunction(() =>
     (document.querySelector('[data-testid="pack-card-game_bub"]')?.textContent ?? '').includes('Enabled'),
@@ -124,7 +124,7 @@ const ok = (msg) => {
   assert.ok(summaryText.includes('DSpico'), 'Summary shows DSpico');
   assert.ok(summaryText.includes('Pico Loader'), 'Summary shows Pico Loader');
   assert.ok(summaryText.includes('14 ROMs · 6 saves'), 'Summary shows ROM and save counts');
-  assert.ok(/required loader files/i.test(summaryText), 'Summary shows loader checklist');
+  assert.ok(/files this card needs/i.test(summaryText), 'Summary shows loader checklist');
   assert.ok(summaryText.includes('_picoboot.nds') && summaryText.includes('_pico/savelist.bin'), 'Checklist lists loader files');
   assert.ok(summaryText.includes('DSpico.uf2') && summaryText.includes('RPI-RP2'), 'Summary shows UF2 firmware hint');
   assert.ok(!summaryText.includes('0 cores installed'), 'Does not render multi-core 0 cores installed');
@@ -158,7 +158,7 @@ const ok = (msg) => {
   await wizDialog.waitFor({ state: 'visible' });
   const blankText = await wizDialog.innerText();
   assert.ok(blankText.includes('No known system markers found yet'), 'Blank card notice shown');
-  const hwSelect = wizDialog.getByLabel('Hardware device');
+  const hwSelect = wizDialog.getByLabel('Device', { exact: true });
   await hwSelect.selectOption('dspico');
   const keepRadio = wizDialog.locator('input[name="wiz-layout"][value="keep_existing"]');
   const prepRadio = wizDialog.locator('input[name="wiz-layout"][value="prepared_blank"]');
@@ -172,7 +172,7 @@ const ok = (msg) => {
   // Confirming Game Bub on blank card switches SystemAlertsHost to scoped Game Bub banner
   await p.locator('[data-testid="card-bind-bar"]').getByRole('button', { name: 'Change system' }).click();
   await wizDialog.waitFor({ state: 'visible' });
-  await wizDialog.getByLabel('Hardware device').selectOption('game_bub');
+  await wizDialog.getByLabel('Device', { exact: true }).selectOption('game_bub');
   await wizDialog.getByRole('button', { name: 'Confirm system' }).click();
   await wizDialog.waitFor({ state: 'hidden' });
   const gamebubAlert = p.locator('[data-system-alert="game_bub"]');
@@ -207,17 +207,17 @@ const ok = (msg) => {
   // 1G1R Filter toggle on/off non-destructively (a platform-page control)
   const openFirstGame = () => openGame(p, 'nds', 'Mario Kart DS');
   await openPlatform(p, 'nds');
-  await platformPage.getByRole('button', { name: /^(\s*)1G1R$/ }).click();
+  await platformPage.getByRole('button', { name: 'One version per game' }).click();
   const oneG1rSummary = p.locator('[data-testid="one-g1r-summary"]');
   await oneG1rSummary.waitFor({ state: 'visible' });
-  assert.match(await oneG1rSummary.innerText(), /1G1R active \(\d+ of \d+ ROMs\)/);
+  assert.match(await oneG1rSummary.innerText(), /One version per game: \d+ of \d+ files shown/);
   assert.ok((await platformPage.innerText()).includes('Mario Kart DS'));
   await platformPage.getByRole('button', { name: 'Open details for Mario Kart DS' }).or(platformPage.locator('.cf-row-main', { hasText: 'Mario Kart DS' })).first().click();
   await variantsTab().click();
   assert.ok((await variantsCard.innerText()).includes('Detected variants (1)'), `1G1R keeps one variant, got: ${await variantsCard.innerText()}`);
 
   await platformPage.getByRole('button', { name: /^Back to / }).click();
-  await platformPage.getByRole('button', { name: '1G1R On' }).click();
+  await platformPage.getByRole('button', { name: 'One version per game' }).click();
   await oneG1rSummary.waitFor({ state: 'hidden' });
   await openFirstGame();
   await variantsTab().click();

@@ -175,7 +175,7 @@
     const map = new Map<string, VaultItemRecord[]>();
     for (const it of visibleItems) {
       const idx = it.rel_path.lastIndexOf('/');
-      const folder = idx > 0 ? it.rel_path.slice(0, idx) : '(Vault Root)';
+      const folder = idx > 0 ? it.rel_path.slice(0, idx) : '(Main folder)';
       const bucket = map.get(folder) ?? [];
       bucket.push(it);
       map.set(folder, bucket);
@@ -238,7 +238,7 @@
     try {
       await vaultTrashMove(it.source_id, [it.rel_path], 'Moved to trash from Files & Imports');
       await onChanged();
-      onNotice(`Moved "${fileNameOnly(it.rel_path)}" to Trash quarantine.`);
+      onNotice(`Moved "${fileNameOnly(it.rel_path)}" to the Trash.`);
     } catch (err) {
       onNotice(`Could not move to Trash: ${errorMessage(err)}`);
     } finally {
@@ -423,7 +423,7 @@
         }
       }
       await onChanged();
-      onNotice(`Identified internal headers/hashes for ${identified} of ${Math.min(list.length, 40)} files.`);
+      onNotice(`Identified ${identified} of ${Math.min(list.length, 40)} files.`);
     } finally {
       busy = false;
     }
@@ -483,7 +483,7 @@
       }
       trashAllDupsOpen = false;
       await onChanged();
-      onNotice(`Moved ${totalCount} duplicate ${totalCount === 1 ? 'file' : 'files'} (${fmtBytes(freed)}) to Trash quarantine.`);
+      onNotice(`Moved ${totalCount} duplicate ${totalCount === 1 ? 'file' : 'files'} (${fmtBytes(freed)}) to the Trash.`);
     } catch (err) {
       onNotice(`Could not move duplicates to Trash: ${errorMessage(err)}`);
     } finally {
@@ -508,7 +508,7 @@
     menu.push(
       {
         id: 'identify',
-        label: 'Identify header & hash',
+        label: 'Identify this file',
         onSelect: () => void identifyOne(it),
       },
       {
@@ -560,7 +560,7 @@
   }
 </script>
 
-<section class="lfv" class:dragging data-testid="lib-files-triage" aria-label="Vault files and imports">
+<section class="lfv" class:dragging data-testid="lib-files-triage" aria-label="Files and imports">
   <div class="lfv-dropzone" role="region" aria-label="Import and organize files">
     <div class="lfv-drop-copy">
       <Icon name="download-simple" size={20} className="lfv-drop-ic" />
@@ -666,8 +666,8 @@
       {:else if scope === 'duplicates'}
         <Select ariaLabel="Filter duplicates" bind:value={dupFilter}>
           <option value="all">All matches</option>
-          <option value="exact_hash">Exact copies (hash)</option>
-          <option value="internal_id">Same ROM ID</option>
+          <option value="exact_hash">Exact copies</option>
+          <option value="internal_id">Same game code</option>
           <option value="title_match">Same title &amp; size/region</option>
         </Select>
       {/if}
@@ -702,9 +702,9 @@
   {#if scope === 'trash'}
     <div class="lfv-trash-head">
       <div>
-        <strong>Safe Trash Quarantine (.tau-trash)</strong>
+        <strong>Trash</strong>
         <small class="mono">
-          {scopedTrashItems.length} quarantined {scopedTrashItems.length === 1 ? 'file' : 'files'} · {fmtBytes(totalTrashBytes)} reclaimable
+          {scopedTrashItems.length} {scopedTrashItems.length === 1 ? 'file' : 'files'} · {fmtBytes(totalTrashBytes)}
         </small>
       </div>
       {#if scopedTrashItems.length > 0}
@@ -717,11 +717,11 @@
     {#if scopedTrashItems.length === 0}
       <EmptyState
         icon="trash"
-        title="Trash quarantine is empty"
-        description="Files moved to Trash are held safely in .tau-trash with full metadata until you restore or permanently delete them."
+        title="The Trash is empty"
+        description="Files you remove wait here until you restore them or empty the Trash."
       />
     {:else}
-      <ul class="lfv-list lfv-list-card" aria-label="Quarantined trash items">
+      <ul class="lfv-list lfv-list-card" aria-label="Files in the Trash">
         {#each scopedTrashItems as tr (tr.id)}
           <li class="lfv-row" data-testid="lfv-trash-row">
             <div class="lfv-row-main">
@@ -733,7 +733,7 @@
                 <Badge tone="warn" size="sm">{tr.reason}</Badge>
               </div>
               <small class="mono lfv-path">
-                Original: {tr.original_rel_path} · {fmtBytes(tr.bytes)} · Quarantined {new Date(tr.quarantined_at_unix * 1000).toLocaleDateString()}
+                Original: {tr.original_rel_path} · {fmtBytes(tr.bytes)} · Removed {new Date(tr.quarantined_at_unix * 1000).toLocaleDateString()}
               </small>
             </div>
             <div class="lfv-row-actions">
@@ -789,7 +789,7 @@
       <EmptyState
         icon="check"
         title="No duplicates found"
-        description="Checked exact hashes, embedded ROM IDs, and matching titles & file sizes across your library."
+        description="Tau Omega compared contents, game codes, titles and sizes across your library."
       />
     {:else}
       <div class="lfv-folders">
@@ -1086,7 +1086,7 @@
     on:close={() => (trashAllDupsOpen = false)}
   >
     <p class="lfv-reorg-note">
-      This keeps the recommended primary copy of each group and moves <strong>{extraDuplicateItems.length}</strong> extra {extraDuplicateItems.length === 1 ? 'copy' : 'copies'} ({fmtBytes(filteredDuplicateBytes)}) to safe <code>.tau-trash</code> quarantine, where you can restore them anytime.
+      This keeps the recommended primary copy of each group and moves <strong>{extraDuplicateItems.length}</strong> extra {extraDuplicateItems.length === 1 ? 'copy' : 'copies'} ({fmtBytes(filteredDuplicateBytes)}) to the Trash, where you can restore them.
     </p>
     <svelte:fragment slot="footer">
       <Button variant="danger" size="md" disabled={busy || extraDuplicateItems.length === 0} on:click={trashExtraDuplicates}>
@@ -1099,14 +1099,14 @@
 {#if emptyTrashOpen}
   <Modal
     eyebrow="PERMANENT DELETE"
-    title="Empty Trash quarantine?"
+    title="Empty the Trash?"
     size="sm"
     {busy}
     closeLabel="Cancel"
     on:close={() => (emptyTrashOpen = false)}
   >
     <p class="lfv-reorg-note">
-      This permanently deletes all <strong>{scopedTrashItems.length}</strong> quarantined files ({fmtBytes(totalTrashBytes)}) from disk. This action cannot be undone.
+      This permanently deletes all <strong>{scopedTrashItems.length}</strong> files in the Trash ({fmtBytes(totalTrashBytes)}) from disk. This action cannot be undone.
     </p>
     <svelte:fragment slot="footer">
       <Button variant="danger" size="md" disabled={busy} on:click={emptyTrashNow}>
@@ -1140,7 +1140,7 @@
 
 {#if reorgModalOpen}
   <Modal
-    eyebrow="AUTOMATIC VAULT REORGANIZATION"
+    eyebrow="TIDY UP"
     title="Reorganize folders & filenames"
     ariaLabel="Reorganize folders preview"
     size="lg"
@@ -1148,15 +1148,15 @@
   >
     <div class="lfv-reorg">
       <p class="lfv-reorg-note">
-        Moves recognized ROMs into clean platform folders (<code>&lt;platform&gt;/</code> and <code>&lt;platform&gt;/mods/</code>), keeps unrecognized files untouched, and prunes empty directories.
+        Moves recognized games into one folder per system (<code>&lt;platform&gt;/</code> and <code>&lt;platform&gt;/mods/</code>), leaves other files where they are, and removes empty folders.
       </p>
       <label class="lfv-chk">
         <input type="checkbox" bind:checked={reorgCanonical} on:change={refreshReorgPlan} />
-        <span>Also rename files to matched canonical / DAT titles when known</span>
+        <span>Also give files their official title when it is known</span>
       </label>
 
       {#if reorgBusy && !reorgPlan}
-        <p class="lfv-reorg-note">Building reorganization plan…</p>
+        <p class="lfv-reorg-note">Working out what would move…</p>
       {:else if reorgPlan}
         <div class="lfv-reorg-stats">
           <Badge tone="accent">{reorgPlan.moves.length} file{reorgPlan.moves.length === 1 ? '' : 's'} to move</Badge>

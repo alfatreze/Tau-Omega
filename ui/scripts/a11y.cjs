@@ -27,7 +27,7 @@ const axeSource = fs.readFileSync(process.env.AXE || require.resolve('axe-core/a
   await p.evaluate(() => window.__tauMock.seedHistory()); await p.getByRole('button', { name: 'Refresh' }).click(); await p.waitForTimeout(400); await audit('Sync history (with entries)');
   await p.getByRole('button', { name: 'Settings', exact: true }).click(); await p.waitForTimeout(400); await audit('Settings > Library, sync history preferences');
   await p.setViewportSize({ width: 720, height: 450 }); await p.waitForTimeout(300);
-  await p.getByRole('button', { name: 'Menu' }).click(); await p.waitForTimeout(300); await audit('Narrow window, menu open');
+  await p.getByRole('button', { name: 'Menu', exact: true }).click(); await p.waitForTimeout(300); await audit('Narrow window, menu open');
   await b.close();
   console.log(failures ? `\n${failures} violation type(s)` : '\nno violations');
   process.exit(failures ? 1 : 0);

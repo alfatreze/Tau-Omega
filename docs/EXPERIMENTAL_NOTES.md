@@ -4,6 +4,7 @@ What the Experimental builds have that the newest Stable release (0.6.8) does no
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
+- A short start guide on the Card page: open your card, install a core, add your games or music.
 - Your games in one library: every system in one place, duplicates grouped, collections, covers and game details.
 - Import a mixed folder: Tau Omega sorts it, says why, shows the plan first and can undo it.
 - Game Bub and DSpico cards alongside the Analogue Pocket.
@@ -14,6 +15,8 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
 ## Changed
+- Plainer words everywhere, and a new Help page with short answers to common tasks.
+- If your card has a music core, the Card page offers to put Music in the main menu.
 - Copying saves from the Library is switched off. It could replace a newer save. Backing up and restoring saves will take its place.
 - Bit asks before it sends anything to an online service, and tells you what it sends.
 
@@ -21,7 +24,8 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Tau 0.8.0 installs again. Earlier Experimental builds refused it.
 - Patching a game never takes the place of another file, and updating a mod keeps the old one safe until the new one is ready.
 - If sending to a card is interrupted, the card keeps the old file whole. Activity says how far it got and where the replaced files are.
-- The question about macOS Spotlight no longer appears on Windows and Linux.
+- The question about macOS Spotlight appears on Macs only, and only on the Card page.
+- Text and menus that were cut off in the Library, the music page and Settings.
 
 ## Known problems
 - The installers are not code-signed, so macOS and Windows warn when you first open the app.

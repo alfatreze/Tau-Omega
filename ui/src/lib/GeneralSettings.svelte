@@ -85,8 +85,8 @@
       <div>
         <b>Keep Spotlight off Pocket cards</b>
         <small>
-          Adds an empty <code>.metadata_never_index</code> file at the card’s root when Tau Omega writes to a card, so macOS stops scanning it (faster writes, fewer “in use” errors).
-          {prefs.card_marker === 'ask' ? 'Not decided yet.' : prefs.card_marker === 'on' ? 'On.' : 'Off.'}{#if marker?.is_card}{' '}This card: {marker.present ? 'has the marker' : 'no marker'}.{/if}
+          Stops macOS from searching your card in the background, which slows copying and can block Eject. Adds one empty file, <code>.metadata_never_index</code>, when Tau Omega writes to a card.
+          {prefs.card_marker === 'ask' ? 'Not decided yet.' : prefs.card_marker === 'on' ? 'On.' : 'Off.'}{#if marker?.is_card}{' '}This card {marker.present ? 'has the file' : 'does not have the file'}.{/if}
         </small>
       </div>
       <div class="ls-btns">
@@ -122,19 +122,19 @@
 
     <div class="ls-row">
       <div>
-        <b>Manage clean Jotego names on card</b>
-        <small>Replace stock jt* platform slugs in Platforms/jt*.json with clean game names after installs and updates. Never touches Cores/ or custom names.</small>
+        <b>Give Jotego cores their game’s name</b>
+        <small>After an install or update, the Pocket menu shows “Bionic Commando” instead of “jtbiocom”. Names you chose yourself are kept.</small>
       </div>
       <div class="ls-btns">
         {#if card}
-          <Button variant="ghost" size="xs" on:click={() => (showJotego = true)}>Review card names...</Button>
+          <Button variant="ghost" size="xs" on:click={() => (showJotego = true)}>Review card names…</Button>
         {/if}
         <ToggleSwitch
           checked={prefs.manage_jotego_names}
-          label="Manage clean Jotego names on card"
+          label="Give Jotego cores their game’s name"
           on:click={() => {
             const on = !prefs?.manage_jotego_names;
-            void update({ manage_jotego_names: on }, on ? 'Clean Jotego names will be kept up to date.' : 'Jotego names are left alone.');
+            void update({ manage_jotego_names: on }, on ? 'Jotego cores will get their game’s name.' : 'Jotego names are left alone.');
           }}
         />
       </div>
@@ -259,15 +259,6 @@
     align-items: center;
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-  .ls-sel select {
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--bg-input);
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    padding: 8px 10px;
   }
   .sr {
     position: absolute;

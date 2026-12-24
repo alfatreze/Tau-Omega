@@ -167,7 +167,7 @@
         {/each}
       </ul>
       <p class="cm-safe">
-        Each file is first copied to an outside-card backup folder and verified by SHA-256 before deletion.
+        Each file is copied to a backup folder on this computer and checked before it is deleted.
       </p>
     {/if}
     <svelte:fragment slot="footer">

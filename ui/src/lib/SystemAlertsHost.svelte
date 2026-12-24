@@ -15,6 +15,8 @@
   import type { Core, FirmwareCardStatus } from './types';
 
   export let path = '';
+  /** The Spotlight question is about the card, so it is asked on the Card page only. */
+  export let onCardPage = true;
   export let cores: Core[] = [];
   export let openPackage: (zipPath: string) => void;
   export let changed: () => void = () => {};
@@ -53,12 +55,12 @@
 {#if reconcilePlan && reconcilePlan.items.length > 0}
   <div class="sys-alert-bar" role="status" data-system-alert="offline_intent">
     <span>
-      <strong>{reconcilePlan.items.length}</strong> queued offline {reconcilePlan.items.length === 1 ? 'change' : 'changes'} for <strong>{reconcilePlan.card_label}</strong>:
-      {reconcilePlan.ready_count} ready{#if reconcilePlan.conflict_count}, {reconcilePlan.conflict_count} conflict(s){/if}{#if reconcilePlan.satisfied_count}, {reconcilePlan.satisfied_count} already on card{/if}.
+      <strong>{reconcilePlan.items.length}</strong> {reconcilePlan.items.length === 1 ? 'file is' : 'files are'} waiting for <strong>{reconcilePlan.card_label}</strong>:
+      {reconcilePlan.ready_count} ready{#if reconcilePlan.conflict_count}, {reconcilePlan.conflict_count} changed on the card{/if}{#if reconcilePlan.satisfied_count}, {reconcilePlan.satisfied_count} already on card{/if}.
     </span>
     <span class="sys-alert-actions">
       <Button variant="primary" size="sm" on:click={() => (reconcileModalOpen = true)}>
-        Review &amp; Reconcile…
+        Review and send…
       </Button>
     </span>
   </div>
@@ -72,14 +74,14 @@
     plan={reconcilePlan}
     on:close={() => (reconcileModalOpen = false)}
     on:applied={(e) => {
-      lastReconcileNotice = `Reconciliation complete: ${e.detail.applied} applied, ${e.detail.already_satisfied} already on card.`;
+      lastReconcileNotice = `Done: ${e.detail.applied} sent, ${e.detail.already_satisfied} already on the card.`;
       changed();
     }}
   />
 {/if}
 
 {#if hasPocket && isPocketCard}
-  <CardMarkerPrompt card={path} />
+  {#if onCardPage}<CardMarkerPrompt card={path} />{/if}
   <SettingsFileWarning card={path} />
   <DisableCoresDialog card={path} ready={cores.length > 0} {changed} />
   <UpdateBanner card={path} {openPackage} />

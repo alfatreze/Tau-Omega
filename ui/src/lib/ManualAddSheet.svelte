@@ -122,7 +122,7 @@
         {#if group}<small class="ma-where"><Icon name={categoryIcon(group.category)} size={13} /> {group.category} › {group.manufacturer} › {group.name}</small>{/if}</div>
     </div>
     {#if p.description}<p class="ma-desc">{p.description}</p>{/if}
-    <div class="ma-banner-warn" role="note"><strong>Not in the openFPGA Library.</strong> Omega cannot tell what this bitstream does. Only install cores from authors you trust.</div>
+    <div class="ma-banner-warn" role="note"><strong>Not in the openFPGA Library.</strong> Tau Omega cannot tell what this core does. Only install cores from authors you trust.</div>
     {#if result.in_library}<p class="ma-note ok" role="note">This core's id is in the Library, so it can be installed from the Marketplace and will get updates there.</p>{/if}
     {#if result.installed_version}<p class="ma-note" role="note">Already on this card as version {result.installed_version}: this will be reviewed as an update or replacement.</p>{/if}
     {#each p.warnings as w}<p class="ma-warn" role="note">{w}</p>{/each}

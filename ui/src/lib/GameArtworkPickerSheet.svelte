@@ -397,7 +397,7 @@
     if (!hasSelection) return;
     const plat = platformId.trim() || savePlatform;
     if (!plat) {
-      actionError = 'Enter a platform ID first (for example gba, snes, gb, nes).';
+      actionError = 'Enter a system first (for example gba, snes, gb or nes).';
       return;
     }
     busy = true;
@@ -422,7 +422,7 @@
       const sidecarFile = saved.saved_sidecar_path?.split(/[/\\]/).pop();
       showToast(
         sidecarFile
-          ? `Saved artwork and wrote ${sidecarFile} next to ROM.`
+          ? `Saved the artwork, also as ${sidecarFile} beside the game.`
           : `Saved artwork for ${displayGameTitle(romName) || romName}.`,
       );
       onChanged(saved);
@@ -506,13 +506,13 @@
                 placeholder="Game title (e.g. Dynamite Dan, Zaxxon)"
               />
               {#if !platformId}
-                <label class="sr" for="gart-plat">Platform ID</label>
+                <label class="sr" for="gart-plat">System</label>
                 <input
                   id="gart-plat"
                   class="gart-plat-input"
                   type="text"
                   bind:value={lookupPlatform}
-                  placeholder="Platform (gba, snes…)"
+                  placeholder="System (gba, snes…)"
                 />
               {/if}
               <Button type="submit" disabled={loading}>Search</Button>
@@ -539,14 +539,14 @@
 
           {#if !savePlatform}
             <div class="gart-state">
-              <strong>Platform unknown</strong>
-              <p>Enter a platform ID above (such as <code>zxspectrum</code>, <code>gba</code>, or <code>snes</code>) to search Libretro Thumbnails, or upload under <b>From computer</b>.</p>
+              <strong>System unknown</strong>
+              <p>Enter a system above (such as <code>zxspectrum</code>, <code>gba</code>, or <code>snes</code>) to search Libretro Thumbnails, or upload under <b>From computer</b>.</p>
             </div>
           {:else if loading}
             <div class="gart-state">
               <span class="gart-spinner" aria-hidden="true"></span>
               <strong>Searching Libretro Thumbnails…</strong>
-              <p>First-time platform indexes are cached on disk so future lookups are fast.</p>
+              <p>The first search for a system takes longer. The list is kept for next time.</p>
             </div>
           {:else if searchError}
             <div class="gart-state err">

@@ -172,9 +172,9 @@
   }
 
   function scanPhaseLabel(phase: string): string {
-    if (phase === 'discovering') return 'Discovering folders & ROM files';
-    if (phase === 'hashing') return 'Computing headerless CRC32 & SHA-256';
-    if (phase === 'saving') return 'Saving library index';
+    if (phase === 'discovering') return 'Looking for games';
+    if (phase === 'hashing') return 'Taking fingerprints';
+    if (phase === 'saving') return 'Saving';
     if (phase === 'cancelled') return 'Scan cancelled';
     return 'Complete';
   }
@@ -214,7 +214,7 @@
         startPostSyncCoverSweep(items);
       }
     } catch (err) {
-      notice = `Could not load library vault: ${errorMessage(err)}`;
+      notice = `Could not open the library: ${errorMessage(err)}`;
     } finally {
       loading = false;
     }
@@ -266,10 +266,10 @@
   async function addLocalFolder() {
     notice = '';
     try {
-      const picked = await open({ directory: true, multiple: false, title: 'Select Local ROM Vault Folder' });
+      const picked = await open({ directory: true, multiple: false, title: 'Choose your games folder' });
       const folder = typeof picked === 'string' ? picked : null;
       if (!folder) return;
-      const folderName = folder.split(/[/\\]/).filter(Boolean).pop() ?? 'Local Vault';
+      const folderName = folder.split(/[/\\]/).filter(Boolean).pop() ?? 'My games';
       const id = `local-${folderName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
       const cfg: LibrarySourceConfig = {
         id,
@@ -341,12 +341,12 @@
     });
     if (rep) {
       if (rep.cancelled) {
-        notice = 'Enrichment cancelled.';
+        notice = 'Cancelled.';
       } else {
-        notice = `Enriched library: ${rep.headers_enriched} headers, ${rep.hashes_computed} hashes, ${rep.mods_linked} mods linked, ${rep.artwork_fetched} covers.`;
+        notice = `Done: ${rep.headers_enriched} files read, ${rep.hashes_computed} fingerprints, ${rep.mods_linked} mods linked, ${rep.artwork_fetched} covers.`;
       }
     } else if ($activeVaultEnrich.error) {
-      notice = `Enrichment failed: ${$activeVaultEnrich.error}`;
+      notice = `Could not fill in the details: ${$activeVaultEnrich.error}`;
     }
   }
 
@@ -390,7 +390,7 @@
         await refreshOfflineReconcile(intent.card_key);
       }
     } catch (err) {
-      notice = `Could not dismiss intent: ${errorMessage(err)}`;
+      notice = `Could not remove this from the waiting list: ${errorMessage(err)}`;
     } finally {
       intentBusy = false;
     }
@@ -542,15 +542,15 @@
 
       <ol class="scan-steps" aria-label="Scan stages">
         <li class:active={scanProgress.phase === 'discovering'} class:done={scanProgress.phase === 'hashing' || scanProgress.phase === 'saving' || scanProgress.phase === 'done'}>
-          1. Discovering
+          1. Looking for games
         </li>
         {#if scanProgress.compute_hashes}
           <li class:active={scanProgress.phase === 'hashing'} class:done={scanProgress.phase === 'saving' || scanProgress.phase === 'done'}>
-            2. Hashing
+            2. Taking fingerprints
           </li>
         {/if}
         <li class:active={scanProgress.phase === 'saving'} class:done={scanProgress.phase === 'done'}>
-          {scanProgress.compute_hashes ? '3. Saving index' : '2. Saving index'}
+          {scanProgress.compute_hashes ? '3. Saving' : '2. Saving'}
         </li>
       </ol>
 
@@ -635,26 +635,26 @@
   {:else if sources.length === 0 && !loading}
     <section class="libv-setup" data-testid="library-first-use-setup" aria-labelledby="libv-title">
       <header class="libv-setup-head">
-        <p class="eyebrow">FIRST-TIME LIBRARY SETUP</p>
+        <p class="eyebrow">GAME LIBRARY</p>
         <h1 id="libv-title">Set up your Library</h1>
-        <p class="lede">Choose where your games live. You can add additional folders, connect RomM, or configure future providers anytime in <strong>Settings → Library</strong>.</p>
+        <p class="lede">Where are your games? You can add more folders later in <strong>Settings, Library</strong>.</p>
       </header>
 
       <div class="setup-cards">
         <article class="setup-card" data-testid="setup-local-card">
           <div class="setup-card-icon"><Icon name="hard-drive" size={22} /></div>
           <div class="setup-card-body">
-            <h2>Local ROM folder</h2>
-            <p>Scan a folder on this Mac or external drive to browse offline, verify headerless hashes, and patch ROMs safely.</p>
+            <h2>A folder with games</h2>
+            <p>Tau Omega lists what is in the folder. Your files stay where they are.</p>
             <label class="hash-toggle">
               <input type="checkbox" bind:checked={computeHashes} />
-              <span>Compute headerless hashes during initial scan</span>
+              <span>Also take a fingerprint of every file (slower; helps find duplicates)</span>
             </label>
           </div>
           <div class="setup-card-actions">
             <Button variant="primary" size="md" on:click={addLocalFolder}>
               <Icon name="folder" size={14} />
-              Choose local folder
+              Choose a folder
             </Button>
           </div>
         </article>
@@ -662,8 +662,8 @@
         <article class="setup-card" data-testid="setup-import-card">
           <div class="setup-card-icon"><Icon name="download-simple" size={22} /></div>
           <div class="setup-card-body">
-            <h2>Import into a new library</h2>
-            <p>For a mixed folder: see what Omega finds, choose what comes in, then copy, move or leave the files in place.</p>
+            <h2>A mixed folder</h2>
+            <p>See what is in it and choose what comes in. Then copy, move or leave the files.</p>
           </div>
           <div class="setup-card-actions">
             <Button variant="secondary" size="md" on:click={() => (importOpen = true)}>Import files…</Button>
@@ -673,8 +673,8 @@
         <article class="setup-card" data-testid="setup-romm-card">
           <div class="setup-card-icon"><Icon name="desktop-tower" size={22} /></div>
           <div class="setup-card-body">
-            <h2>Remote RomM server</h2>
-            <p>Connect your self-hosted RomM library so your server games sync into Tau Omega with credentials kept in OS Keychain.</p>
+            <h2>A RomM server</h2>
+            <p>Browse the games on a RomM server you run. Your password is kept in this computer’s password store.</p>
           </div>
           <div class="setup-card-actions">
             <Button variant="secondary" size="md" on:click={() => (showRommForm = !showRommForm)}>
@@ -698,7 +698,7 @@
                 </label>
                 <label>
                   <span>API token / password</span>
-                  <input type="password" aria-label="RomM API token" bind:value={rommToken} placeholder="Stored in Keychain only" />
+                  <input type="password" aria-label="RomM API token" bind:value={rommToken} placeholder="Kept in this computer’s password store" />
                 </label>
               </div>
               <div class="romm-actions">
@@ -748,7 +748,7 @@
         <div class="sweep-meta">
           <span class="sweep-dot" aria-hidden="true"></span>
           <span>
-            Updating covers &amp; metadata
+            Updating covers and details
             {#if $enrichQueueStats.activePlatform}
               · <strong>{resolvePlatformMeta($enrichQueueStats.activePlatform).shortName}</strong> prioritized
             {/if}
@@ -813,7 +813,7 @@
       <div>
         <p class="eyebrow">GAME LIBRARY</p>
         <h1 id="libv-title">Library</h1>
-        <p class="lede">Browse platforms &amp; smart collections, patch non-destructively on sync, organize files &amp; trash safely, and verify ROMs by internal headers.</p>
+        <p class="lede">Your games by system, your collections, and the files behind them.</p>
       </div>
       <div class="libv-actions">
         {#if primaryLocalSource}
@@ -824,7 +824,7 @@
         {/if}
         <Button variant="secondary" on:click={() => runEnrichPass(null)} disabled={$activeVaultEnrich.running || items.length === 0}>
           <Icon name="sparkle" size={14} />
-          {$activeVaultEnrich.running ? 'Enriching…' : 'Enrich'}
+          {$activeVaultEnrich.running ? 'Filling in…' : 'Fill in details'}
         </Button>
         <Button variant="ghost" on:click={() => loadAll()} disabled={loading}>
           <Icon name="arrow-clockwise" size={14} />
@@ -853,9 +853,9 @@
       {@const ep = $activeVaultEnrich.progress}
       <div class="libv-card scan-inline-banner" role="status" data-testid="vault-enrich-banner">
         <div class="scan-bar-meta">
-          <strong>Auto-enriching library ({ep.stage})</strong>
+          <strong>Filling in covers and details</strong>
           <span>
-            {ep.items_done}/{ep.items_total} · {ep.headers_enriched} headers · {ep.hashes_enriched} hashes · {ep.mods_linked} mods · {ep.artwork_fetched} covers
+            {ep.items_done}/{ep.items_total} · {ep.headers_enriched} files read · {ep.hashes_enriched} fingerprints · {ep.mods_linked} mods · {ep.artwork_fetched} covers
           </span>
         </div>
         <div class="scan-progress-track">
@@ -865,7 +865,7 @@
           ></div>
         </div>
         <div class="romm-actions">
-          <Button variant="ghost" size="xs" on:click={cancelVaultEnrich}>Cancel enrichers</Button>
+          <Button variant="ghost" size="xs" on:click={cancelVaultEnrich}>Cancel</Button>
           {#if ep.current_item}
             <small class="mono">{ep.current_item}</small>
           {/if}
@@ -908,7 +908,7 @@
         <div class="sweep-meta">
           <span class="sweep-dot" aria-hidden="true"></span>
           <span>
-            Updating covers &amp; metadata
+            Updating covers and details
             {#if $enrichQueueStats.activePlatform}
               · <strong>{resolvePlatformMeta($enrichQueueStats.activePlatform).shortName}</strong> prioritized
             {/if}
@@ -980,8 +980,8 @@
     {:else if !loading}
       <EmptyState
         icon="hard-drive"
-        title="No games indexed from your configured source yet"
-        description="Run a scan to index ROMs from your folder, or switch to Files & Imports to drop ROMs directly."
+        title="No games found yet"
+        description="Scan your folder, or add files under Files & Imports."
       >
         {#if primaryLocalSource}
           <Button variant="primary" on:click={() => scanSource(primaryLocalSource)}>Scan library</Button>
@@ -992,10 +992,10 @@
     {/if}
 
     {#if queuedIntents.length > 0}
-      <section class="libv-card" data-testid="offline-intent-queue-list" aria-label="Queued offline intents">
+      <section class="libv-card" data-testid="offline-intent-queue-list" aria-label="Waiting to be sent">
         <div class="libv-card-head">
-          <h3>Queued Offline Intents</h3>
-          <Badge tone="accent">{queuedIntents.length} queued</Badge>
+          <h3>Waiting to be sent</h3>
+          <Badge tone="accent">{queuedIntents.length} waiting</Badge>
         </div>
         <ul class="intent-queue-list">
           {#each queuedIntents as intent (intent.id)}
@@ -1061,6 +1061,7 @@
   .scan-inline-banner { gap: 10px; }
 
   .libv-setup { display: flex; flex-direction: column; gap: 18px; max-width: 860px; }
+  .libv-setup-head { display: block; }
   .libv-setup-head h1 { margin: 2px 0 6px; font-size: 24px; }
   .setup-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
   .setup-card {

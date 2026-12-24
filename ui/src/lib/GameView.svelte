@@ -860,7 +860,7 @@
                 {/if}
               </div>
               {#if detailsLoading}
-                <p class="gv-muted">Checking artwork &amp; metadata…</p>
+                <p class="gv-muted">Looking for covers and details…</p>
               {:else if overviewShotItems.length}
                 <div class="gv-shots-strip">
                   {#each overviewShotItems.slice(0, 6) as item, idx}
@@ -879,8 +879,8 @@
             </section>
           </div>
 
-          <aside class="gv-card gv-meta-card" aria-label="About & Metadata">
-            <h2>About &amp; Metadata</h2>
+          <aside class="gv-card gv-meta-card" aria-label="About this game">
+            <h2>About this game</h2>
             {#if detailsError}
               <p class="gv-error">{detailsError}</p>
             {/if}

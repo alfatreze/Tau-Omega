@@ -1049,7 +1049,7 @@
   .wb-link{background:transparent;color:var(--info-text);font-size:12px;padding:0}
   .wb-search{width:100%;border-color:var(--border);background-color:var(--bg-app)}
   .wb-search.inline{width:auto;flex:1 1 80px;min-width:0;margin-left:auto;max-width:180px}
-  .wb-tabs{display:flex;gap:8px;align-items:center}
+  .wb-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.wb-tabs .wb-search{flex:1 1 90px;min-width:90px}
   .wb-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:var(--accent-soft-bg);border-radius:9px;font-size:12px;color:var(--accent)}
   .wb-actions button{background:var(--bg-elevated);color:var(--text);border-radius:7px;padding:5px 10px;font-size:12px}
   .wb-actions button:disabled{opacity:.4}.wb-actions .danger{background:var(--danger-bg-strong);color:var(--danger-text);margin-left:auto}

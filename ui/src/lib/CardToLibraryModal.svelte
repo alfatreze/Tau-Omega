@@ -473,7 +473,7 @@
           {/each}
         {/if}
         <p class="cp-safe">
-          <Icon name="info" size={14} /> Copies selected files into your local Library and verifies SHA-256. Nothing on your card is altered or removed.
+          <Icon name="info" size={14} /> Copies the chosen files into your library and checks each copy. Nothing on your card changes.
         </p>
       </div>
     {/if}

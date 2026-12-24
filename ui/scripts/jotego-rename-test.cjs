@@ -49,7 +49,7 @@ const waitFor = async (url, ms = 60000) => {
     await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
     await banner().waitFor();
     const bannerText = (await banner().innerText()).replace(/\s+/g, ' ');
-    assert.match(bannerText, /3 Jotego cores are using raw slugs/);
+    assert.match(bannerText, /3 Jotego cores are showing code names/);
     assert.match(bannerText, /jtbiocom\s+Bionic Commando/);
     assert.equal(await banner().getByRole('button', { name: 'Dismiss' }).count(), 1);
     ok('the Cores screen surfaces the Jotego raw-slug banner (jtbiocom to Bionic Commando)');
@@ -87,21 +87,21 @@ const waitFor = async (url, ms = 60000) => {
 
     // 4. Settings toggle.
     await openSettings();
-    const toggle = p.getByRole('switch', { name: 'Manage clean Jotego names on card' });
+    const toggle = p.getByRole('switch', { name: 'Give Jotego cores their game’s name' });
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-checked'), 'false');
-    assert.match(await p.locator('.gs-card').innerText(), /Replace stock jt\* platform slugs in Platforms\/jt\*\.json with clean game names after installs and updates\. Never touches Cores\/ or custom names\./);
+    assert.match(await p.locator('.gs-card').innerText(), /After an install or update, the Pocket menu shows “Bionic Commando” instead of “jtbiocom”\. Names you chose yourself are kept\./);
     await toggle.click();
-    await p.waitForFunction(() => document.querySelector('[aria-label="Manage clean Jotego names on card"]')?.getAttribute('aria-checked') === 'true');
+    await p.waitForFunction(() => document.querySelector('[aria-label="Give Jotego cores their game’s name"]')?.getAttribute('aria-checked') === 'true');
     await p.locator('nav .nav-group', { hasText: 'Cores' }).click();
     await openSettings();
-    const again = p.getByRole('switch', { name: 'Manage clean Jotego names on card' });
+    const again = p.getByRole('switch', { name: 'Give Jotego cores their game’s name' });
     await again.waitFor();
     assert.equal(await again.getAttribute('aria-checked'), 'true');
     ok('Settings offers the opt-in toggle (off by default) and it persists when switched on');
 
     // 5. Restore from Settings.
-    await p.getByRole('button', { name: 'Review card names...' }).click();
+    await p.getByRole('button', { name: 'Review card names…' }).click();
     await dialog().waitFor();
     await p.getByTestId('jt-already-clean').waitFor();
     assert.match(await p.getByTestId('jt-already-clean').innerText(), /4 platforms already have a clean name/);

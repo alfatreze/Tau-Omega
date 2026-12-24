@@ -33,7 +33,7 @@
       <h2>Choose a package and a card</h2>
       <label for="package-zip">Release package (.zip)</label>
       <div class="picker-row"><input id="package-zip" bind:value={zipPath} placeholder="/Users/me/Downloads/alfatreze.TAU_0.4.0.zip"/><Button on:click={chooseZip}>Choose</Button></div>
-      <label for="package-card">Staging card folder</label>
+      <label for="package-card">Card folder</label>
       <div class="picker-row"><input id="package-card" bind:value={cardPath} placeholder="/Volumes/My Pocket"/><Button on:click={chooseCard}>Choose</Button></div>
       <Button variant="primary" disabled={!zipPath.trim()} on:click={inspect}>Inspect package</Button>
       <Button variant="ghost" on:click={addMore}>Add more packages…</Button>
@@ -64,7 +64,7 @@
     <section class="settings-card">
       <div style="width:100%">
         <h2>{size(plan.bytes_to_write)} to write</h2>
-        <p class="safety">Only files this package declares are touched. Every entry is re-hashed against the zip immediately before writing and the written file is read back and verified after.</p>
+        <p class="safety">Only files this package declares are touched. Every file is checked before it is written and again afterwards.</p>
         <Button variant="danger" on:click={confirm}>Confirm and install</Button>
         <p class="notice" role="status">{confirmNotice}</p>
       </div>
@@ -87,7 +87,7 @@
   <section class="settings-card">
     <div style="width:100%">
       <h2>Choose a card</h2>
-      <p>Uses the staging card folder above.</p>
+      <p>Uses the card folder above.</p>
       <Button variant="primary" disabled={!cardPath.trim()} on:click={loadCoresToRemove}>List installed cores</Button>
       <p class="notice" role="status">{removeCoresNotice}</p>
     </div>

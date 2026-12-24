@@ -1,8 +1,42 @@
 <script lang="ts">
-  // Dedicated "Using Tau Omega" help guide (moved out of the floating ? modal into the Help section).
+  // The help page: one short answer per task. Name buttons and pages exactly as they appear on screen.
   import { Button } from '@ui';
   export let feedbackOn = false;
   export let openFeedback: () => void = () => {};
+
+  const TOPICS: { title: string; text: string[] }[] = [
+    { title: 'Open a card', text: [
+      'On the Card page, press Open card and choose your SD card. Opening a card changes nothing on it. Cards you used before are listed there.',
+      'When you are done, eject the card from this computer before you take it out.' ] },
+    { title: 'Install or update a core', text: [
+      'Find a core in the Marketplace and press Install. You see what will be written first.',
+      'The number beside Marketplace shows how many of your cores have an update. Some cores need an extra file, such as a BIOS, which you have to supply. The Card page lists those under Needs attention.' ] },
+    { title: 'Add your games', text: [
+      'In the Library, choose the folder with your games. Your files stay where they are.',
+      'For a folder with all sorts of files, use Import, under Files & Imports. It sorts them, tells you why, and changes nothing until you confirm. You can undo an import from its report.' ] },
+    { title: 'Send games to a card', text: [
+      'Open a game in the Library and choose Send to card, or tick several first.',
+      'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.' ] },
+    { title: 'Patch a game', text: [
+      'Open a game and choose Patcher. The patch makes a new file, and your original stays as it is.' ] },
+    { title: 'Make a collection', text: [
+      'In the Library, open Collections. Add games by hand, or set rules and let the collection fill itself. Your files do not move.' ] },
+    { title: 'Add music', text: [
+      'Open a music core, such as Tau, and choose Music. Pick a folder on this computer, tick albums and press Start sync. Your own music files are never changed.',
+      'To have Music in the main menu, go to Settings, Plugins.' ] },
+    { title: 'Remove files and get them back', text: [
+      'Library files you remove go to the Trash, under Files & Imports. You can restore them until you empty it.',
+      'Files replaced or removed on a card are copied to a backup folder on this computer first. Activity shows where.' ] },
+    { title: 'Copy your saves', text: [
+      'Open a core and choose Saves. You can copy saves to this computer there. Moving saves between devices is not available yet.' ] },
+    { title: 'Other handhelds', text: [
+      'In the Marketplace, under Devices, turn on Game Bub or DSpico. Then open that card as usual.' ] },
+    { title: 'Bit, the assistant', text: [
+      'Ask Bit to find games or prepare a card. It shows a list and waits for you to confirm.',
+      'Bit works on this computer. If you choose an online service in Settings, it asks before it sends anything and tells you what it sends.' ] },
+    { title: 'If something goes wrong', text: [
+      'Open Activity, under Tools & settings. It shows what was finished, what stopped and where the backup is. If a send stopped, the rest is still waiting and you can send it again.' ] },
+  ];
 </script>
 
 <section class="page help-page" aria-labelledby="help-page-title">
@@ -10,7 +44,7 @@
     <div>
       <p class="eyebrow">HELP</p>
       <h1 id="help-page-title">Using Tau Omega</h1>
-      <p class="lede">How Tau Omega reads your cards safely, manages cores and games, and syncs music.</p>
+      <p class="lede">Short answers to common tasks.</p>
     </div>
     {#if feedbackOn}
       <Button variant="ghost" on:click={openFeedback}>Send feedback…</Button>
@@ -18,30 +52,18 @@
   </header>
 
   <div class="help-cards">
+    {#each TOPICS as t (t.title)}
+      <article class="help-card">
+        <h2>{t.title}</h2>
+        {#each t.text as line}<p>{line}</p>{/each}
+      </article>
+    {/each}
     <article class="help-card">
-      <h2>Opening cards</h2>
-      <p><strong>Open folder</strong> browses to an Analogue Pocket or Game Bub SD card, or any plain staging folder. A mounted card and any card you have opened before appear under <strong>Known cards</strong> for one-click reopening.</p>
-    </article>
-
-    <article class="help-card">
-      <h2>Cores, games &amp; artwork</h2>
-      <p>Open any core under <strong>Cores</strong> to browse its ROMs in List or Grid view, filter by genre category, and click a game to see its cover, title screen, screenshot, developer, publisher, and release year.</p>
-      <p>Clicking <strong>Art</strong> on any game or core lets you pick artwork from Libretro or your computer. Game covers and desktop artwork are stored locally inside Tau Omega and never modify your SD card unless you review a Pocket banner plan.</p>
-      <p>On Pocket cores, <strong>Visible on the Pocket</strong> and BIOS/configuration files live under the core’s <strong>Settings</strong> tab. Core details lets you update, downgrade, or remove a core (with a prompt to remove shared ROMs when deleting the last core for a platform).</p>
-    </article>
-
-    <article class="help-card">
-      <h2>Music &amp; playlists</h2>
-      <p>Cores that look like media players (Tau, or anything that can play your music files) get a large card on the Card screen. Anything else can be promoted with <strong>Set as player</strong>.</p>
-      <p><strong>Music</strong> shows the selected card’s music on the right and a folder on this computer on the left. Tick albums (or drag them across) to add them, mark albums on the Pocket to remove, rename or change their cover, then press <strong>Start sync</strong>. Everything you stage sits in <strong>Pending changes</strong> until you confirm.</p>
-    </article>
-
-    <article class="help-card">
-      <h2>Safety rules &amp; shortcuts</h2>
-      <p>Every write anywhere on a card goes through <strong>plan → review → confirm</strong> — nothing is copied, moved, or deleted until you have seen what will change and confirmed it. Replaced or removed files are backed up outside the card first.</p>
+      <h2>Keyboard</h2>
       <ul>
-        <li><code>I</code> toggles the right-hand details sidebar when viewing a core or game.</li>
-        <li><code>Escape</code> closes sheets, pickers, and lightboxes.</li>
+        <li><code>Cmd+J</code> or <code>Ctrl+J</code> opens Bit.</li>
+        <li><code>I</code> shows or hides the details beside a core or game.</li>
+        <li><code>Escape</code> closes what is open on top.</li>
       </ul>
     </article>
   </div>

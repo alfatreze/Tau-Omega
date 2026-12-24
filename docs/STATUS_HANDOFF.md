@@ -1,7 +1,7 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-24): review of Experimental, steps 1 and 2 of the plan
-**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 and 2 are on `main`, committed and not pushed.
+## LATEST (2026-12-24): review of Experimental, steps 1 to 3 of the plan
+**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 to 3 are on `main`, committed and not pushed.
 
 **Step 1, stop the harm:**
 - `install_plan::plan` takes the app's version (`omega_version(&app)`); the crate's own was 0.6.4 on `main`, so every Experimental build
@@ -18,11 +18,17 @@
 changes and commits older than the published one. `ci.yml` gained `app` (shell tests, macOS and Windows) and `browser` (four groups from
 `ui/scripts/run-all.sh`, which fails if a suite is in no group). Tests no longer read the owner's home folder.
 
+**Step 3, first run and plain language:** `StartGuide.svelte` on the Card page (goes for good once its steps are done or it is hidden;
+`tau.startGuide` in localStorage). The Card page offers a music core's section for the main menu once; both answers are stored as the
+placement (D-034), and no core is named in the code. Words follow the list in `docs/UI_COMPONENTS.md`, and `ui/scripts/first-run-test.cjs`
+fails when a listed developer word or a cut-off control shows on the main screens. Text that comes from the engine or the host was
+changed for Bit only; error messages elsewhere were not gone through.
+
 **Hazards and what is not checked:** the new workflow has only been checked by parsing it and by trying its publish decision locally; the
 shell tests have never run on Windows; none of step 1 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
 Claude and Gemini defaults were taken from the services' documentation, not called.
 
-**Next:** step 3. Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
+**Next:** step 4 (saves; write D-043 first). Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
 
 ## 2026-12-09: Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
 **State.** `main` combines the automated rolling **Experimental** channel + **v0.6.5** Stable release (`v0.6.4` backport with Experimental switcher & View history) alongside the full `explore/core-plugins` feature set (`tau-spectrum` CTL1 v1.2 controls + multi-tape grouping + cover auto-framing, Marketplace Core Comparison + Bit AI comparison, Jotego clean names + opt-in SD renaming, and D-040..D-042 file-type/database/import workflows):

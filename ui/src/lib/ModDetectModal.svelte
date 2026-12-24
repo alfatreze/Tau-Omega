@@ -171,9 +171,9 @@
 
 {#if open}
   <Modal
-    eyebrow="BINARY HEADER & TAG DETECTION"
-    title={platformName ? `Detect mods in ${platformName}` : 'Detect & stack ROM mods'}
-    ariaLabel="Detect and stack ROM mods"
+    eyebrow="FIND MODS"
+    title={platformName ? `Detect mods in ${platformName}` : 'Find mods and put them with their game'}
+    ariaLabel="Find mods"
     size="lg"
     on:close={onClose}
   >

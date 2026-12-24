@@ -18,17 +18,6 @@
   } from './tau-api';
   import { Badge, Button, Icon, Input, Select } from '@ui';
   import BitAvatar3D from './BitAvatar3D.svelte';
-  import {
-    BIT_ACTIVITY_DEFS,
-    BIT_STATE_DEFS,
-    type BitAvatarActivity,
-    type BitAvatarState,
-  } from './bitAvatarChoreography';
-
-  let previewState: BitAvatarState = 'idle';
-  let previewActivity: BitAvatarActivity = 'none';
-  $: activeStateDef = BIT_STATE_DEFS.find((d) => d.id === previewState) ?? BIT_STATE_DEFS[0];
-  $: activeActivityDef = BIT_ACTIVITY_DEFS.find((d) => d.id === previewActivity) ?? BIT_ACTIVITY_DEFS[0];
 
   let config: BitConfig | null = null;
   let loading = true;
@@ -49,9 +38,9 @@
     openai: 'GPT models, with your own OpenAI account. Sends your messages online.',
     anthropic: 'Claude models, with your own Anthropic account. Sends your messages online.',
     gemini: 'Gemini models, with your own Google account. Sends your messages online.',
-    ollama: 'Run local open models privately on this machine via Ollama (http://localhost:11434).',
-    openai_compatible: 'Connect LM Studio, llama.cpp, vLLM, or any OpenAI-compatible local endpoint.',
-    offline: 'Always-available deterministic assistant. Zero network calls, zero API keys required.',
+    ollama: 'Models that run on this computer with Ollama. Nothing is sent online.',
+    openai_compatible: 'Connect LM Studio, llama.cpp, vLLM, or any other local server that works like OpenAI’s.',
+    offline: 'Works on this computer. Sends nothing online and needs no account.',
   };
 
   $: selectedProfile =
@@ -128,8 +117,8 @@
         presetChoice = updated.model;
       }
       notice = makeActive
-        ? `${updated?.label ?? selectedProvider} saved and activated for Bit.`
-        : `Saved configuration for ${updated?.label ?? selectedProvider}.`;
+        ? `${updated?.label ?? selectedProvider} is saved, and Bit uses it now.`
+        : `Saved ${updated?.label ?? selectedProvider}.`;
     } catch (e) {
       notice = `Save failed: ${errorMessage(e)}`;
     } finally {
@@ -145,9 +134,9 @@
       config = await bitSetApiKey(selectedProvider, apiKeyInput.trim());
       apiKeyInput = '';
       await detectModels();
-      notice = `API key stored securely in OS Keychain. ${notice}`;
+      notice = `Key saved in this computer’s password store. ${notice}`;
     } catch (e) {
-      notice = `Could not store API key: ${errorMessage(e)}`;
+      notice = `Could not save the key: ${errorMessage(e)}`;
     } finally {
       saving = false;
     }
@@ -159,9 +148,9 @@
     try {
       config = await bitDeleteApiKey(selectedProvider);
       apiKeyInput = '';
-      notice = `API key removed from OS Keychain.`;
+      notice = `Key removed.`;
     } catch (e) {
-      notice = `Could not remove API key: ${errorMessage(e)}`;
+      notice = `Could not remove the key: ${errorMessage(e)}`;
     } finally {
       saving = false;
     }
@@ -180,12 +169,12 @@
         presetChoice = list[0];
       }
       notice = list.length
-        ? `Discovered ${list.length} model(s) from ${selectedProfile?.label ?? selectedProvider}.${
+        ? `Found ${list.length} ${list.length === 1 ? 'model' : 'models'} from ${selectedProfile?.label ?? selectedProvider}.${
             missing && selectedProfile?.requires_api_key ? ` “${modelInput}” is not one of them: choose another.` : ''
           }`
-        : `Endpoint responded cleanly, but no models were listed yet.`;
+        : `It answered, but listed no models.`;
     } catch (e) {
-      notice = `Could not fetch models: ${errorMessage(e)}`;
+      notice = `Could not get the list of models: ${errorMessage(e)}`;
     } finally {
       detectingModels = false;
     }
@@ -238,72 +227,18 @@
 <div class="bit-settings">
   <div class="bs-head">
     <div>
-      <h2>Bit AI Assistant</h2>
+      <h2>Bit</h2>
       <p class="bs-sub">
-        Configure your preferred AI provider for Bit (<kbd>Cmd+J</kbd> / <kbd>Ctrl+J</kbd>).
-        Cloud API keys are stored strictly in the OS Keychain, and Bit safely falls back to its built-in offline planner whenever a remote endpoint is unreachable.
+        Choose what answers when you ask Bit (<kbd>Cmd+J</kbd> or <kbd>Ctrl+J</kbd>).
+        If an online service cannot be reached, Bit answers on this computer instead.
       </p>
     </div>
   </div>
 
-  <section class="bs-avatar-studio" aria-label="Bit 3D avatar preview">
-    <div class="bs-studio-stage">
-      <BitAvatar3D
-        size={156}
-        interactive
-        state={previewState}
-        activity={previewActivity}
-        label="Bit realtime 3D preview"
-      />
-      <div class="bs-studio-meta">
-        <Badge tone="accent" size="sm">{activeStateDef.label}</Badge>
-        {#if previewActivity !== 'none'}
-          <Badge tone="info" size="sm">{activeActivityDef.label}</Badge>
-        {/if}
-      </div>
-    </div>
-
-    <div class="bs-studio-controls">
-      <div class="bs-chip-group">
-        <span class="bs-chip-label">State</span>
-        <div class="bs-chips">
-          {#each BIT_STATE_DEFS as s (s.id)}
-            <button
-              type="button"
-              class="bs-chip"
-              class:picked={previewState === s.id}
-              on:click={() => (previewState = s.id)}
-            >
-              {s.label}
-            </button>
-          {/each}
-        </div>
-        <p class="bs-chip-desc">{activeStateDef.summary}</p>
-      </div>
-
-      <div class="bs-chip-group">
-        <span class="bs-chip-label">Activity Type</span>
-        <div class="bs-chips">
-          {#each BIT_ACTIVITY_DEFS as a (a.id)}
-            <button
-              type="button"
-              class="bs-chip"
-              class:picked={previewActivity === a.id}
-              on:click={() => (previewActivity = a.id)}
-            >
-              {a.label}
-            </button>
-          {/each}
-        </div>
-        <p class="bs-chip-desc">{activeActivityDef.summary}</p>
-      </div>
-    </div>
-  </section>
-
   {#if loading && !config}
-    <p class="bs-loading">Loading AI provider configuration...</p>
+    <p class="bs-loading">Loading…</p>
   {:else if config}
-    <section class="bs-grid" aria-label="AI providers">
+    <section class="bs-grid" aria-label="What answers">
       {#each config.profiles as prof (prof.provider)}
         {@const isActive = config.active_provider === prof.provider}
         {@const isSelected = selectedProvider === prof.provider}
@@ -335,7 +270,7 @@
     </section>
 
     {#if selectedProfile}
-      <section class="bs-panel" aria-label="Selected provider configuration">
+      <section class="bs-panel" aria-label="Settings for the chosen service">
         <div class="bs-panel-head">
           <div>
             <h3>{selectedProfile.label}</h3>
@@ -355,7 +290,7 @@
         {#if selectedProvider !== 'offline'}
           <div class="bs-fields">
             <label class="bs-field">
-              <span>Endpoint URL</span>
+              <span>Address</span>
               <Input
                 type="url"
                 size="md"
@@ -415,10 +350,10 @@
               <div class="bs-keychain-head">
                 <div>
                   <strong>
-                    {selectedProfile.requires_api_key ? 'API Key (OS Keychain)' : 'Optional Bearer Key (OS Keychain)'}
+                    {selectedProfile.requires_api_key ? 'Your key' : 'Key (only if your server asks for one)'}
                   </strong>
                   <p>
-                    Stored only inside your system keychain ({selectedProfile.has_api_key ? 'key currently saved' : 'no key saved yet'}). Never written to SQLite.
+                    Kept in this computer’s password store, never in Tau Omega’s own files. {selectedProfile.has_api_key ? 'A key is saved.' : 'No key is saved yet.'}
                   </p>
                 </div>
                 {#if selectedProfile.has_api_key}
@@ -455,7 +390,7 @@
         <div class="bs-footer">
           <div class="bs-footer-left">
             <Button variant="secondary" size="sm" disabled={testing} on:click={runConnectionTest}>
-              {testing ? 'Testing...' : 'Test connection'}
+              {testing ? 'Testing…' : 'Test connection'}
             </Button>
             {#if selectedProvider !== 'offline'}
               <Button variant="primary" size="sm" disabled={saving} on:click={() => saveProfile(false)}>
@@ -538,32 +473,4 @@
   .bs-test-pill.err { color: var(--danger-text); }
   .bs-notice { margin: 0; font-size: 12.5px; color: var(--accent-soft-text); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .bs-avatar-studio {
-    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px;
-    padding: 14px 16px; border-radius: 12px;
-    border: 1px solid var(--border); background: var(--bg-card);
-  }
-  .bs-studio-stage { display: grid; justify-items: center; gap: 8px; flex-shrink: 0; }
-  .bs-studio-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-  .bs-studio-controls { flex: 1; min-width: 240px; display: grid; gap: 12px; }
-  .bs-chip-group { display: grid; gap: 5px; }
-  .bs-chip-label {
-    font-size: 11px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.05em; color: var(--text-muted);
-  }
-  .bs-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .bs-chip {
-    padding: 4px 10px; border-radius: 999px; font-size: 12px;
-    border: 1px solid var(--border); background: var(--bg-input);
-    color: var(--text-secondary); cursor: pointer;
-    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
-  }
-  .bs-chip:hover { border-color: var(--accent); color: var(--text); }
-  .bs-chip.picked {
-    border-color: var(--accent-soft-border);
-    background: var(--accent-soft-bg);
-    color: var(--accent-soft-text);
-    font-weight: 600;
-  }
-  .bs-chip-desc { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
 </style>

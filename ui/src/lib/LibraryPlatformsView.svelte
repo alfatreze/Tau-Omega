@@ -162,7 +162,7 @@
           type="search"
           data-testid="lp-search"
           aria-label="Search platforms"
-          placeholder="Search by name, slug, folder, category…"
+          placeholder="Search systems"
           bind:value={search}
         />
         {#if search.trim()}
@@ -414,6 +414,11 @@
     width: 100%;
     font-size: 13px;
     min-width: 0;
+    /* The app-wide input style draws its own box; here the wrapper is the box. */
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
   }
 
   .lp-clear {
