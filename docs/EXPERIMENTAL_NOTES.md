@@ -4,6 +4,7 @@ What the Experimental builds have that the newest Stable release (0.6.8) does no
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
+- Back up a core's saves to this computer, with dates, and put back the ones you choose. You see which saves are newer on the card first.
 - A short start guide on the Card page: open your card, install a core, add your games or music.
 - Your games in one library: every system in one place, duplicates grouped, collections, covers and game details.
 - Import a mixed folder: Tau Omega sorts it, says why, shows the plan first and can undo it.
@@ -17,7 +18,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 ## Changed
 - Plainer words everywhere, and a new Help page with short answers to common tasks.
 - If your card has a music core, the Card page offers to put Music in the main menu.
-- Copying saves from the Library is switched off. It could replace a newer save. Backing up and restoring saves will take its place.
+- Copying saves from the Library is gone. It could replace a newer save. Use Back up saves on a core's Saves page instead.
 - Bit asks before it sends anything to an online service, and tells you what it sends.
 
 ## Fixed
@@ -28,6 +29,8 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Text and menus that were cut off in the Library, the music page and Settings.
 
 ## Known problems
+- Backing up and putting back saves has not been tried on a real card yet.
+- Saves cannot be moved between a Pocket and another handheld.
 - The installers are not code-signed, so macOS and Windows warn when you first open the app.
 - Games on several discs are not grouped into one game yet.
 - An import can only be undone from its report, right after it.

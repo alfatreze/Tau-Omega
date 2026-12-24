@@ -177,6 +177,11 @@ fn rom_folder_key(card: &str, core_id: &str) -> String {
     )
 }
 
+/// The folder the user pinned for this core on this card, if any.
+pub(crate) fn pinned_folder(app: &tauri::AppHandle, card: &str, core_id: &str) -> Result<Option<String>, TauError> {
+    Ok(read_prefs(app)?.gamebub_rom_folders.get(&rom_folder_key(card, core_id)).cloned())
+}
+
 /// Scans ROMs (filtered by declared extensions) and stem-matched companion saves/save states for one Game Bub core.
 #[tauri::command(async)]
 pub fn gamebub_core_files(
@@ -184,8 +189,7 @@ pub fn gamebub_core_files(
     card: String,
     core_id: String,
 ) -> Result<GameBubCoreFilesView, TauError> {
-    let key = rom_folder_key(&card, &core_id);
-    let pinned = read_prefs(&app)?.gamebub_rom_folders.get(&key).cloned();
+    let pinned = pinned_folder(&app, &card, &core_id)?;
     gamebub_files::scan_core_files(Path::new(&card), &core_id, pinned.as_deref())
 }
 

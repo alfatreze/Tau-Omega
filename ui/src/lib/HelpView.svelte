@@ -27,8 +27,9 @@
     { title: 'Remove files and get them back', text: [
       'Library files you remove go to the Trash, under Files & Imports. You can restore them until you empty it.',
       'Files replaced or removed on a card are copied to a backup folder on this computer first. Activity shows where.' ] },
-    { title: 'Copy your saves', text: [
-      'Open a core and choose Saves. You can copy saves to this computer there. Moving saves between devices is not available yet.' ] },
+    { title: 'Back up your saves', text: [
+      'Open a core, choose Saves and press Back up saves. Each copy keeps its date, and nothing on the card changes.',
+      'To go back, choose Put back beside a copy. You see how each save differs from the one on the card and tick the ones you want. A copy made from one card can go on another card with the same core.' ] },
     { title: 'Other handhelds', text: [
       'In the Marketplace, under Devices, turn on Game Bub or DSpico. Then open that card as usual.' ] },
     { title: 'Bit, the assistant', text: [

@@ -36,6 +36,7 @@ pub mod core_pack;
 pub mod core_package;
 pub mod core_preview;
 pub mod core_remove;
+pub mod core_save_copies;
 pub mod core_screens;
 pub mod core_settings;
 pub mod core_state;

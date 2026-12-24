@@ -12,8 +12,9 @@ Experimental channel.
 3. **First run and plain language. DONE 2026-12-24 (seen with sample data only):** start guide on the Card page, one wording pass (word
    list in `docs/UI_COMPONENTS.md`), Help by task, Music offered in the main menu, layout and contrast faults. Owed: a few real people
    trying the first run.
-4. **Saves that work:** back up and restore first (the save folder comes from the chosen card and core, dated copies on this computer, a
-   reviewed plan), then compare two devices. A conflict never has a highlighted button. Needs decision D-043.
+4. **Saves that work. Built 2026-12-24, a try on a real card owed (D-043):** dated copies on this computer, a review that compares each save
+   with the card, and putting back only what is chosen, on Pocket and Game Bub cards. Moving a save between different handhelds waits until
+   real saves have been tried both ways.
 5. **Finish the library:** a list of past imports with undo (`import_jobs` holds the records), choosing a system for a file a scan did not
    list, grouping the discs of one game, a BIOS checklist.
 6. **Spectrum controls:** GitHub issue 7: the full controls list (its ODbL licence asks for attribution; bundling it needs the owner's yes),

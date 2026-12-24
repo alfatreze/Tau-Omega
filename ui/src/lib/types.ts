@@ -397,6 +397,13 @@ export type MediaRenamePlan = { id: string; core_id: string; scope: MediaScope; 
 export type MediaRenameReport = { old_rel_path: string; new_rel_path: string; backup_dir: string };
 export type MediaExportReport = { exported: number; bytes_exported: number; dest_paths: string[] };
 
+/** Dated copies of a core's saves on this computer (`tau_core::core_save_copies`, D-043). */
+export type SaveCopy = { id: string; core_id: string; card_label: string; created_at: number; reason: 'asked' | 'before_restore'; files: { rel_path: string; bytes: number; sha256: string; modified: number }[]; total_bytes: number; folder: string };
+export type SaveBackUpReport = { copy: SaveCopy; already_backed_up: boolean };
+export type SaveRestoreItem = { rel_path: string; bytes: number; action: 'add' | 'replace' | 'same' | 'cannot'; card_is_newer: boolean; card_modified: number; saved_modified: number; shared_with: string[]; why_not: string | null };
+export type SaveRestorePlan = { id: string; core_id: string; copy_id: string; items: SaveRestoreItem[]; blocked: string | null };
+export type SaveRestoreReport = { added: number; replaced: number; bytes_written: number; before: SaveCopy | null; stopped: string | null };
+
 /** Adding a core that is not in the openFPGA Library (docs/MARKETPLACE_SPEC.md section 7). */
 export type ManualClass = { kind: string; ok: boolean; reason: string };
 export type ManualNeed = { slot: string; filename: string; extensions: string[]; required: boolean; size_exact: number | null; size_maximum: number | null; core_specific: boolean; folder_rel: string; in_package: boolean; you_supply: boolean; purpose: string };

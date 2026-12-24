@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Saves and save states of one core, with verified export, rename, and delete actions.
+  // Saves and save states of one core: export, rename, delete, and dated copies on this computer.
   import { Badge, Button, EmptyState, Icon, OverflowMenu } from '@ui';
   import CoreMediaActionModals from './CoreMediaActionModals.svelte';
+  import CoreSaveCopies from './CoreSaveCopies.svelte';
   import type { UnmatchedSaveItem } from './coreAdapter';
   import { day, plural, size } from './coresFormat';
   import type { CoreFiles, FileEntry, FolderListing } from './types';
@@ -88,6 +89,7 @@
       </ul>
     </section>
   {/if}
+  <CoreSaveCopies {card} {coreId} hasSaves={!nothing} {changed} />
   {#if files.save_backups.length}
     <p class="cs-note" role="note">{plural(files.save_backups.length, 'Pocket Sync save backup')} ({size(files.save_backups.reduce((a, b) => a + b.bytes, 0))}) {files.save_backups.length === 1 ? 'is' : 'are'} in <code>Saves/</code>. They are backups of every core's saves together, so they are not listed here.</p>
   {/if}

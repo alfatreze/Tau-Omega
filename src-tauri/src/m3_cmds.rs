@@ -1,18 +1,13 @@
-//! Tauri commands for M3 RomM LibrarySourceAdapter, 1G1R filtering, 3-Way Save Sync,
+//! Tauri commands for M3 RomM LibrarySourceAdapter, 1G1R filtering
 //! and metadata field locks (`D-029`, `D-030`).
 
 use crate::{host_cmds::HostState, TauError};
-use std::{
-    fs,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tau_core::ErrorCode;
 use tau_engine::{
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
     filter_1g1r::{OneG1RPolicy, OneG1RResult, filter_one_game_one_rom},
     library_source::{LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind},
-    save_sync::{SaveFormat, SaveSyncPlan, plan_three_way_save_sync},
 };
 use tau_host::{SecretStore, StoredMetadataLock};
 
@@ -27,17 +22,6 @@ fn map_host_err(err: tau_host::HostError) -> TauError {
         code: ErrorCode::Io,
         message: err.to_string(),
     }
-}
-
-fn canonical_card_key(card: &str) -> String {
-    let trimmed = card.trim().trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    fs::canonicalize(trimmed)
-        .unwrap_or_else(|_| Path::new(trimmed).to_path_buf())
-        .to_string_lossy()
-        .into_owned()
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -185,52 +169,6 @@ pub fn vault_filter_1g1r(
         &items,
         &policy.unwrap_or_default(),
     ))
-}
-
-fn read_optional_bytes(path: &str) -> Result<Option<Vec<u8>>, TauError> {
-    match fs::read(Path::new(path)) {
-        Ok(b) => Ok(Some(b)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(TauError::from(e)),
-    }
-}
-
-#[tauri::command(async)]
-pub fn save_sync_plan(
-    state: tauri::State<'_, HostState>,
-    game_key: String,
-    target_id: String,
-    card_path: String,
-    card_save_path: String,
-    vault_save_path: String,
-    card_format: SaveFormat,
-    vault_format: SaveFormat,
-) -> Result<SaveSyncPlan, TauError> {
-    let card_key = canonical_card_key(&card_path);
-    let baseline = state
-        .store
-        .get_save_sync_baseline(&game_key, &target_id, &card_key)
-        .map_err(map_host_err)?;
-    let card_bytes = read_optional_bytes(&card_save_path)?;
-    let vault_bytes = read_optional_bytes(&vault_save_path)?;
-
-    Ok(plan_three_way_save_sync(
-        baseline.as_ref().map(|b| b.base_sha256.as_str()),
-        card_bytes.as_deref(),
-        vault_bytes.as_deref(),
-        card_format,
-        vault_format,
-    ))
-}
-
-/// Switched off: this copied over a save with no backup and no confirmation, and never knew the card's real save folder. Backing up and
-/// restoring saves replaces it (the plan of 2026-12-24, step 4).
-#[tauri::command(async)]
-pub fn save_sync_execute() -> Result<SaveSyncPlan, TauError> {
-    Err(TauError {
-        code: ErrorCode::InvalidPathReference,
-        message: "Copying saves is switched off in this version. Nothing was changed.".into(),
-    })
 }
 
 #[tauri::command(async)]

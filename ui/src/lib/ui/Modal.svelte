@@ -173,6 +173,7 @@
   }
 
   .ui-modal-head {
+    margin: 0; /* the page-wide header rule adds a gap */
     display: flex;
     justify-content: space-between;
     align-items: flex-start;

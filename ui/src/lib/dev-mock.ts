@@ -247,6 +247,10 @@ const mockSavesCommon = [
   { ...fe('Boktai 2 (USA).sav', 65536, 'Save', 'Save RAM'), game: 'Boktai 2 (USA)' as string | null },
   { ...fe('Mother 3.sav', 131072, 'Save', 'Save RAM'), game: 'Mother 3' as string | null },
 ];
+// Copies of the GBA core's saves: one from before the card's Boktai save moved on, holding a save the card no longer has.
+const mockCopyFile = (name: string, modified: number) => ({ rel_path: `Saves/gba/common/${name}`, bytes: 65536, sha256: name, modified });
+const mockSaveCopies: import('./types').SaveCopy[] = [{ id: '1790000000-Spiritualized.GBA', core_id: 'Spiritualized.GBA', card_label: 'Pocket', created_at: 1790000000, reason: 'asked', files: [mockCopyFile('Boktai 2 (USA).sav', 1789990000), mockCopyFile('Golden Sun.sav', 1789980000), mockCopyFile('Mother 3.sav', 1789970000)], total_bytes: 196608, folder: '/data/save-copies/1790000000-Spiritualized.GBA' }];
+let mockCopyUpToDate = false;
 const mockSaveStates = [
   { ...fe('20260101_120000_USR_00000000_Boktai 2 (USA).sta', 900000, 'State', null), game: 'Boktai 2 (USA)' as string | null, taken: '2026-01-01 12:00:00' as string | null },
 ];
@@ -1407,6 +1411,32 @@ const handlers: Record<string, (args: any) => unknown> = {
   manual_register: () => null,
   plan_core_add: (a) => addPlanFor(a),
   plan_core_remove: (a) => { const files = (a.files as string[]) ?? []; return { id: 'rm' + files.join('|'), core_id: a.coreId, items: files.map((f) => ({ rel_path: f, bytes: 8 * MB, shared_with: f.includes('/common/') ? ['other.GBAlt'] : [], needed_by: f.endsWith('gba_bios.bin') ? 'BIOS' : null })), total_bytes: files.length * 8 * MB, warnings: files.some((f) => f.endsWith('gba_bios.bin')) ? ['gba_bios.bin is a file this core needs to start.'] : [], blocked: files.length ? null : 'Nothing is selected.' }; },
+  save_copies_list: (a) => mockSaveCopies.filter((c) => c.core_id === a.coreId),
+  save_copies_back_up: (a) => {
+    const last = mockSaveCopies.find((c) => c.core_id === a.coreId);
+    if (mockCopyUpToDate && last) return { copy: last, already_backed_up: true };
+    const files = mockSavesCommon.map((s) => mockCopyFile(s.name, nowSecs() - 600));
+    const copy = { id: `${nowSecs()}-${a.coreId}`, core_id: String(a.coreId), card_label: 'Pocket', created_at: nowSecs(), reason: 'asked' as const, files, total_bytes: files.length * 65536, folder: '/data/save-copies/new' };
+    mockSaveCopies.unshift(copy); mockCopyUpToDate = true;
+    return { copy, already_backed_up: false };
+  },
+  save_copies_plan_restore: (a) => {
+    const copy = mockSaveCopies.find((c) => c.id === a.copyId)!;
+    const items = copy.files.map((f) => {
+      const name = f.rel_path.split('/').pop()!; const on = mockSavesCommon.some((s) => s.name === name);
+      const action = !on ? 'add' : name.startsWith('Boktai') ? 'replace' : 'same';
+      return { rel_path: f.rel_path, bytes: f.bytes, action, card_is_newer: action === 'replace', card_modified: on ? f.modified + 86400 : 0, saved_modified: f.modified, shared_with: ['other.GBAlt'], why_not: null };
+    });
+    return { id: `restore-${copy.id}`, core_id: a.coreId, copy_id: copy.id, items, blocked: items.some((i) => i.action !== 'same') ? null : 'The card already has these saves.' };
+  },
+  save_copies_restore: (a) => {
+    const names = (a.files as string[]).map((f) => f.split('/').pop()!); const replaced = names.filter((n) => mockSavesCommon.some((s) => s.name === n));
+    for (const n of names) if (!replaced.includes(n)) mockSavesCommon.push({ ...fe(n, 65536, 'Save', 'Save RAM'), game: n.replace('.sav', '') });
+    const before = replaced.length ? { id: `${nowSecs()}-before`, core_id: String(a.coreId), card_label: 'Pocket', created_at: nowSecs(), reason: 'before_restore' as const, files: replaced.map((n) => mockCopyFile(n, nowSecs())), total_bytes: replaced.length * 65536, folder: '/data/save-copies/before' } : null;
+    if (before) mockSaveCopies.unshift(before);
+    mockCopyUpToDate = false;
+    return { added: names.length - replaced.length, replaced: replaced.length, bytes_written: names.length * 65536, before, stopped: null };
+  },
   export_core_media: (a) => {
     const files = (a.files as string[]) ?? [];
     const dir = String(a.destDir || '/tmp/export');

@@ -1,12 +1,12 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-24): review of Experimental, steps 1 to 3 of the plan
-**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 to 3 are on `main`, committed and not pushed.
+## LATEST (2026-12-24): review of Experimental, steps 1 to 4 of the plan
+**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 to 4 are on `main`, committed and not pushed.
 
 **Step 1, stop the harm:**
 - `install_plan::plan` takes the app's version (`omega_version(&app)`); the crate's own was 0.6.4 on `main`, so every Experimental build
   refused Tau 0.8.0 (`min_omega` 0.6.8). A pre-release counts as its base version. `main` is 0.7.0 in the four places.
-- Save sync: panels removed, `save_sync_execute` refuses. `save_sync_plan` and the engine's planner stay for step 4.
+- Save sync: panels and commands removed (step 4 replaced them). The engine's planner (`tau-engine/src/save_sync.rs`) and its table stay, unused.
 - `tau_providers::transfer`: `copy_over` (complete and read back before it replaces), `replace_keeping` (old file kept, put back on failure),
   `same_file` (sees through capitals). Used by the patch commands and `intent_cmds::apply_item`. Temporary files are
   `.tau-omega-<crc>.tmp` beside the target; the same send reuses a leftover one.
@@ -24,11 +24,16 @@ placement (D-034), and no core is named in the code. Words follow the list in `d
 fails when a listed developer word or a cut-off control shows on the main screens. Text that comes from the engine or the host was
 changed for Bit only; error messages elsewhere were not gone through.
 
+**Step 4, saves (D-043):** `tau-core/src/core_save_copies.rs` (back up, list, plan, restore), `src-tauri/src/save_cmds.rs`,
+`ui/src/lib/CoreSaveCopies.svelte` on the core's Saves tab, suite `core-saves`. Copies live in `<backup folder>/saves`, or `save-copies` in
+the app's data folder: `<unix time>-<core>/copy.json` + `files/`. The restore confirmation covers the whole copy; the chosen files are passed
+beside it. `Modal` headers lost a 46 px gap that a page-wide rule added.
+
 **Hazards and what is not checked:** the new workflow has only been checked by parsing it and by trying its publish decision locally; the
-shell tests have never run on Windows; none of step 1 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
+shell tests have never run on Windows; none of steps 1 and 4 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
 Claude and Gemini defaults were taken from the services' documentation, not called.
 
-**Next:** step 4 (saves; write D-043 first). Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
+**Next:** step 5 (the library). Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
 
 ## 2026-12-09: Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
 **State.** `main` combines the automated rolling **Experimental** channel + **v0.6.5** Stable release (`v0.6.4` backport with Experimental switcher & View history) alongside the full `explore/core-plugins` feature set (`tau-spectrum` CTL1 v1.2 controls + multi-tape grouping + cover auto-framing, Marketplace Core Comparison + Bit AI comparison, Jotego clean names + opt-in SD renaming, and D-040..D-042 file-type/database/import workflows):

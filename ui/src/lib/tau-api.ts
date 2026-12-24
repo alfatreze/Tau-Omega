@@ -159,6 +159,10 @@ export const planCoreAdd = (card: string, coreId: string, platform: string, dest
 export const planCoreRemove = (card: string, coreId: string, files: string[]) => invoke<RemoveFilesPlan>('plan_core_remove', { card, coreId, files });
 export const executeCoreRemove = (card: string, coreId: string, files: string[], confirmation: string) => invoke<RemoveFilesReport>('execute_core_remove', { card, coreId, files, confirmation });
 export const exportCoreMedia = (card: string, coreId: string, scope: MediaScope, files: string[], destDir: string) => invoke<MediaExportReport>('export_core_media', { card, coreId, scope, files, destDir });
+export const saveCopiesList = (coreId: string) => invoke<import('./types').SaveCopy[]>('save_copies_list', { coreId });
+export const saveCopiesBackUp = (card: string, coreId: string) => invoke<import('./types').SaveBackUpReport>('save_copies_back_up', { card, coreId });
+export const saveCopiesPlanRestore = (card: string, coreId: string, copyId: string) => invoke<import('./types').SaveRestorePlan>('save_copies_plan_restore', { card, coreId, copyId });
+export const saveCopiesRestore = (card: string, coreId: string, copyId: string, files: string[], confirmation: string) => invoke<import('./types').SaveRestoreReport>('save_copies_restore', { card, coreId, copyId, files, confirmation });
 export const planDeleteCoreMedia = (card: string, coreId: string, scope: MediaScope, files: string[]) => invoke<MediaDeletePlan>('plan_delete_core_media', { card, coreId, scope, files });
 export const executeDeleteCoreMedia = (card: string, coreId: string, scope: MediaScope, files: string[], confirmation: string) => invoke<MediaDeleteReport>('execute_delete_core_media', { card, coreId, scope, files, confirmation });
 export const planRenameCoreMedia = (card: string, coreId: string, scope: MediaScope, relPath: string, newName: string) => invoke<MediaRenamePlan>('plan_rename_core_media', { card, coreId, scope, relPath, newName });
