@@ -22,6 +22,7 @@
     { title: 'Send games to a card', text: [
       'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',
       'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.',
+      'You can stop a send at any time. The current file is finished, and the rest waits until you send it.',
       'Two cards with the same name are kept apart. If Tau Omega cannot tell whether a card is the one you chose games for, for example after you formatted it, it asks first.' ] },
     { title: 'Patch a game', text: [
       'Open a game and choose Patcher. The patch makes a new file, and your original stays as it is.' ] },

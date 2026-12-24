@@ -21,6 +21,8 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
 ## Changed
+- Sending many files is quicker to prepare, shows how far it is, and has a Stop button. Stop finishes the current file, and the rest stays waiting.
+- If two chosen games would get the same name on the card, you are told before anything is sent.
 - Two cards with the same name are no longer mixed up. Games waiting for one are not sent to the other, and Tau Omega asks when it cannot tell.
 - Games you move or rename outside Tau Omega keep their mods, patches and system. A rescan recognises them and lists them.
 - Rescanning the Library is much faster: only new and changed files are read, and fingerprints are kept. The first scan after updating still reads everything once.

@@ -841,6 +841,7 @@ let mockMetadataLocks: { item_key: string; field_name: string; provider_id: stri
 let mockIntentSeq = 1;
 const mockOfflineIntents: import('./generated').OfflineIntentRecord[] = [];
 
+const mockStopped = new Set<string>();
 function buildMockReconcilePlan(card: string): import('./generated').ReconcilePlan {
   const key = card.replace(/\/+$/, '');
   const binding = mockCardBindings.get(key) ?? null;
@@ -1922,7 +1923,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   set_prefs: (a) => { prefs = { ...a.prefs }; return { ...prefs, default_backup_dir: '~/Library/Application Support/Tau Omega/removed-backups', reports_dir: '~/Library/Application Support/Tau Omega/reports' }; },
   plan_sync: () => ({ id: 'mock-plan-1', new_files: 42, updates: 5, unchanged: 7133, bytes_to_write: 412_000_000, art_sidecars: 3, art_sidecar_previews: [], warnings: [] }),
   compare_media: () => ({ left: '/mock/a', right: '/mock/b', only_left: 2, only_right: 1, different: 1, identical: 10, differences: [{ relative: 'Music/x.mp3', state: 'only_left', left_bytes: 4e6, right_bytes: null }] }),
-  cancel_job: () => null,
+  cancel_job: (a) => { mockStopped.add(String(a.jobId)); return null; },
   set_manual_player: () => null,
   record_recent_card: () => null,
   set_reports_dir: () => null,
@@ -2876,6 +2877,13 @@ const handlers: Record<string, (args: any) => unknown> = {
     mockOfflineIntents.push(rec);
     return rec;
   },
+  offline_intent_queue_many: (a) =>
+    (a.requests as import('./generated').IntentRequest[]).map((r) =>
+      (handlers.offline_intent_queue as (args: Record<string, unknown>) => unknown)({
+        cardKey: a.cardKey, cardLabel: a.cardLabel, targetId: a.targetId,
+        opKind: r.op_kind, title: r.title, sourcePath: r.source_path, destRelPath: r.dest_rel_path, patchSpec: r.patch_spec,
+      }),
+    ),
   offline_intent_list: (a) => {
     const key = a.cardKey ? String(a.cardKey).replace(/\/+$/, '') : null;
     const includeHistory = !!a.includeHistory;
@@ -2892,7 +2900,7 @@ const handlers: Record<string, (args: any) => unknown> = {
     for (const i of mockOfflineIntents) if ((a.ids as string[]).includes(i.id)) i.card_id = a.same ? 'mock-card' : 'another-card';
   },
   offline_intent_reconcile: (a) => buildMockReconcilePlan(String(a.card || CARD)),
-  offline_intent_execute: (a) => {
+  offline_intent_execute: async (a) => {
     const card = String(a.card || CARD);
     const plan = buildMockReconcilePlan(card);
     if (plan.plan_id !== String(a.confirmation || '')) {
@@ -2904,9 +2912,15 @@ const handlers: Record<string, (args: any) => unknown> = {
     let already_satisfied = 0;
     let skipped = 0;
     let bytes_written = 0;
-    for (const item of plan.items) {
+    // ?sendDelayMs= makes each file take that long, to see the progress and Stop.
+    const wait = Number(new URLSearchParams(window.location.search).get('sendDelayMs') ?? 0);
+    const jobId = String(a.jobId ?? '');
+    let stopped = false;
+    for (const [n, item] of plan.items.entries()) {
+      await emit('tau://progress', { job_id: jobId, stage: 'copying', done: n, total: plan.items.length, path: item.intent.title });
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (n && mockStopped.has(jobId)) { stopped = true; break; }
       if (ids && !ids.has(item.intent.id)) {
-        skipped++;
         continue;
       }
       const target = mockOfflineIntents.find((i) => i.id === item.intent.id);
@@ -2930,6 +2944,7 @@ const handlers: Record<string, (args: any) => unknown> = {
       already_satisfied,
       skipped,
       bytes_written,
+      stopped,
       backup_dir: null,
       activity_id: `intent-reconcile-${nowSecs()}`,
     };

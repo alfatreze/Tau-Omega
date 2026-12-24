@@ -879,6 +879,14 @@ export const offlineIntentQueue = (args: {
   patchSpec: args.patchSpec ?? null,
 });
 
+/** Many changes for one card in one go, all or none. */
+export const offlineIntentQueueMany = (args: {
+  cardKey: string;
+  cardLabel: string;
+  targetId: string;
+  requests: import('./generated').IntentRequest[];
+  jobId: string;
+}) => invoke<import('./generated').OfflineIntentRecord[]>('offline_intent_queue_many', args);
 export const offlineIntentList = (cardKey: string | null = null, includeHistory = false) =>
   invoke<import('./generated').OfflineIntentRecord[]>('offline_intent_list', { cardKey, includeHistory });
 
@@ -896,11 +904,13 @@ export const offlineIntentExecute = (args: {
   confirmation: string;
   includeConflicts: boolean;
   intentIds?: string[] | null;
+  jobId: string;
 }) => invoke<import('./generated').ReconcileExecuteReport>('offline_intent_execute', {
   card: args.card,
   confirmation: args.confirmation,
   includeConflicts: args.includeConflicts,
   intentIds: args.intentIds ?? null,
+  jobId: args.jobId,
 });
 
 // Virtual Patch-on-Sync Recipes, Auto-Enrichers, Safe Trash Quarantine & Collections

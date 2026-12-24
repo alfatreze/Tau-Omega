@@ -133,7 +133,7 @@ const ok = (msg) => {
 
   const note = p.locator('.sys-reconcile-note');
   await note.waitFor({ state: 'visible' });
-  assert.match(await note.innerText(), /Done: 2 sent, 1 already on the card\./);
+  assert.match(await note.innerText(), /Done: 2 sent, 1 already on the card, 1 not sent and still waiting\./);
   ok('applying reconciliation closes modal and shows Reconciliation complete summary');
 
   // The blocked [missing] item remains queued until dismissed
@@ -167,6 +167,29 @@ const ok = (msg) => {
   await alertBar.waitFor({ state: 'visible' });
   assert.match(await alertBar.innerText(), /1 file is waiting for Pocket: 1 ready/);
   ok('a change that may be for another card is asked about, and sent only after a yes');
+
+  // g) A large send shows where it is and can be stopped; the rest goes on waiting
+  await p.goto(`${baseUrl}/?sendDelayMs=250`, { waitUntil: 'networkidle' });
+  await p.evaluate(() => window.__TAURI_INTERNALS__.invoke('offline_intent_queue_many', {
+    cardKey: '/Volumes/Pocket', cardLabel: 'Pocket', targetId: 'analogue_pocket', jobId: 'x',
+    requests: Array.from({ length: 12 }, (_, n) => ({
+      op_kind: 'copy_to_card', title: `Game ${n + 1}`, source_path: `/Users/me/Vault/gb/${n}.gb`,
+      dest_rel_path: `Assets/gb/common/${n}.gb`, patch_spec: null,
+    })),
+  }));
+  await p.locator('#sidebar nav > button[aria-label="Card"]').click();
+  await reconnect();
+  await alertBar.getByRole('button', { name: 'Review and send…' }).click();
+  await applyBtn.click();
+  const progress = p.getByTestId('send-progress');
+  await progress.getByText(/Sending [2-9] of 12/).waitFor();
+  if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/sending.png` });
+  await progress.getByRole('button', { name: 'Stop' }).click();
+  await progress.getByText('Stopping after this file…').waitFor();
+  await modal.waitFor({ state: 'hidden' });
+  assert.match(await note.innerText(), /Stopped: \d files? sent\. The rest is still waiting/);
+  assert.match(await alertBar.innerText(), /\d+ files are waiting for Pocket/);
+  ok('a send shows its progress, and Stop leaves the rest waiting');
 
   assert.deepEqual(errors, [], `No console/page/unmocked errors expected, got: ${errors.join('; ')}`);
   ok('no page errors and no unmocked commands');

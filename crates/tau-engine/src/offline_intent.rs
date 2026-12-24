@@ -256,6 +256,23 @@ pub struct ReconcileExecuteReport {
     pub bytes_written: u64,
     pub backup_dir: Option<String>,
     pub activity_id: String,
+    /// The user stopped it. What was not done yet is still waiting.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub stopped: bool,
+}
+
+/// A change to put on the waiting list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct IntentRequest {
+    pub op_kind: IntentOpKind,
+    pub title: String,
+    pub source_path: Option<String>,
+    pub dest_rel_path: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub patch_spec: Option<SyncPatchSpec>,
 }
 
 /// Normalizes and validates a card-relative destination path (forward slashes, FAT32-safe).

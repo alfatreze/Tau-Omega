@@ -8,8 +8,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tau_core::{
     catalog::{Catalog, CatalogCore, Filter, Sort},
@@ -27,7 +25,7 @@ use tau_engine::{
         rank_cores_for_platform,
     },
     library_source::VaultItemRecord,
-    offline_intent::{IntentOpKind, IntentStatus, OfflineIntentRecord, validate_intent_dest_rel},
+    offline_intent::{IntentOpKind, IntentRequest, validate_intent_dest_rel},
     platforms,
     target_pack::CardBindingRecord,
 };
@@ -35,13 +33,6 @@ use tauri::State;
 
 const BIT_KV_NAMESPACE: &str = "bit_ai";
 const BIT_KV_CONFIG_KEY: &str = "config";
-static BIT_INTENT_SEQ: AtomicU64 = AtomicU64::new(1);
-
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
 
 fn io_err(msg: impl Into<String>) -> TauError {
     TauError {
@@ -418,9 +409,7 @@ pub fn bit_queue_to_card(
         .map(|it| (format!("{}:{}", it.source_id, it.rel_path), it))
         .collect();
 
-    let card_id = crate::cards::intended(&state, &canon_card)?;
-    let now = unix_now();
-    let mut queued = 0u32;
+    let mut requests = Vec::new();
     let target_id = normalize_target_id(&target_device);
 
     for key in group_keys {
@@ -447,35 +436,21 @@ pub fn bit_queue_to_card(
             continue;
         };
 
-        let seq = BIT_INTENT_SEQ.fetch_add(1, Ordering::Relaxed);
-        let rec = OfflineIntentRecord {
-            id: format!("bit-{now}-{seq}"),
-            card_key: canon_card.clone(),
-            card_label: label.clone(),
-            target_id: target_id.clone(),
+        if !full_src.is_file() {
+            continue;
+        }
+        requests.push(IntentRequest {
             op_kind: IntentOpKind::CopyToCard,
             title: item.title.clone(),
             source_path: Some(full_src.to_string_lossy().into_owned()),
             dest_rel_path: clean_dest,
-            expected_source_sha256: item.raw_sha256.clone(),
-            expected_card_sha256: None,
             patch_spec: None,
-            status: IntentStatus::Queued,
-            created_at: now,
-            updated_at: now,
-            card_id: card_id.clone(),
-        };
-        state
-            .store
-            .upsert_offline_intent(&rec)
-            .map_err(map_host_err)?;
-        for part in crate::intent_cmds::disc_parts(&rec) {
-            state.store.upsert_offline_intent(&part).map_err(map_host_err)?;
-        }
-        queued += 1;
+        });
     }
+    let to = crate::intent_cmds::QueueFor { card_key: &canon_card, card_label: &label, target_id: &target_id };
+    let queued = crate::intent_cmds::queue(&state, &to, requests, &mut None)?.len();
 
-    Ok(queued)
+    Ok(u32::try_from(queued).unwrap_or(u32::MAX))
 }
 
 // ---------------------------------------------------------------------------

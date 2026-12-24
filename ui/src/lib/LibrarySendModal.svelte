@@ -15,12 +15,12 @@
     coreDetail,
     coresTree,
     listMountedCards,
-    offlineIntentExecute,
-    offlineIntentQueue,
     offlineIntentReconcile,
   } from './tau-api';
   import { cardBindingStore, refreshOfflineReconcile, systemsStore } from './systemStore';
-  import type { CardBindingRecord, DeviceKind, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
+  import { queueForCard, sendWaiting, sentSummary } from './sendStore';
+  import SendProgress from './SendProgress.svelte';
+  import type { CardBindingRecord, DeviceKind, IntentRequest, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
   export let groups: GameGroup[] = [];
@@ -242,7 +242,7 @@
     busy = true;
     error = '';
     try {
-      const intentIds: string[] = [];
+      const requests: IntentRequest[] = [];
       const folders = destFoldersFor(targetBinding);
       const recipeBases = new Set(chosenRecipes.map((r) => `${r.source_id}:${r.base_rel_path}`));
 
@@ -251,31 +251,25 @@
           if (skipBaseWhenRecipeSelected && recipeBases.has(`${item.source_id}:${item.rel_path}`)) {
             continue;
           }
-          const rec = await offlineIntentQueue({
-            cardKey: targetBinding.card_key,
-            cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
-            targetId: targetBinding.hardware_id,
-            opKind: 'copy_to_card',
+          requests.push({
+            op_kind: 'copy_to_card',
             title: `${group.title || fileNameOnly(item.rel_path)}${variant.disc ? ` (${variant.disc})` : ''}`,
-            sourcePath: absPathFor(item),
-            destRelPath: defaultDestRel(targetBinding, item),
+            source_path: absPathFor(item),
+            dest_rel_path: defaultDestRel(targetBinding, item),
+            patch_spec: null,
           });
-          intentIds.push(rec.id);
         }
       }
 
       for (const r of chosenRecipes) {
         const baseItem = vaultByKey.get(`${r.source_id}:${r.base_rel_path}`);
         if (!baseItem) continue;
-        const rec = await offlineIntentQueue({
-          cardKey: targetBinding.card_key,
-          cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
-          targetId: targetBinding.hardware_id,
-          opKind: 'patch_and_copy_to_card',
+        requests.push({
+          op_kind: 'patch_and_copy_to_card',
           title: `${r.title} [Patch on sync]`,
-          sourcePath: absPathFor(baseItem),
-          destRelPath: defaultDestRel(targetBinding, baseItem, r.output_filename),
-          patchSpec: {
+          source_path: absPathFor(baseItem),
+          dest_rel_path: defaultDestRel(targetBinding, baseItem, r.output_filename),
+          patch_spec: {
             steps: r.steps,
             expected_output_crc32: r.expected_output_crc32,
             expected_output_sha256: r.expected_output_sha256,
@@ -285,12 +279,12 @@
             recipe_id: r.id,
           },
         });
-        intentIds.push(rec.id);
       }
+      const intentIds = (await queueForCard(targetBinding, requests)).map((rec) => rec.id);
 
       if (executeImmediately) {
         const plan = await offlineIntentReconcile(targetBinding.card_key);
-        const report = await offlineIntentExecute({
+        const report = await sendWaiting({
           card: targetBinding.card_key,
           confirmation: plan.plan_id,
           includeConflicts: false,
@@ -300,7 +294,9 @@
           await refreshOfflineReconcile(targetBinding.card_key);
         }
         const label = targetBinding.card_label || fileNameOnly(targetBinding.card_key);
-        const msg = `Sent to ${label}, in ${folders.join(' and ')}: ${report.applied} written, ${report.already_satisfied} already there${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
+        const msg = report.stopped
+          ? sentSummary(report)
+          : `Sent to ${label}, in ${folders.join(' and ')}: ${report.applied} written, ${report.already_satisfied} already there${report.skipped ? `, ${report.skipped} skipped (conflict)` : ''}.`;
         await onSent(msg);
       } else {
         if ($cardBindingStore && normPath($cardBindingStore.card_key) === normPath(targetBinding.card_key)) {
@@ -439,6 +435,7 @@
       {/if}
     {/if}
 
+    <SendProgress />
     {#if error}
       <p class="lsm-err" role="alert">{error}</p>
     {/if}

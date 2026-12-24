@@ -8,12 +8,12 @@
   import { matchesGameGroup, type GameGroup } from './gameVariants';
   import {
     librarySourcesList,
-    offlineIntentExecute,
-    offlineIntentQueue,
     offlineIntentReconcile,
     vaultListItems,
   } from './tau-api';
   import { refreshOfflineReconcile } from './systemStore';
+  import { queueForCard, sendWaiting, sentSummary } from './sendStore';
+  import SendProgress from './SendProgress.svelte';
   import type { LibrarySourceConfig, VaultItemRecord } from './generated';
 
   export let card = '';
@@ -100,21 +100,19 @@
     busy = true;
     error = '';
     try {
-      const intentIds: string[] = [];
-      for (const r of chosen) {
-        const rec = await offlineIntentQueue({
-          cardKey: card,
-          cardLabel: cardLabel || fileNameOnly(card),
-          targetId: hardwareId || 'analogue_pocket',
-          opKind: 'copy_to_card',
+      const recs = await queueForCard(
+        { card_key: card, card_label: cardLabel || fileNameOnly(card), hardware_id: hardwareId || 'analogue_pocket' },
+        chosen.map((r) => ({
+          op_kind: 'copy_to_card',
           title: gameGroup?.title ?? (r.item.canonical_title || r.item.title || r.fileName),
-          sourcePath: r.absPath,
-          destRelPath: destRelFor(r.fileName),
-        });
-        intentIds.push(rec.id);
-      }
+          source_path: r.absPath,
+          dest_rel_path: destRelFor(r.fileName),
+          patch_spec: null,
+        })),
+      );
+      const intentIds = recs.map((rec) => rec.id);
       const plan = await offlineIntentReconcile(card);
-      const report = await offlineIntentExecute({
+      const report = await sendWaiting({
         card,
         confirmation: plan.plan_id,
         includeConflicts: false,
@@ -122,7 +120,9 @@
       });
       await refreshOfflineReconcile(card);
       await onPulled(
-        `Synced from Library: ${report.applied} copied, ${report.already_satisfied} already on card.`,
+        report.stopped
+          ? sentSummary(report)
+          : `Synced from Library: ${report.applied} copied, ${report.already_satisfied} already on card.`,
       );
       onClose();
     } catch (e) {
@@ -172,6 +172,7 @@
       </ul>
     {/if}
 
+    <SendProgress />
     {#if error}
       <p class="lpm-err" role="alert">{error}</p>
     {/if}

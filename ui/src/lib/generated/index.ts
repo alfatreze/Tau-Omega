@@ -69,6 +69,7 @@ export type { HeaderMode } from './HeaderMode';
 export type { ImportPlan } from './ImportPlan';
 export type { InstalledPackRecord } from './InstalledPackRecord';
 export type { IntentOpKind } from './IntentOpKind';
+export type { IntentRequest } from './IntentRequest';
 export type { IntentStatus } from './IntentStatus';
 export type { KeptOut } from './KeptOut';
 export type { LibraryCollectionRecord } from './LibraryCollectionRecord';

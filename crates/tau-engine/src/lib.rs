@@ -54,6 +54,7 @@ mod ts_export_tests {
         crate::durability::ActivityRecord::export_all().unwrap();
         crate::filter_1g1r::OneG1RPolicy::export_all().unwrap();
         crate::file_facts::MovedFile::export_all().unwrap();
+        crate::offline_intent::IntentRequest::export_all().unwrap();
         crate::filter_1g1r::OneG1RResult::export_all().unwrap();
         crate::identity::HashMethod::export_all().unwrap();
         crate::intake::Group::export_all().unwrap();

@@ -167,6 +167,41 @@ pub enum CardQuery<'a> {
     Path(&'a str),
 }
 
+/// A file on a card.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CardFile {
+    pub bytes: u64,
+    /// Its date when it was read; 0 when that date does not prove anything.
+    pub modified: i64,
+    pub sha256: String,
+    /// What Omega put there, if it did.
+    pub sent_sha256: Option<String>,
+    pub sent_at: Option<i64>,
+}
+
+fn save_card_file(
+    conn: &Connection,
+    card_id: &str,
+    path: &str,
+    file: &CardFile,
+) -> Result<(), HostError> {
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO card_files
+         (card_id, path, bytes, modified, sha256, sent_sha256, sent_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?
+    .execute(params![
+        card_id,
+        path,
+        i64::try_from(file.bytes).unwrap_or(i64::MAX),
+        file.modified,
+        file.sha256,
+        file.sent_sha256,
+        file.sent_at
+    ])?;
+    Ok(())
+}
+
 /// Everything kept about a file under its path goes to its new path.
 fn carry_path(
     tx: &rusqlite::Transaction<'_>,
@@ -200,7 +235,7 @@ fn carry_path(
 }
 
 /// Current SQLite schema migration version in this binary.
-const LATEST_SCHEMA_VERSION: i64 = 15;
+const LATEST_SCHEMA_VERSION: i64 = 16;
 /// Maximum number of pre-migration snapshots retained alongside the database.
 const MAX_MIGRATION_SNAPSHOTS: usize = 5;
 
@@ -938,6 +973,28 @@ impl HostStore {
             }
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (15, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 16 {
+            // Files on cards: what they held when they were last read, and what Omega put there (D-047).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS card_files (
+                    card_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    modified INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    sent_sha256 TEXT,
+                    sent_at INTEGER,
+                    PRIMARY KEY (card_id, path)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (16, ?1)",
                 params![unix_now()],
             )?;
             tx.commit()?;
@@ -3249,63 +3306,92 @@ impl HostStore {
     // ---------------------------------------------------------------------
 
     pub fn upsert_offline_intent(&self, intent: &OfflineIntentRecord) -> Result<(), HostError> {
-        let conn = self.lock_conn()?;
-        let op_s = match intent.op_kind {
-            IntentOpKind::CopyToCard => "copy_to_card",
-            IntentOpKind::PatchAndCopyToCard => "patch_and_copy_to_card",
-            IntentOpKind::RemoveFromCard => "remove_from_card",
-            IntentOpKind::SyncSave => "sync_save",
+        write_intent(&*self.lock_conn()?, intent)
+    }
+
+    /// Puts changes on the waiting list in one go. A change already waiting for the same place on the same card gives
+    /// way to the new one.
+    pub fn offline_intents_queue(&self, intents: &[OfflineIntentRecord]) -> Result<(), HostError> {
+        let place = |i: &OfflineIntentRecord| {
+            let card = i.card_id.clone().unwrap_or_else(|| i.card_key.clone());
+            (card, i.dest_rel_path.to_lowercase())
         };
-        let status_s = match intent.status {
-            IntentStatus::Queued => "queued",
-            IntentStatus::Applied => "applied",
-            IntentStatus::Dismissed => "dismissed",
-        };
-        let patch_spec_json = intent
-            .patch_spec
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        conn.execute(
-            r#"
-            INSERT INTO offline_intents (
-                id, card_key, card_label, target_id, op_kind, title, source_path,
-                dest_rel_path, expected_source_sha256, expected_card_sha256, patch_spec_json,
-                status, created_at, updated_at, card_id
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-            ON CONFLICT(id) DO UPDATE SET
-                card_key = excluded.card_key,
-                card_label = excluded.card_label,
-                target_id = excluded.target_id,
-                op_kind = excluded.op_kind,
-                title = excluded.title,
-                source_path = excluded.source_path,
-                dest_rel_path = excluded.dest_rel_path,
-                expected_source_sha256 = excluded.expected_source_sha256,
-                expected_card_sha256 = excluded.expected_card_sha256,
-                patch_spec_json = excluded.patch_spec_json,
-                status = excluded.status,
-                updated_at = excluded.updated_at,
-                card_id = excluded.card_id
-            "#,
-            params![
-                intent.id,
-                intent.card_key,
-                intent.card_label,
-                intent.target_id,
-                op_s,
-                intent.title,
-                intent.source_path,
-                intent.dest_rel_path,
-                intent.expected_source_sha256,
-                intent.expected_card_sha256,
-                patch_spec_json,
-                status_s,
-                intent.created_at,
-                intent.updated_at,
-                intent.card_id,
-            ],
+        let places: BTreeSet<_> = intents.iter().map(place).collect();
+        let waiting = self.list_offline_intents(None, Some(IntentStatus::Queued))?;
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for old in waiting.iter().filter(|i| places.contains(&place(i))) {
+            tx.execute(
+                "UPDATE offline_intents SET status = 'dismissed', updated_at = ?2 WHERE id = ?1",
+                params![old.id, unix_now()],
+            )?;
+        }
+        for intent in intents {
+            write_intent(&tx, intent)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A change was carried out. `card_id` and `file` say what is on the card now, where the card can be named.
+    pub fn offline_intent_done(
+        &self,
+        id: &str,
+        card_id: &str,
+        path: &str,
+        file: Option<&CardFile>,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE offline_intents SET status = 'applied', updated_at = ?2 WHERE id = ?1",
+            params![id, unix_now()],
         )?;
+        match file {
+            Some(file) => save_card_file(&tx, card_id, path, file)?,
+            None => {
+                tx.execute(
+                    "DELETE FROM card_files WHERE card_id = ?1 AND path = ?2",
+                    params![card_id, path],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn card_files(&self, card_id: &str) -> Result<BTreeMap<String, CardFile>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT path, bytes, modified, sha256, sent_sha256, sent_at
+             FROM card_files WHERE card_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![card_id], |r| {
+            Ok((
+                r.get(0)?,
+                CardFile {
+                    bytes: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
+                    modified: r.get(2)?,
+                    sha256: r.get(3)?,
+                    sent_sha256: r.get(4)?,
+                    sent_at: r.get(5)?,
+                },
+            ))
+        })?;
+        rows.map(|row| row.map_err(HostError::from)).collect()
+    }
+
+    pub fn card_files_save<'a>(
+        &self,
+        card_id: &str,
+        files: impl IntoIterator<Item = (&'a String, &'a CardFile)>,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for (path, file) in files {
+            save_card_file(&tx, card_id, path, file)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -3328,7 +3414,7 @@ impl HostStore {
             FROM offline_intents
             WHERE (?1 IS NULL OR card_key = ?1)
               AND (?2 IS NULL OR status = ?2)
-            ORDER BY created_at ASC, id ASC
+            ORDER BY created_at ASC, rowid ASC
             "#,
         )?;
         let rows = stmt.query_map(params![card_key, status_filter], |r| {
@@ -3503,6 +3589,66 @@ impl HostStore {
         let deleted = conn.execute("DELETE FROM offline_intents WHERE id = ?1", params![id])?;
         Ok(deleted > 0)
     }
+}
+
+fn write_intent(conn: &Connection, intent: &OfflineIntentRecord) -> Result<(), HostError> {
+    let op_s = match intent.op_kind {
+        IntentOpKind::CopyToCard => "copy_to_card",
+        IntentOpKind::PatchAndCopyToCard => "patch_and_copy_to_card",
+        IntentOpKind::RemoveFromCard => "remove_from_card",
+        IntentOpKind::SyncSave => "sync_save",
+    };
+    let status_s = match intent.status {
+        IntentStatus::Queued => "queued",
+        IntentStatus::Applied => "applied",
+        IntentStatus::Dismissed => "dismissed",
+    };
+    let patch_spec_json = intent
+        .patch_spec
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    conn.execute(
+        r#"
+            INSERT INTO offline_intents (
+                id, card_key, card_label, target_id, op_kind, title, source_path,
+                dest_rel_path, expected_source_sha256, expected_card_sha256, patch_spec_json,
+                status, created_at, updated_at, card_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+            ON CONFLICT(id) DO UPDATE SET
+                card_key = excluded.card_key,
+                card_label = excluded.card_label,
+                target_id = excluded.target_id,
+                op_kind = excluded.op_kind,
+                title = excluded.title,
+                source_path = excluded.source_path,
+                dest_rel_path = excluded.dest_rel_path,
+                expected_source_sha256 = excluded.expected_source_sha256,
+                expected_card_sha256 = excluded.expected_card_sha256,
+                patch_spec_json = excluded.patch_spec_json,
+                status = excluded.status,
+                updated_at = excluded.updated_at,
+                card_id = excluded.card_id
+            "#,
+        params![
+            intent.id,
+            intent.card_key,
+            intent.card_label,
+            intent.target_id,
+            op_s,
+            intent.title,
+            intent.source_path,
+            intent.dest_rel_path,
+            intent.expected_source_sha256,
+            intent.expected_card_sha256,
+            patch_spec_json,
+            status_s,
+            intent.created_at,
+            intent.updated_at,
+            intent.card_id,
+        ],
+    )?;
+    Ok(())
 }
 
 fn parse_intent_op(s: &str) -> Result<IntentOpKind, HostError> {
@@ -3960,7 +4106,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let db = root.join("tau-omega.sqlite");
 
-        // Create a DB, put data in it, and roll back schema_migrations to v14 so the next open migrates to v15.
+        // Create a DB, put data in it, and roll back schema_migrations to v14 so the next open migrates to v16.
         {
             let store = HostStore::open(&db).unwrap();
             store.kv_set("prefs", "theme", "crimson").unwrap();
@@ -3968,7 +4114,7 @@ mod tests {
                 .lock_conn()
                 .unwrap()
                 .execute_batch(
-                    "DROP TABLE cards; ALTER TABLE offline_intents DROP COLUMN card_id; DELETE FROM schema_migrations WHERE version > 14;",
+                    "DROP TABLE card_files; DELETE FROM schema_migrations WHERE version > 15;",
                 )
                 .unwrap();
         }
@@ -3978,7 +4124,7 @@ mod tests {
             "fresh DB creation must not write a pre-migration snapshot"
         );
 
-        // Opening the v14 DB creates a v014 snapshot before upgrading to v15.
+        // Opening the v15 DB creates a v015 snapshot before upgrading to v16.
         {
             let upgraded = HostStore::open(&db).unwrap();
             assert_eq!(
@@ -4002,17 +4148,17 @@ mod tests {
             .collect();
         assert_eq!(snapshots.len(), 1);
         let snap_name = snapshots[0].file_name().unwrap().to_str().unwrap();
-        assert!(snap_name.starts_with("tau-omega.v014-"));
+        assert!(snap_name.starts_with("tau-omega.v015-"));
         assert!(snap_name.ends_with(".sqlite"));
 
-        // Verify the snapshot itself is a valid SQLite DB at schema v14 holding our KV row.
+        // Verify the snapshot itself is a valid SQLite DB at schema v15 holding our KV row.
         let snap_conn = Connection::open(&snapshots[0]).unwrap();
         let snap_ver: i64 = snap_conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(snap_ver, 14);
+        assert_eq!(snap_ver, 15);
         let snap_val: String = snap_conn
             .query_row(
                 "SELECT value_json FROM kv_state WHERE namespace = 'prefs' AND key = 'theme'",

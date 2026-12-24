@@ -4,7 +4,9 @@
   import { errorMessage } from './backend';
   import { plural, size } from './coresFormat';
   import type { ReconcileExecuteReport, ReconcilePlan, ReconcileVerdict } from './generated';
-  import { offlineIntentDismiss, offlineIntentExecute } from './tau-api';
+  import { offlineIntentDismiss } from './tau-api';
+  import { sendWaiting } from './sendStore';
+  import SendProgress from './SendProgress.svelte';
   import { refreshOfflineReconcile } from './systemStore';
 
   export let card = '';
@@ -53,7 +55,7 @@
     busy = true;
     error = '';
     try {
-      const report = await offlineIntentExecute({
+      const report = await sendWaiting({
         card,
         confirmation: plan.plan_id,
         includeConflicts,
@@ -120,6 +122,7 @@
     Replaced files are backed up on this computer first, and every copy is checked.
   </p>
 
+  <SendProgress />
   {#if error}<p class="or-err" role="alert">{error}</p>{/if}
 
   <svelte:fragment slot="footer">
@@ -129,7 +132,7 @@
       disabled={busy || actionableCount === 0}
       on:click={applyAll}
     >
-      {busy ? 'Reconciling…' : `Apply ${plural(actionableCount, 'change')} to card`}
+      {busy ? 'Working…' : `Apply ${plural(actionableCount, 'change')} to card`}
     </Button>
   </svelte:fragment>
 </Modal>

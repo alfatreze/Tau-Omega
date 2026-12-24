@@ -12,6 +12,7 @@
   import SameCardQuestion from './SameCardQuestion.svelte';
   import ScanShrunkModal from './ScanShrunkModal.svelte';
   import { firmwareStatus } from './tau-api';
+  import { sentSummary } from './sendStore';
   import { cardDevice, cardTargetInspectStore, offlineReconcilePlanStore } from './systemStore';
   import { installedSystemUpdaters } from './systemUpdaters';
   import type { Core, FirmwareCardStatus } from './types';
@@ -79,7 +80,7 @@
     plan={reconcilePlan}
     on:close={() => (reconcileModalOpen = false)}
     on:applied={(e) => {
-      lastReconcileNotice = `Done: ${e.detail.applied} sent, ${e.detail.already_satisfied} already on the card.`;
+      lastReconcileNotice = sentSummary(e.detail);
       changed();
     }}
   />
