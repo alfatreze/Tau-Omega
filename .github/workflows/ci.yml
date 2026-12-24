@@ -58,36 +58,58 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run check
-      # Behaviour checks against the dev mock (ui/scripts/workbench-test.cjs). Playwright is installed globally so
-      # the app's own dependencies stay unchanged; the script finds it through NODE_PATH.
+      - run: npm run build
+      - run: node scripts/ui-audit.cjs
+  # The app shell (src-tauri) is its own workspace, so `core` does not see it.
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The shell embeds the built interface, so it does not compile without one.
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: cargo test --locked
+        working-directory: src-tauri
+      - if: runner.os == 'macOS'
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+      - if: runner.os == 'macOS'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  # Behaviour checks against the dev mock, in the groups of ui/scripts/run-all.sh. Playwright is installed globally so the app's own
+  # dependencies stay unchanged; the scripts find it through NODE_PATH.
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
       - name: Install a browser for the behaviour checks
         # No `--with-deps`: the browser's system libraries are already on the runner image, and `--with-deps` only added nine font packages through
         # apt (checked in the green run of 2026-11-08). On 2026-11-11 apt could not reach Ubuntu's package servers ("Temporary failure resolving",
         # in every run for hours, on Ubuntu 24.04 and 26.04 alike), which failed the job before any test ran. These checks read text and behaviour,
         # not pixels, so they need no extra fonts.
         run: npm install -g playwright && playwright install chromium
-      - name: Library workbench, Marketplace and Cores behaviour checks
+      - name: Behaviour checks, group ${{ matrix.group }}
         run: |
           npm run dev -- --port 5173 --strictPort > /tmp/vite.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:5173 > /dev/null && break; sleep 1; done
-          NODE_PATH=$(npm root -g) node scripts/workbench-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/marketplace-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/cores-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/manual-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/disable-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/install-review-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/game-art-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/theme-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/scrollbar-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/music-flags-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/plugin-match-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/plugin-sections-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/platform-ids-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/card-dest-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/spectrum-library-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/activity-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/library-vault-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/library-setup-scan-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/library-core-sync-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/m3-packs-wizard-test.cjs
-          NODE_PATH=$(npm root -g) node scripts/offline-intent-test.cjs
+          bash scripts/run-all.sh ${{ matrix.group }}

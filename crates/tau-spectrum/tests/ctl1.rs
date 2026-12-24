@@ -352,7 +352,11 @@ fn merge_preserves_updates_and_reindexes_ctl1_on_resort() {
 
 #[test]
 fn cross_checks_v12_with_spectrumdeck_catalog_py() {
-    let tool = Path::new("/Users/abel.santos/Downloads/DEV PROJECTS/SpectrumDeck/tools/catalog.py");
+    // The SpectrumDeck project, when it sits beside this one's folder.
+    let tool = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../SpectrumDeck/tools/catalog.py"
+    ));
     if !tool.is_file() {
         return;
     }

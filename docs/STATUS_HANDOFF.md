@@ -1,6 +1,30 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-09): Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
+## LATEST (2026-12-24): review of Experimental, steps 1 and 2 of the plan
+**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 and 2 are on `main`, committed and not pushed.
+
+**Step 1, stop the harm:**
+- `install_plan::plan` takes the app's version (`omega_version(&app)`); the crate's own was 0.6.4 on `main`, so every Experimental build
+  refused Tau 0.8.0 (`min_omega` 0.6.8). A pre-release counts as its base version. `main` is 0.7.0 in the four places.
+- Save sync: panels removed, `save_sync_execute` refuses. `save_sync_plan` and the engine's planner stay for step 4.
+- `tau_providers::transfer`: `copy_over` (complete and read back before it replaces), `replace_keeping` (old file kept, put back on failure),
+  `same_file` (sees through capitals). Used by the patch commands and `intent_cmds::apply_item`. Temporary files are
+  `.tau-omega-<crc>.tmp` beside the target; the same send reuses a leftover one.
+- A send that stops writes a Failed Activity entry with the backup folder, and what is left stays queued.
+- `BitConfig.agreed_hosts` (additive): nothing goes to an online host without a yes (`host_to_agree`, enforced in `bit_chat` and
+  `marketplace_compare_summarize`). Retired models in saved settings move to the current default. Requests carry no temperature.
+
+**Step 2, the channel:** `experimental.yml` runs after Verify succeeds on `main` (`workflow_run`), builds that commit, and skips document-only
+changes and commits older than the published one. `ci.yml` gained `app` (shell tests, macOS and Windows) and `browser` (four groups from
+`ui/scripts/run-all.sh`, which fails if a suite is in no group). Tests no longer read the owner's home folder.
+
+**Hazards and what is not checked:** the new workflow has only been checked by parsing it and by trying its publish decision locally; the
+shell tests have never run on Windows; none of step 1 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
+Claude and Gemini defaults were taken from the services' documentation, not called.
+
+**Next:** step 3. Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
+
+## 2026-12-09: Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
 **State.** `main` combines the automated rolling **Experimental** channel + **v0.6.5** Stable release (`v0.6.4` backport with Experimental switcher & View history) alongside the full `explore/core-plugins` feature set (`tau-spectrum` CTL1 v1.2 controls + multi-tape grouping + cover auto-framing, Marketplace Core Comparison + Bit AI comparison, Jotego clean names + opt-in SD renaming, and D-040..D-042 file-type/database/import workflows):
 - **Rolling CI & single release ([.github/workflows/experimental.yml](.github/workflows/experimental.yml)):** Computes `<base>-experimental.<run_number>` via `tools/experimental_version.py`, swaps `src-tauri/icons-experimental/*` into `src-tauri/icons/` at build time, builds Windows NSIS-only alongside macOS (aarch64/x64) and Linux installers, generates grouped notes + `changelog.json` (`tools/gen_experimental_changelog.py`) and `latest.json`, force-moves the single `experimental-channel` tag, prunes superseded assets, and updates the rolling pre-release in place (`--prerelease --latest=false`).
 - **Updater, UI & History (`src-tauri/src/omega_update.rs`, `ui/src/lib/OmegaUpdate.svelte`, `ui/src/App.svelte`):** Switches `experimental` feed to read `[EXPERIMENTAL_FEED]` directly while keeping `"preview"` as a backward-compatible alias; adds crimson in-app **Experimental** indicator badges, **View history** changelog modal, and `omega-channel-test.cjs` checks.

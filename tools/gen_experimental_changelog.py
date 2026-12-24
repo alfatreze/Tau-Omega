@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates Experimental release notes (Markdown) and full update history (changelog.json)
-from commits since the latest Stable `v*` tag plus `docs/RELEASE_NOTES_*.md`.
+from the hand-written `docs/EXPERIMENTAL_NOTES.md` plus `docs/RELEASE_NOTES_*.md`.
 """
 import argparse
 import datetime
@@ -10,14 +10,11 @@ import re
 import subprocess
 
 
-CONVENTIONAL_RE = re.compile(r"^([a-zA-Z]+)(?:\([^)]+\))?(!)?:\s*(.+)$")
 SEMVER_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 RELEASE_FILE_RE = re.compile(r"^RELEASE_NOTES_(\d+\.\d+\.\d+)\.md$")
 
-NOISE_TYPES = {"chore", "ci", "docs", "style", "test", "build"}
-ADDED_TYPES = {"feat"}
-CHANGED_TYPES = {"change", "refactor", "perf"}
-FIXED_TYPES = {"fix"}
+# Heading in EXPERIMENTAL_NOTES.md -> section of changelog.json. The keys are fixed: published apps read them.
+HEADINGS = {"New": "added", "Changed": "changed", "Fixed": "fixed", "Known problems": "other"}
 
 
 def git_output(args: list[str], cwd: pathlib.Path) -> str:
@@ -43,51 +40,22 @@ def tag_date(cwd: pathlib.Path, tag: str) -> str:
     return out.splitlines()[0].strip() if out else ""
 
 
-def clean_subject(subject: str) -> str:
-    s = subject.strip()
-    if not s:
-        return ""
-    return s[0].upper() + s[1:]
-
-
-def classify_commits(subjects: list[str]) -> dict[str, list[str]]:
-    sections: dict[str, list[str]] = {
-        "added": [],
-        "changed": [],
-        "fixed": [],
-        "other": [],
-    }
-    seen: set[str] = set()
-    for raw in subjects:
-        subj = raw.strip()
-        if not subj or subj.startswith("Record dev build "):
-            continue
-        m = CONVENTIONAL_RE.match(subj)
-        if m:
-            kind = m.group(1).lower()
-            desc = clean_subject(m.group(3))
-            if kind in NOISE_TYPES or not desc:
-                continue
-            if kind in ADDED_TYPES:
-                bucket = "added"
-            elif kind in CHANGED_TYPES:
-                bucket = "changed"
-            elif kind in FIXED_TYPES:
-                bucket = "fixed"
-            else:
-                bucket = "other"
-        else:
-            desc = clean_subject(subj)
-            lower = desc.lower()
-            if lower.startswith(("merge pull request", "merge branch")):
-                continue
-            bucket = "other"
-
-        key = desc.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        sections[bucket].append(desc)
+def read_notes(path: pathlib.Path) -> dict[str, list[str]]:
+    """The bullets under each known heading. A heading nobody would see published is an error, and so are empty notes."""
+    sections: dict[str, list[str]] = {key: [] for key in HEADINGS.values()}
+    current = ""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            heading = line[3:].strip()
+            if heading not in HEADINGS:
+                raise SystemExit(f"{path.name}: unknown heading {heading!r}; use {', '.join(HEADINGS)}")
+            current = HEADINGS[heading]
+        elif line.startswith("- ") and current:
+            sections[current].append(line[2:].strip())
+        elif line.startswith("  ") and current and sections[current]:
+            sections[current][-1] += " " + line.strip()
+    if not any(sections.values()):
+        raise SystemExit(f"{path.name} has no notes")
     return sections
 
 
@@ -99,34 +67,13 @@ def render_notes_md(
     compare_url: str,
 ) -> str:
     lines = [f"## Tau Omega {version} ({date_str})", ""]
-    if since_tag:
-        lines.append(f"Automated Experimental build from `main` (changes since `{since_tag}`).")
-    else:
-        lines.append("Automated Experimental build from `main`.")
+    lines.append(f"What this Experimental build has{f' beyond Stable {since_tag}' if since_tag else ''}.")
     lines.append("")
-
-    ordered = [
-        ("Added", sections["added"]),
-        ("Changed", sections["changed"]),
-        ("Fixed", sections["fixed"]),
-        ("Other", sections["other"]),
-    ]
-    any_items = any(items for _, items in ordered)
-    if any_items:
-        for heading, items in ordered:
-            if not items:
-                continue
-            lines.append(f"### {heading}")
-            for item in items:
-                lines.append(f"- {item}")
-            lines.append("")
-    else:
-        lines.append("No user-facing commit changes recorded since the latest Stable tag.")
-        lines.append("")
-
+    for heading, key in HEADINGS.items():
+        if sections[key]:
+            lines += [f"### {heading}", *(f"- {item}" for item in sections[key]), ""]
     if compare_url:
-        lines.append(f"Compare changes: {compare_url}")
-        lines.append("")
+        lines += [f"Every change: {compare_url}", ""]
     return "\n".join(lines)
 
 
@@ -203,9 +150,7 @@ def main() -> None:
     date_str = args.date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
     since_tag = args.since_tag or latest_stable_tag(cwd)
-    rev_range = f"{since_tag}..HEAD" if since_tag else "HEAD"
-    raw_log = git_output(["log", rev_range, "--no-merges", "--format=%s"], cwd)
-    sections = classify_commits(raw_log.splitlines())
+    sections = read_notes(docs_dir / "EXPERIMENTAL_NOTES.md")
     compare_url = (
         f"https://github.com/{args.repo}/compare/{since_tag}...experimental-channel"
         if since_tag
@@ -224,7 +169,7 @@ def main() -> None:
             "date": date_str,
             "since_stable": since_tag,
             "compare_url": compare_url,
-            "sections": sections,
+            "sections": {k: [strip_markdown_inline(i) for i in v] for k, v in sections.items()},
         },
         "stable": collect_stable_entries(cwd, docs_dir, args.repo),
     }

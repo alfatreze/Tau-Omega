@@ -135,7 +135,6 @@ pub fn is_stock_jotego_platform(slug: &str, name: &str, manufacturer: &str) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn every_entry_has_complete_metadata() {
@@ -227,50 +226,18 @@ mod tests {
     }
 
     #[test]
-    fn all_cached_catalog_jotego_cores_are_mapped() {
-        let cache_path =
-            Path::new("/Users/abel.santos/Library/Caches/dev.tau.omega/marketplace/cores.json");
-        if !cache_path.exists() {
-            return;
-        }
-        let bytes = std::fs::read(cache_path).expect("read cached cores.json");
-        let parsed: Value = serde_json::from_slice(&bytes).expect("parse cached cores.json");
-        let items = parsed
-            .get("data")
-            .and_then(Value::as_array)
-            .expect("cores.json data array");
-
-        let mut total_jt = 0usize;
-        let mut unmapped = Vec::new();
-        for item in items {
-            let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
-            if !id.to_ascii_lowercase().starts_with("jotego.jt") {
-                continue;
-            }
-            total_jt += 1;
-            let plat_id = item
-                .get("releases")
-                .and_then(Value::as_array)
-                .and_then(|rels| {
-                    rels.iter()
-                        .find(|r| r.get("core").is_some_and(|c| !c.is_null()))
-                })
-                .and_then(|r| r.pointer("/core/metadata/platform_ids"))
-                .and_then(Value::as_array)
-                .and_then(|a| a.first())
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if lookup(plat_id).or_else(|| lookup(id)).is_none() {
-                unmapped.push(id.to_string());
-            }
-        }
-        assert!(
-            total_jt >= 92,
-            "expected >= 92 jotego cores, got {total_jt}"
-        );
-        assert!(
-            unmapped.is_empty(),
-            "unmapped jotego.jt* cores in cached cores.json: {unmapped:?}"
-        );
+    fn every_jotego_core_in_the_catalog_has_a_clean_name() {
+        let rows: Vec<(&str, &str)> = include_str!("../../../testdata/jotego/catalog_ids.txt")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| l.split_once(' '))
+            .collect();
+        assert!(rows.len() >= 92, "only {} cores listed", rows.len());
+        let unmapped: Vec<&str> = rows
+            .iter()
+            .filter(|(id, platform)| lookup(platform).or_else(|| lookup(id)).is_none())
+            .map(|(id, _)| *id)
+            .collect();
+        assert!(unmapped.is_empty(), "no clean name for {unmapped:?}");
     }
 }

@@ -20,9 +20,9 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.goto(url);
   await p.waitForTimeout(900);
 
-  // 1. Flat Game Bub core appears in nav tree and opens in unified CoresView
-  const tree = p.getByRole('tree', { name: 'Installed cores' });
-  await tree.locator('.nt-core .nt-name', { hasText: /^SNES$/ }).click();
+  // 1. A Game Bub core is reached the same way as a Pocket core and opens in the unified CoresView
+  await p.locator('#sidebar nav .nav-group', { hasText: 'Cores' }).click();
+  await p.locator('.ov-card', { hasText: 'Game Bub' }).click();
   await p.waitForTimeout(600);
 
   assert.match(await p.locator('.cp-head-card h1').innerText(), /^SNES$/);
@@ -38,7 +38,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 
   // 3. Files tab shows ROM, icon-only ViewToggle, Add files…, and Pin folder… under ⋯ overflow menu
   const panel = () => p.getByRole('tabpanel');
-  assert.equal(await panel().getByText(/On this card/i).count(), 0);
+  assert.equal(await panel().getByText(/^On this card$/i).count(), 0);
   assert.match(await panel().innerText(), /Super Metroid\.sfc/);
   const toggle = panel().getByRole('group', { name: 'View mode' });
   assert.equal(await toggle.locator('svg').count(), 2);

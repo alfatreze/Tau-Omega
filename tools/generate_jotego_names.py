@@ -25,12 +25,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CORES_JSON = Path(
-    "/Users/abel.santos/Library/Caches/dev.tau.omega/marketplace/cores.json"
-)
-DEFAULT_DYRESCHLOCK_ZIP = Path(
-    "/Users/abel.santos/Library/Caches/dev.tau.omega/image-packs/packs/"
-    "dyreschlock_pocket-platform-images_arcade.zip"
+APP_CACHE = Path.home() / "Library/Caches/dev.tau.omega"
+DEFAULT_CORES_JSON = APP_CACHE / "marketplace/cores.json"
+DEFAULT_DYRESCHLOCK_ZIP = (
+    APP_CACHE
+    / "image-packs/packs/dyreschlock_pocket-platform-images_arcade.zip"
 )
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parent.parent
@@ -81,6 +80,12 @@ CURATED_OVERRIDES: dict[str, dict[str, Any]] = {
         "manufacturer": "Namco",
         "year": 1982,
         "category": "Arcade",
+    },
+    "jtsys1": {
+        "name": "Sega System 1",
+        "manufacturer": "Sega",
+        "year": 1983,
+        "category": "Arcade Multi",
     },
     "jtsuratk": {
         "name": "Surprise Attack",

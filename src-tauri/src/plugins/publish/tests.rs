@@ -742,7 +742,7 @@ fn syncs_v12_ctl1_details_and_groups_multipart_tapes_and_passes_catalog_py() {
     assert!(!repeat.writes_library && repeat.files.is_empty());
 
     // Cross-verify against SpectrumDeck's tools/catalog.py inspect when present.
-    let tool = Path::new("/Users/abel.santos/Downloads/DEV PROJECTS/SpectrumDeck/tools/catalog.py");
+    let tool = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../SpectrumDeck/tools/catalog.py"));
     if tool.is_file() {
         let out = std::process::Command::new("python3")
             .arg(tool)

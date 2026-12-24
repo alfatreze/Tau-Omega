@@ -148,7 +148,8 @@ fn asks_a_provider_once_and_shows_its_names_only_while_it_is_on() {
         ))
     };
     let down = |_: &str| Err("offline".to_string());
-    let round = |ask: &dyn Fn(&str) -> Result<(u16, Vec<u8>), String>| {
+    type Ask<'a> = &'a dyn Fn(&str) -> Result<(u16, Vec<u8>), String>;
+    let round = |ask: Ask| {
         lookup::round(&store, "spectrumdeck", "zxspectrum", "zxinfo", ask).unwrap()
     };
     let failed = round(&down);

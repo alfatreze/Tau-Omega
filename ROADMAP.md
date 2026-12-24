@@ -1,5 +1,25 @@
 # Tau Omega roadmap: the one ordered list of what is next
 
+**State 2026-12-24:** Stable is v0.6.8 (release branches from v0.6.4; its features are also on `main`). `main` is 0.7.0 and feeds the
+Experimental channel.
+
+**Order of work from 2026-12-24 (owner-approved plan, from a review of Experimental by user persona).** No new Bit features until 3 is done.
+
+1. **Stop the harm. DONE 2026-12-24 (not tried on a real card or on Windows):** current Tau releases install again, save copying off,
+   patching and sending never lose a file, Spotlight question on Macs only, Bit asks before going online.
+2. **A channel people can trust. Built 2026-12-24, first run on GitHub owed:** Experimental is published only after Verify passes; every
+   browser suite and the app-shell tests run there; hand-written notes (`docs/EXPERIMENTAL_NOTES.md`).
+3. **First run and plain language:** a short start guide on the Card page, one wording pass with a small word list, technical details under
+   "Details", Help rewritten around tasks, Music offered in the main menu when a card has Tau, layout and contrast faults.
+4. **Saves that work:** back up and restore first (the save folder comes from the chosen card and core, dated copies on this computer, a
+   reviewed plan), then compare two devices. A conflict never has a highlighted button. Needs decision D-043.
+5. **Finish the library:** a list of past imports with undo (`import_jobs` holds the records), choosing a system for a file a scan did not
+   list, grouping the discs of one game, a BIOS checklist.
+6. **Spectrum controls:** GitHub issue 7: the full controls list (its ODbL licence asks for attribution; bundling it needs the owner's yes),
+   "fill missing" and "replace all", updating one game again.
+
+Installer signing stays parked. The blocks below are older; what they list as open and is not above is not scheduled.
+
 **State 2026-12-01: v0.6.4 published** (`65943cc` / tag `v0.6.4`; standardized Core Plugin Tab Registry in `ui/src/lib/coreExtensions.ts` ordering `Music`, `Playlists`, `Meter Lab`, `Halcyon EQ`, and `Appearance` ahead of `Files`, removed them from the main sidebar, set sidebar accordions closed by default, and omitted standalone `.sig` assets while retaining signatures inside `latest.json`). **Architecture v3** is now locked (`docs/DECISIONS.md` `D-027`..`D-030`, Figma page `Tau Omega / Architecture v3`). Details: `docs/STATUS_HANDOFF.md` (top block), `docs/RELEASING.md` (history).
 
 **Order of work from 2026-12-01 (owner-locked vertical milestones; rows below this block are older and mostly done):**

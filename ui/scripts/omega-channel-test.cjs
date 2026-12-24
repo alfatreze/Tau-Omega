@@ -39,7 +39,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   const hist = p.getByTestId('ou-history');
   await hist.waitFor();
   assert.match(await hist.innerText(), /0\.7\.0-experimental\.42/);
-  assert.match(await hist.innerText(), /Added/i);
+  assert.match(await hist.innerText(), /New/i);
   assert.match(await hist.innerText(), /Stable releases/);
   assert.match(await hist.innerText(), /v0\.6\.4/);
   await p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();

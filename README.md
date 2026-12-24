@@ -7,7 +7,7 @@
 It starts with the **Analogue Pocket** (and the **Tau** music player core, which it was born for) and is being built to grow past
 both: more devices, more kinds of library, and a plugin-friendly engine that other developers can build on.
 
-> **Status: v0.6.5 Stable · 0.7.0 Experimental.** The app is now a multi-device handheld and library manager built around
+> **Status: v0.6.8 Stable · 0.7.0 Experimental.** The app is now a multi-device handheld and library manager built around
 > **reviewed, non-destructive card updates**. Expect screens to continue evolving on the Experimental channel; nothing that touches a card
 > changes files without a reviewed plan.
 
@@ -24,9 +24,14 @@ Experimental builds wear a **red app icon** and a subtle in-app **Experimental**
 - **Unified game library & Smart Collections:** Browse all your systems in one place, group duplicate ROM dumps automatically, and organize collections without moving files.
 - **More handhelds:** Alongside Analogue Pocket, manage **Game Bub** and **DSpico** cards, cores, and firmware.
 - **Offline sync queue:** Pick games to add even when your SD card isn't plugged in — Tau Omega syncs them when you reconnect.
-- **Mods & ROM patching:** Detect hacks and translations, apply IPS/BPS/UPS patches cleanly, and keep original ROMs untouched.
-- **Bit assistant:** Ask in plain language to search your library, build collections, or prepare games and cores for a handheld.
+- **Mods & ROM patching:** Detect hacks and translations, apply IPS/BPS/UPS patches into a new file, and keep original ROMs untouched.
+- **ZX Spectrum:** Prepare tapes, covers and on-screen controls for the SpectrumDeck core.
+- **Import review:** Sort a mixed folder into your library, with a plan first and undo after.
+- **Bit assistant:** Ask in plain language to search your library, build collections, or prepare games and cores for a handheld. It works on
+  your computer; using an online service is optional, and Bit asks first.
 - **Automatic artwork & Safe Trash:** Fill in missing boxart and game details, with a quarantine bin so accidental deletes can be undone.
+
+What is new, and what does not work yet: [`docs/EXPERIMENTAL_NOTES.md`](docs/EXPERIMENTAL_NOTES.md).
 
 ## What it does today
 
@@ -88,14 +93,15 @@ licence boundary still holds (our code may flow into AGPL projects, theirs is ne
 The next ordered list of work is `ROADMAP.md`.
 
 ## For developers
-Rust engine (`crates/tau-core`, portable and UI-free), audio conversion (`tau-audio`), network access (`tau-net`), Tauri 2 host
-(`src-tauri`), Svelte UI (`ui`), CLI (`crates/tau-cli`).
+Rust engine (`crates/tau-core` and `tau-engine`, portable and UI-free), core plugins (`tau-modules`, `tau-spectrum`), handhelds
+(`tau-targets`), library sources (`tau-providers`), the local store (`tau-host`), audio conversion (`tau-audio`), network access
+(`tau-net`), Tauri 2 host (`src-tauri`), Svelte UI (`ui`), CLI (`crates/tau-cli`).
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --features tau-core/serde
-cd ui && npm install && npm run check          # 22 browser suites: npm run dev, then bash scripts/run-all.sh
+cd ui && npm install && npm run check          # browser suites: npm run dev, then bash scripts/run-all.sh
 cd src-tauri && cargo tauri dev                 # live app with hot reload
 tools/dev-build.sh                              # a local test build (Dev channel), filed in releases/dev-builds/
 ```
@@ -116,7 +122,9 @@ Release steps: `docs/RELEASING.md`. Contributor and agent rules: `CLAUDE.md`.
 | `docs/FIRMWARE_SYNC.md` | What is read from the Tau Alpha repository and how it is checked. |
 | `docs/interop/`, `vendor/tau-lab/README.md` | Messages with Tau Alpha, what is open, and the pinned lab drops (how the app uses the lab). |
 | `docs/REAL_CARD_PRESETS_TEST.md`, `docs/REAL_CARD_NAMES_TEST.md` | The real-card tests for meter presets and for card names, with what the owner saw on a Pocket. |
-| `docs/RELEASE_NOTES_0.6.4.md` | What is new in 0.6.4 (newest Stable release notes; earlier notes alongside it in `docs/`). |
+| `docs/RELEASE_NOTES_0.6.8.md` | What is new in 0.6.8 (newest Stable release notes; earlier notes alongside it in `docs/`). |
+| `docs/EXPERIMENTAL_NOTES.md` | What Experimental has beyond Stable, and its known problems. |
+| `docs/FILE_TYPES_AND_CAPABILITIES.md` | How Omega decides what a file is and what a core can load. |
 | `docs/RELEASING.md` | Installers, channels, the in-app updater, publishing. |
 | `TEST_PLAN.md`, `docs/REAL_CARD_PASS.md` | Tests and the real-card checklist. |
 

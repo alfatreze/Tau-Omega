@@ -1,33 +1,60 @@
 name: Experimental Channel
-# Publishes rolling pre-release builds on every commit to `main` onto the single `experimental-channel` GitHub Release.
+# Publishes rolling pre-release builds of `main` onto the single `experimental-channel` GitHub Release, each only after every
+# job of Verify (ci.yml) passed on that same commit. Commits that change only documents are not published.
 # Swaps `src-tauri/icons-experimental/*` into `src-tauri/icons/` at build time so Experimental builds carry a red app icon,
 # while keeping the same bundle ID (`dev.tau.omega`) and user data directory as Stable.
 # Never creates per-commit tags or Releases: moves the single `experimental-channel` tag, prunes superseded assets,
 # uploads fresh installers + `latest.json` + `changelog.json` + `SHA256SUMS.txt` (`--prerelease --latest=false`),
-# and auto-generates grouped release notes from commits since the latest Stable `v*` tag.
+# with the hand-written notes of docs/EXPERIMENTAL_NOTES.md.
 on:
-  push:
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'releases/**'
   workflow_dispatch:
 
+# A newer build takes over from an older one; a run with nothing to publish stops nobody.
 concurrency:
-  group: experimental-${{ github.ref }}
+  group: experimental-${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) && 'publish' || github.run_id }}
   cancel-in-progress: true
 
 permissions:
   contents: write
+  actions: read
+
+env:
+  # The commit that was verified. `github.sha` is only the newest one on main.
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   prepare:
+    # `push` keeps out pull requests from a fork whose branch is also called main.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      publish: ${{ steps.decide.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish=true
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            passed=$(gh run list --repo "${{ github.repository }}" --workflow ci.yml --commit "$COMMIT" --status success --json databaseId --jq length)
+            [ "$passed" -gt 0 ] || { echo "Verify has not passed on $COMMIT"; exit 1; }
+          elif git rev-parse -q --verify refs/tags/experimental-channel >/dev/null; then
+            if git merge-base --is-ancestor "$COMMIT" refs/tags/experimental-channel; then
+              echo "This commit or a newer one is already published."; publish=false
+            elif git diff --quiet refs/tags/experimental-channel "$COMMIT" -- . ':(exclude)*.md' ':(exclude)docs' ':(exclude)releases'; then
+              echo "Only documents changed since the published build."; publish=false
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - id: ver
         run: |
           VER=$(python3 tools/experimental_version.py --run-number "${{ github.run_number }}")
@@ -36,6 +63,7 @@ jobs:
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +81,8 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -126,6 +156,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.COMMIT }}
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
@@ -149,7 +180,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f experimental-channel "${{ github.sha }}"
+          git tag -f experimental-channel "$COMMIT"
           git push origin refs/tags/experimental-channel --force
 
           TITLE="Tau Omega Experimental (${EXP_VERSION})"

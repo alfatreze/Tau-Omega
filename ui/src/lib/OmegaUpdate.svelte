@@ -151,10 +151,10 @@
             {#if hasSectionItems(exp)}
               <div class="ou-sections">
                 {#each [
-                  { label: 'Added', items: exp.sections.added },
+                  { label: 'New', items: exp.sections.added },
                   { label: 'Changed', items: exp.sections.changed },
                   { label: 'Fixed', items: exp.sections.fixed },
-                  { label: 'Other', items: exp.sections.other },
+                  { label: 'Known problems', items: exp.sections.other },
                 ] as group}
                   {#if group.items.length > 0}
                     <div class="ou-sec">
