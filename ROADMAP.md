@@ -3,7 +3,17 @@
 **State 2026-12-24:** Stable is v0.6.8 (release branches from v0.6.4; its features are also on `main`). `main` is 0.7.0 and feeds the
 Experimental channel.
 
-**Order of work from 2026-12-24 (owner-approved plan, from a review of Experimental by user persona).** No new Bit features until 3 is done.
+**Order of work from 2026-12-24, second plan (owner-approved): a library that remembers, and card profiles.**
+
+1. **Rescans reuse what is known** (D-045). Built 2026-12-24: 50,000 unchanged files in 0.6 s on the owner's Mac, 6 to 8 s before.
+2. **Moved files keep their information.**
+3. **Tell cards apart** by their volume, not by where they are mounted.
+4. **Large sends:** queue in one go, progress, stop.
+5. **Card profiles:** what a card should hold, and a review of what to add or remove.
+
+Then: one record per game, devices described as data, a second core with its own library. Waits for the owner: the full Spectrum controls list.
+
+**First plan of 2026-12-24 (done, not tried on a real card), from a review of Experimental by user persona.** No new Bit features until 3 is done.
 
 1. **Stop the harm. DONE 2026-12-24 (not tried on a real card or on Windows):** current Tau releases install again, save copying off,
    patching and sending never lose a file, Spotlight question on Macs only, Bit asks before going online.

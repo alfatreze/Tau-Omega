@@ -15,6 +15,9 @@
       'In the Library, choose the folder with your games. Your files stay where they are.',
       'For a folder with all sorts of files, use Import, under Files & Imports. It sorts them, tells you why, and changes nothing until you confirm. You can undo an import later, under Past imports.',
       'If a file you know is a game does not show up, choose Show why under Files & Imports and say which system it is for.' ] },
+    { title: 'Keep the library up to date', text: [
+      'Press Rescan in the Library after you add, change or remove files. Only new and changed files are read, so it is quick.',
+      'If your games are on a drive that is not connected, Tau Omega keeps the list and asks you first. If something looks wrong, turn on Read every file again in Settings, Library, and rescan.' ] },
     { title: 'Send games to a card', text: [
       'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',
       'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.' ] },

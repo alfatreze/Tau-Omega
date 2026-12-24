@@ -52,6 +52,7 @@ impl IntakeRules {
             choices: Choices::default(),
             matches: BTreeMap::new(),
             kept_out: BTreeSet::new(),
+            facts: BTreeMap::new(),
         }
     }
 }

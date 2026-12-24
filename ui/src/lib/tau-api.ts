@@ -414,11 +414,21 @@ export type VaultIdentifyResult = {
   dat_match: import('./generated').DatMatch | null;
 };
 
-export const vaultScanSource = (sourceId: string, computeHashes = false, scanId?: string) =>
+export type VaultScanOptions = {
+  /** Take the fingerprints that are missing. */
+  fingerprints?: boolean;
+  /** Read every file again, also those that look unchanged. */
+  fresh?: boolean;
+  /** The user has said that a much shorter list is right. */
+  acceptFewer?: boolean;
+};
+export const vaultScanSource = (sourceId: string, options: VaultScanOptions = {}, scanId?: string) =>
   invoke<import('./generated').VaultItemRecord[]>('vault_scan_source', {
     sourceId,
-    computeHashes,
+    computeHashes: !!options.fingerprints,
     scanId: scanId ?? null,
+    fresh: !!options.fresh,
+    acceptFewer: !!options.acceptFewer,
   });
 export const vaultScanPause = (scanId: string) =>
   invoke<boolean>('vault_scan_pause', { scanId });

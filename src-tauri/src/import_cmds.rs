@@ -412,6 +412,7 @@ fn subjects(state: &HostState, found: &[Found]) -> Result<(Vec<(u32, Subject)>, 
                 f.id,
                 Subject {
                     path,
+                    prints: None,
                     systems,
                     current,
                 },

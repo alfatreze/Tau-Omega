@@ -21,6 +21,8 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
 ## Changed
+- Rescanning the Library is much faster: only new and changed files are read, and fingerprints are kept. The first scan after updating still reads everything once.
+- If a folder suddenly shows far fewer games, for example because a drive is not connected, you are asked before the list changes.
 - Plainer words everywhere, and a new Help page with short answers to common tasks.
 - If your card has a music core, the Card page offers to put Music in the main menu.
 - Copying saves from the Library is gone. It could replace a newer save. Use Back up saves on a core's Saves page instead.

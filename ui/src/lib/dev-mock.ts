@@ -2142,6 +2142,11 @@ const handlers: Record<string, (args: any) => unknown> = {
   },
   vault_scan_source: async (a) => {
     const id = String(a.sourceId);
+    // ?shrunk=1: the folder looks almost empty, as when its drive is not connected.
+    if (!a.acceptFewer && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('shrunk')) {
+      const name = mockLibrarySources.find((s) => s.id === id)?.name ?? id;
+      throw { code: 57, message: `${name} had 1,240 games, and now shows 0. Is the drive connected? Your list was not changed.` };
+    }
     const compute = !!a.computeHashes;
     const scanId = String(a.scanId || `mock-vscan-${nowSecs()}`);
     const src = mockLibrarySources.find((s) => s.id === id);

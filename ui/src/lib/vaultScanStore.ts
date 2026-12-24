@@ -2,7 +2,7 @@
 // Survives view switches so a full-view initial scan or background rescan keeps updating.
 import { get, writable } from 'svelte/store';
 import { newJobId, onVaultScanProgress } from './backend';
-import { vaultScanCancel, vaultScanPause, vaultScanResume, vaultScanSource } from './tau-api';
+import { vaultScanCancel, vaultScanPause, vaultScanResume, vaultScanSource, type VaultScanOptions } from './tau-api';
 import type { LibrarySourceConfig, VaultItemRecord } from './generated';
 import type { VaultScanProgress } from './types';
 
@@ -23,6 +23,11 @@ const INITIAL: ActiveVaultScanState = {
 };
 
 export const activeVaultScan = writable<ActiveVaultScanState>(INITIAL);
+
+/** The engine's code for a folder that suddenly shows far fewer games: a drive may not be connected. */
+const LIBRARY_SHRANK = 57;
+/** A scan that stopped to ask whether a much shorter list is right. */
+export const shrunkScan = writable<{ source: LibrarySourceConfig; message: string; accept: () => Promise<VaultItemRecord[] | null> } | null>(null);
 
 let listenerReady = false;
 let elapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -67,7 +72,7 @@ function stopElapsedTicker() {
 
 export async function startVaultScan(
   source: LibrarySourceConfig,
-  computeHashes: boolean,
+  options: VaultScanOptions = {},
   onComplete?: (items: VaultItemRecord[]) => void | Promise<void>,
 ): Promise<VaultItemRecord[] | null> {
   if (get(activeVaultScan).running) return null;
@@ -83,7 +88,7 @@ export async function startVaultScan(
       location: source.location,
       phase: 'discovering',
       paused: false,
-      compute_hashes: computeHashes,
+      compute_hashes: !!options.fingerprints,
       dirs_scanned: 0,
       files_seen: 0,
       roms_found: 0,
@@ -103,7 +108,7 @@ export async function startVaultScan(
   startElapsedTicker();
 
   try {
-    const items = await vaultScanSource(source.id, computeHashes, scanId);
+    const items = await vaultScanSource(source.id, options, scanId);
     stopElapsedTicker();
     activeVaultScan.set(INITIAL);
     if (onComplete) await onComplete(items);
@@ -113,6 +118,15 @@ export async function startVaultScan(
     const cur = get(activeVaultScan);
     const code = err && typeof err === 'object' && 'code' in err ? Number((err as { code?: number }).code) : 0;
     const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message) : String(err);
+    if (code === LIBRARY_SHRANK) {
+      activeVaultScan.set(INITIAL);
+      shrunkScan.set({
+        source,
+        message: msg,
+        accept: () => startVaultScan(source, { ...options, acceptFewer: true }, onComplete),
+      });
+      return null;
+    }
     const isCancel = cur.cancelled || code === 44 || /cancel/i.test(msg);
     activeVaultScan.set({
       running: false,

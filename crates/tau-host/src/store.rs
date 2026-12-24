@@ -18,6 +18,7 @@ use tau_engine::{
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
+    file_facts::{FileFacts, READER},
     gamedb::Recorded,
     identity::{ContentIdentity, DatMatch, HashMethod},
     library_source::{
@@ -148,7 +149,7 @@ fn migrate_mod_meta_rel(
 }
 
 /// Current SQLite schema migration version in this binary.
-const LATEST_SCHEMA_VERSION: i64 = 13;
+const LATEST_SCHEMA_VERSION: i64 = 14;
 /// Maximum number of pre-migration snapshots retained alongside the database.
 const MAX_MIGRATION_SNAPSHOTS: usize = 5;
 
@@ -837,6 +838,25 @@ impl HostStore {
             )?;
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (13, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 14 {
+            // What reading each library file said (D-045). Apart from the scan's list, which every scan writes anew.
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS file_facts (
+                    source_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    reader INTEGER NOT NULL,
+                    facts_json TEXT NOT NULL,
+                    PRIMARY KEY (source_id, path)
+                )",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (14, ?1)",
                 params![unix_now()],
             )?;
             tx.commit()?;
@@ -1537,6 +1557,60 @@ impl HostStore {
             params![id],
         )?;
         tx.execute("DELETE FROM kept_out WHERE source_id = ?1", params![id])?;
+        tx.execute("DELETE FROM file_facts WHERE source_id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// What is remembered about the files of a source (D-045), by path. What an older reader said is left out.
+    pub fn file_facts(&self, source_id: &str) -> Result<BTreeMap<String, FileFacts>, HostError> {
+        let conn = self.lock_conn()?;
+        let rows: Vec<(String, String)> = conn
+            .prepare(
+                "SELECT path, facts_json FROM file_facts WHERE source_id = ?1 AND reader = ?2",
+            )?
+            .query_map(params![source_id, READER], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        // Facts that cannot be read are only read from the file again.
+        Ok(rows
+            .into_iter()
+            .filter_map(|(path, json)| Some((path, serde_json::from_str(&json).ok()?)))
+            .collect())
+    }
+
+    /// Keeps these facts; with `only_these`, forgets every other file of the source. A file whose date cannot be
+    /// trusted yet is not kept.
+    pub fn file_facts_save<'a>(
+        &self,
+        source_id: &str,
+        facts: impl IntoIterator<Item = (&'a String, &'a FileFacts)>,
+        only_these: bool,
+    ) -> Result<(), HostError> {
+        let now = unix_now();
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        if only_these {
+            tx.execute(
+                "DELETE FROM file_facts WHERE source_id = ?1",
+                params![source_id],
+            )?;
+        }
+        {
+            let mut keep = tx.prepare(
+                "INSERT OR REPLACE INTO file_facts (source_id, path, reader, facts_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for (path, facts) in facts {
+                if facts.settled(now) {
+                    keep.execute(params![
+                        source_id,
+                        path,
+                        READER,
+                        serde_json::to_string(facts)?
+                    ])?;
+                }
+            }
+        }
         tx.commit()?;
         Ok(())
     }
@@ -3705,12 +3779,46 @@ mod tests {
     }
 
     #[test]
+    fn facts_about_files_outlive_a_scan_and_go_with_their_folder() {
+        let store = HostStore::open_in_memory().unwrap();
+        let facts = FileFacts {
+            bytes: 5,
+            modified: 1_000,
+            ..FileFacts::default()
+        };
+        let fresh = FileFacts {
+            modified: unix_now(),
+            ..facts.clone()
+        };
+        let (a, b, c) = ("gb/a.gb".to_string(), "gb/b.gb".into(), "gb/c.gb".into());
+        store
+            .file_facts_save("s", [(&a, &facts), (&b, &facts), (&c, &fresh)], true)
+            .unwrap();
+        // What Stable does on a scan leaves them alone.
+        store.vault_replace_source_items("s", &[]).unwrap();
+        let kept = store.file_facts("s").unwrap();
+        assert_eq!(kept.len(), 2, "a file changed just now is not trusted");
+        assert_eq!(kept[&a], facts);
+        store.file_facts_save("s", [(&a, &facts)], true).unwrap();
+        assert_eq!(store.file_facts("s").unwrap().len(), 1);
+        store
+            .lock_conn()
+            .unwrap()
+            .execute("UPDATE file_facts SET reader = 0", [])
+            .unwrap();
+        assert!(store.file_facts("s").unwrap().is_empty());
+        store.file_facts_save("s", [(&a, &facts)], false).unwrap();
+        store.library_source_delete("s").unwrap();
+        assert!(store.file_facts("s").unwrap().is_empty());
+    }
+
+    #[test]
     fn pre_migration_snapshot_created_before_upgrade_and_reopen_is_noop() {
         let root = std::env::temp_dir().join(format!("tau-host-mig-snap-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let db = root.join("tau-omega.sqlite");
 
-        // Create a DB, put data in it, and roll back schema_migrations to v12 so the next open migrates to v13.
+        // Create a DB, put data in it, and roll back schema_migrations to v13 so the next open migrates to v14.
         {
             let store = HostStore::open(&db).unwrap();
             store.kv_set("prefs", "theme", "crimson").unwrap();
@@ -3718,7 +3826,7 @@ mod tests {
                 .lock_conn()
                 .unwrap()
                 .execute_batch(
-                    "DROP TABLE plugin_game_controls; DELETE FROM schema_migrations WHERE version > 12;",
+                    "DROP TABLE file_facts; DELETE FROM schema_migrations WHERE version > 13;",
                 )
                 .unwrap();
         }
@@ -3728,7 +3836,7 @@ mod tests {
             "fresh DB creation must not write a pre-migration snapshot"
         );
 
-        // Opening the v12 DB creates a v012 snapshot before upgrading to v13.
+        // Opening the v13 DB creates a v013 snapshot before upgrading to v14.
         {
             let upgraded = HostStore::open(&db).unwrap();
             assert_eq!(
@@ -3752,17 +3860,17 @@ mod tests {
             .collect();
         assert_eq!(snapshots.len(), 1);
         let snap_name = snapshots[0].file_name().unwrap().to_str().unwrap();
-        assert!(snap_name.starts_with("tau-omega.v012-"));
+        assert!(snap_name.starts_with("tau-omega.v013-"));
         assert!(snap_name.ends_with(".sqlite"));
 
-        // Verify the snapshot itself is a valid SQLite DB at schema v12 holding our KV row.
+        // Verify the snapshot itself is a valid SQLite DB at schema v13 holding our KV row.
         let snap_conn = Connection::open(&snapshots[0]).unwrap();
         let snap_ver: i64 = snap_conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(snap_ver, 12);
+        assert_eq!(snap_ver, 13);
         let snap_val: String = snap_conn
             .query_row(
                 "SELECT value_json FROM kv_state WHERE namespace = 'prefs' AND key = 'theme'",

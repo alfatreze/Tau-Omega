@@ -90,6 +90,21 @@ const ok = (msg) => { passed++; console.log('ok - ' + msg); };
   await p.getByRole('button', { name: 'Add gba_bios.bin…' }).waitFor();
   ok('the BIOS checklist names what is missing and opens the core that adds it');
 
+  // A drive that is not connected
+  await p.goto(`${url}/?shrunk=1`, { waitUntil: 'networkidle' });
+  await nav('Library');
+  await button('Rescan').click();
+  const missing = p.getByRole('alertdialog', { name: 'Many games are missing' });
+  assert.match(await missing.innerText(), /had 1,240 games, and now shows 0\. Is the drive connected\? Your list was not changed\./);
+  await shot('shrunk');
+  await missing.getByRole('button', { name: 'Keep my list' }).click();
+  await missing.waitFor({ state: 'detached' });
+  assert.equal(await p.getByText(/Scan failed/).count(), 0);
+  await button('Rescan').click();
+  await missing.getByRole('button', { name: 'Use the shorter list' }).click();
+  await p.getByText(/^Library updated: \d+ files? listed\.$/).waitFor();
+  ok('a folder that suddenly looks empty is asked about before the list changes');
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`PASS library-finish: ${passed} checks passed`);

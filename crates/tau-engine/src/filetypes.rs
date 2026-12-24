@@ -118,6 +118,20 @@ pub fn extension_of(rel_path: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Every system by its name and Libretro names, squashed. Built once: a scan asks for each folder of each file.
+fn systems_by_name() -> &'static BTreeMap<String, &'static str> {
+    static NAMES: std::sync::OnceLock<BTreeMap<String, &'static str>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names = BTreeMap::new();
+        for p in PLATFORMS {
+            for name in std::iter::once(&p.name).chain(p.libretro_systems) {
+                names.entry(squash(name)).or_insert(p.id);
+            }
+        }
+        names
+    })
+}
+
 fn squash(s: &str) -> String {
     s.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -316,13 +330,9 @@ impl Catalog {
                     return None;
                 }
                 platforms::find(&name)
-                    .or_else(|| {
-                        PLATFORMS.iter().find(|p| {
-                            squash(p.name) == name
-                                || p.libretro_systems.iter().any(|s| squash(s) == name)
-                        })
-                    })
-                    .map(|p| p.id.to_string())
+                    .map(|p| p.id)
+                    .or_else(|| systems_by_name().get(&name).copied())
+                    .map(str::to_string)
                     .or_else(|| self.folders.get(&name).cloned())
             })
     }

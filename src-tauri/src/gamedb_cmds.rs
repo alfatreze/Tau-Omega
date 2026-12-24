@@ -1,7 +1,7 @@
 //! Checking library files against game databases (D-041). The user turns it on, sees which lists would be downloaded,
 //! and starts it. Files are matched on this computer; nothing about them is sent.
 
-use crate::{ErrorCode, TauError, filetype_cmds, host_cmds::HostState, vault_cmds};
+use crate::{ErrorCode, TauError, filetype_cmds, host_cmds::HostState, library_scan, vault_cmds};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -70,6 +70,8 @@ pub struct DatabaseReport {
 /// A file to be matched, and the systems it could belong to.
 pub struct Subject {
     pub path: PathBuf,
+    /// What the file is known by, when that was read before.
+    pub prints: Option<Vec<Fingerprint>>,
     pub systems: BTreeSet<String>,
     /// The system it is filed under now.
     pub current: Option<String>,
@@ -108,7 +110,7 @@ pub fn could_be(
     current: Option<&str>,
     path: &Path,
 ) -> BTreeSet<String> {
-    let names = filetypes::archive_names(path).unwrap_or_else(|| vec![rel.to_string()]);
+    let names = rules.inside(rel, path).unwrap_or_else(|| vec![rel.to_string()]);
     names
         .iter()
         .flat_map(|name| rules.catalog.claimants(&filetypes::extension_of(name)))
@@ -130,7 +132,8 @@ fn gather(state: &HostState, source_id: &str) -> Result<Work, TauError> {
             code: ErrorCode::NotFound,
             message: "Choose a folder on this computer.".into(),
         })?;
-    let rules = filetype_cmds::rules(state, &source.id)?;
+    let mut rules = filetype_cmds::rules(state, &source.id)?;
+    rules.facts = state.store.file_facts(&source.id).map_err(io)?;
     let mut candidates = Vec::new();
     let mut without_database = 0;
     for item in state.store.vault_list_items(None, None).map_err(io)? {
@@ -146,8 +149,12 @@ fn gather(state: &HostState, source_id: &str) -> Result<Work, TauError> {
         if systems.is_empty() {
             without_database += 1;
         } else {
+            let prints = rules
+                .facts_for(&item.rel_path, &path)
+                .and_then(|f| f.prints.clone());
             let subject = Subject {
                 path,
+                prints,
                 systems,
                 current,
             };
@@ -213,6 +220,13 @@ fn prints(path: &Path) -> Vec<Fingerprint> {
     identity::fingerprints(file).unwrap_or_default()
 }
 
+fn turned_off() -> TauError {
+    TauError {
+        code: ErrorCode::InvalidPathReference,
+        message: "Turn on game databases first.".into(),
+    }
+}
+
 /// Downloads the lists that are missing (all of them again with `refresh`) and matches the files against them on this
 /// computer. Gives, for each file, what the lists said; the counts go into `report`.
 pub fn check(
@@ -223,17 +237,14 @@ pub fn check(
     fetch: impl Fn(DatabaseConsent, &Path, &DbFile) -> Result<PathBuf, TauError>,
     report: &mut DatabaseReport,
 ) -> Result<Vec<Option<Recorded>>, TauError> {
-    let consent = database_consent(state).ok_or_else(|| TauError {
-        code: ErrorCode::InvalidPathReference,
-        message: "Turn on game databases first.".into(),
-    })?;
+    let consent = database_consent(state).ok_or_else(turned_off)?;
     let hashed: Vec<(Vec<Fingerprint>, (u64, i64))> = subjects
         .iter()
         .map(|c| {
             let seen = fs::metadata(&c.path)
                 .map(|m| (m.len(), modified_unix(&m)))
                 .unwrap_or_default();
-            (prints(&c.path), seen)
+            (c.prints.clone().unwrap_or_else(|| prints(&c.path)), seen)
         })
         .collect();
     report.checked = hashed.iter().filter(|(p, _)| !p.is_empty()).count() as u32;
@@ -306,7 +317,30 @@ pub fn run(
     refresh: bool,
     fetch: impl Fn(DatabaseConsent, &Path, &DbFile) -> Result<PathBuf, TauError>,
 ) -> Result<DatabaseReport, TauError> {
-    let work = gather(state, source_id)?;
+    let mut work = gather(state, source_id)?;
+    // Nothing is read before the user has turned this on.
+    if database_consent(state).is_none() {
+        return Err(turned_off());
+    }
+    let mut facts = std::mem::take(&mut work.rules.facts);
+    let mut new = Vec::new();
+    for c in work.candidates.iter_mut().filter(|c| c.subject.prints.is_none()) {
+        let taken = prints(&c.subject.path);
+        if !taken.is_empty() {
+            let (rel, path) = (&c.item.rel_path, &c.subject.path);
+            if library_scan::note_only(&mut facts, rel, path, |f| {
+                f.prints = Some(taken.clone());
+            }) {
+                new.push(rel.clone());
+            }
+        }
+        c.subject.prints = Some(taken);
+    }
+    let new = new.iter().filter_map(|rel| facts.get_key_value(rel));
+    state
+        .store
+        .file_facts_save(&work.source.id, new, false)
+        .map_err(io)?;
     let mut report = DatabaseReport::default();
     let subjects: Vec<&Subject> = work.subjects().collect();
     let results = check(state, cache, &subjects, refresh, fetch, &mut report)?;

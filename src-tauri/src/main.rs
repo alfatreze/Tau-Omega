@@ -24,6 +24,7 @@ mod plugins;
 mod system_cmds;
 mod target_cmds;
 mod vault_cmds;
+mod library_scan;
 mod filetype_cmds;
 mod gamedb_cmds;
 mod import_cmds;

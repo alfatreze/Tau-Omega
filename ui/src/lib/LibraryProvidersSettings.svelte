@@ -31,6 +31,7 @@
   let loading = true;
   let notice = '';
   let computeHashes = false;
+  let readAgain = false;
   let enrichConfig: EnricherConfig = {
     run_after_scan: true,
     run_after_import: true,
@@ -151,7 +152,7 @@
       };
       await librarySourcesUpsert(cfg);
       await loadSources();
-      const items = await startVaultScan(cfg, computeHashes);
+      const items = await startVaultScan(cfg, { fingerprints: computeHashes });
       if (items) {
         notice = `Scanned ${cfg.name}: ${items.length} files.`;
       } else if ($activeVaultScan.cancelled) {
@@ -164,7 +165,7 @@
 
   async function rescan(src: LibrarySourceConfig) {
     notice = '';
-    const items = await startVaultScan(src, computeHashes);
+    const items = await startVaultScan(src, { fingerprints: computeHashes, fresh: readAgain });
     if (items) {
       notice = `Scanned ${src.name}: ${items.length} files.`;
     } else if ($activeVaultScan.cancelled) {
@@ -231,7 +232,11 @@
     <div class="lps-opts">
       <label class="lps-check">
         <input type="checkbox" bind:checked={computeHashes} />
-        <span>Take a fingerprint of every file while scanning (slower; helps find duplicates and official titles)</span>
+        <span>Take a fingerprint of every new file while scanning (slower; helps find duplicates and official titles)</span>
+      </label>
+      <label class="lps-check">
+        <input type="checkbox" bind:checked={readAgain} />
+        <span>Read every file again when rescanning, also those that look unchanged (slower; only needed if something looks wrong)</span>
       </label>
     </div>
 

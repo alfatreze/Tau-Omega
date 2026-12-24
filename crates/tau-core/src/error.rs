@@ -47,6 +47,8 @@ pub enum ErrorCode {
     InstallRefused = 55,
     /// A library refresh that must not run (nothing can be indexed, or the library exceeds what the Pocket holds).
     RefreshRefused = 56,
+    /// A library folder that suddenly shows far fewer games; the list is kept until the user says it is right.
+    LibraryShrank = 57,
 }
 
 impl ErrorCode {
@@ -100,6 +102,7 @@ impl TryFrom<u16> for ErrorCode {
             54 => Self::InvalidReleaseManifest,
             55 => Self::InstallRefused,
             56 => Self::RefreshRefused,
+            57 => Self::LibraryShrank,
             _ => return Err(()),
         })
     }

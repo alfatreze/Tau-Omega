@@ -9,6 +9,7 @@
   import UpdateBanner from './UpdateBanner.svelte';
   import OmegaUpdate from './OmegaUpdate.svelte';
   import OfflineReconcileModal from './OfflineReconcileModal.svelte';
+  import ScanShrunkModal from './ScanShrunkModal.svelte';
   import { firmwareStatus } from './tau-api';
   import { cardDevice, cardTargetInspectStore, offlineReconcilePlanStore } from './systemStore';
   import { installedSystemUpdaters } from './systemUpdaters';
@@ -79,6 +80,8 @@
     }}
   />
 {/if}
+
+<ScanShrunkModal />
 
 {#if hasPocket && isPocketCard}
   {#if onCardPage}<CardMarkerPrompt card={path} />{/if}

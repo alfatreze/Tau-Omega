@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tau_engine::{
+    file_facts::{FileFacts, Reading},
     filetypes::{self, Catalog, Choices, Evidence},
     gamedb::Recorded,
     library_source::{
@@ -202,6 +203,15 @@ pub struct Unlisted {
     pub left_out: Option<filetypes::LeftOut>,
 }
 
+/// What one look through a library folder found.
+#[derive(Debug, Clone, Default)]
+pub struct Walked {
+    pub items: Vec<LibraryItemSummary>,
+    pub unlisted: Vec<Unlisted>,
+    /// What every opened file said, to hand to the next scan as [`ScanRules::facts`].
+    pub facts: BTreeMap<String, FileFacts>,
+}
+
 impl LocalVaultAdapter {
     /// Streams live folder/file progress and supports cooperative Pause / Resume / Cancel.
     pub fn list_items_with_progress<F>(
@@ -215,7 +225,7 @@ impl LocalVaultAdapter {
         F: FnMut(&LocalVaultWalkProgress),
     {
         self.walk_source(config, control, rules, on_progress)
-            .map(|(items, _)| items)
+            .map(|walked| walked.items)
     }
 
     /// The same scan, also giving the files it did not list.
@@ -225,7 +235,7 @@ impl LocalVaultAdapter {
         control: Option<&VaultScanControl>,
         rules: &ScanRules,
         mut on_progress: F,
-    ) -> Result<(Vec<LibraryItemSummary>, Vec<Unlisted>), String>
+    ) -> Result<Walked, String>
     where
         F: FnMut(&LocalVaultWalkProgress),
     {
@@ -263,7 +273,7 @@ impl LocalVaultAdapter {
                     top_dirs.push(path);
                 }
             } else if meta.is_file() {
-                root_files.push((path, name, meta.len()));
+                root_files.push((path, name, meta));
             }
         }
         top_dirs.sort();
@@ -281,13 +291,14 @@ impl LocalVaultAdapter {
             },
             out: Vec::new(),
             unlisted: Vec::new(),
+            facts: BTreeMap::new(),
             last_emit: Instant::now(),
             on_progress: &mut on_progress,
         };
         (walk.on_progress)(&walk.progress);
 
-        for (path, name, len) in root_files {
-            walk.visit_file(&path, &name, len)?;
+        for (path, name, meta) in root_files {
+            walk.visit_file(&path, &name, &meta)?;
         }
 
         for dir in top_dirs {
@@ -298,7 +309,11 @@ impl LocalVaultAdapter {
 
         walk.out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         walk.unlisted.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        Ok((walk.out, walk.unlisted))
+        Ok(Walked {
+            items: walk.out,
+            unlisted: walk.unlisted,
+            facts: walk.facts,
+        })
     }
 }
 
@@ -330,6 +345,8 @@ pub struct ScanRules {
     pub matches: BTreeMap<String, Recorded>,
     /// Files an import left out of a linked folder (D-042).
     pub kept_out: BTreeSet<String>,
+    /// What earlier scans read, by path, so an unchanged file is not opened again (D-045). Empty reads everything.
+    pub facts: BTreeMap<String, FileFacts>,
 }
 
 impl Default for ScanRules {
@@ -340,6 +357,7 @@ impl Default for ScanRules {
             choices: Choices::default(),
             matches: BTreeMap::new(),
             kept_out: BTreeSet::new(),
+            facts: BTreeMap::new(),
         }
     }
 }
@@ -358,6 +376,23 @@ impl ScanRules {
         let found = self.matches.get(rel)?;
         let meta = fs::metadata(path).ok()?;
         (meta.len() == found.bytes && modified_unix(&meta) == found.modified).then_some(found)
+    }
+
+    /// What was read from a file before, as long as it is still the same file.
+    pub fn facts_for(&self, rel: &str, path: &Path) -> Option<&FileFacts> {
+        let facts = self.facts.get(rel)?;
+        let meta = fs::metadata(path).ok()?;
+        facts
+            .holds(meta.len(), modified_unix(&meta))
+            .then_some(facts)
+    }
+
+    /// The names inside a ZIP, from memory where they are known.
+    pub fn inside(&self, rel: &str, path: &Path) -> Option<Vec<String>> {
+        match self.facts_for(rel, path).and_then(|f| f.reading.as_ref()) {
+            Some(reading) => reading.inside.clone(),
+            None => filetypes::archive_names(path),
+        }
     }
 
     /// Whether a file could belong in a list of games, judged before opening it.
@@ -379,6 +414,7 @@ struct WalkState<'a, F: FnMut(&LocalVaultWalkProgress)> {
     progress: LocalVaultWalkProgress,
     out: Vec<LibraryItemSummary>,
     unlisted: Vec<Unlisted>,
+    facts: BTreeMap<String, FileFacts>,
     last_emit: Instant,
     on_progress: &'a mut F,
 }
@@ -409,8 +445,9 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
         (self.on_progress)(&self.progress);
     }
 
-    fn visit_file(&mut self, path: &Path, name: &str, len: u64) -> Result<(), String> {
+    fn visit_file(&mut self, path: &Path, name: &str, meta: &fs::Metadata) -> Result<(), String> {
         self.check_control()?;
+        let (len, modified) = (meta.len(), modified_unix(meta));
         self.progress.files_seen += 1;
         let name_lc = name.to_ascii_lowercase();
         if matches!(name_lc.as_str(), "thumbs.db" | "desktop.ini") {
@@ -438,8 +475,23 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             verdict,
             header: header_info,
             left_out,
+            reading,
             ..
-        } = evaluate(self.rules, &rel, path, len);
+        } = evaluate_known(self.rules, &rel, path, len, Some(modified));
+        if reading.is_some() {
+            let known = self
+                .rules
+                .facts
+                .get(&rel)
+                .filter(|f| f.holds(len, modified));
+            let facts = FileFacts {
+                bytes: len,
+                modified,
+                reading,
+                ..known.cloned().unwrap_or_default()
+            };
+            self.facts.insert(rel.clone(), facts);
+        }
         if left_out.is_some() {
             self.leave(rel, left_out);
             return Ok(());
@@ -478,10 +530,40 @@ pub struct Evaluation {
     pub inside: Option<Vec<String>>,
     /// Why it is no game to list.
     pub left_out: Option<filetypes::LeftOut>,
+    /// What was read, to keep; `None` when the file was not opened or could not be.
+    pub reading: Option<Reading>,
 }
 
 /// Judges the file at `path`, known to the rules as `rel`.
 pub fn evaluate(rules: &ScanRules, rel: &str, path: &Path, len: u64) -> Evaluation {
+    evaluate_known(rules, rel, path, len, None)
+}
+
+/// Reads the start of a file and, for a ZIP, its list of contents.
+fn read(path: &Path, len: u64, hint: Option<String>) -> std::io::Result<Reading> {
+    let mut head = Vec::with_capacity(len.min(65536) as usize);
+    // Up to 64 KiB identify internal codes and titles, and files their name cannot settle.
+    fs::File::open(path)?.take(65536).read_to_end(&mut head)?;
+    let header = if head.is_empty() {
+        None
+    } else {
+        rom_header::inspect_rom_header(&head, hint.as_deref())
+    };
+    Ok(Reading {
+        inside: filetypes::archive_names(path),
+        header,
+        hint,
+    })
+}
+
+/// Judges a file, opening it only when what it said before no longer holds.
+fn evaluate_known(
+    rules: &ScanRules,
+    rel: &str,
+    path: &Path,
+    len: u64,
+    modified: Option<i64>,
+) -> Evaluation {
     let by_name = rules.catalog.resolve(rel, None, &rules.choices);
     // Documents, pictures, saves and loose audio are not worth opening.
     if !rules.may_list(rel) {
@@ -490,19 +572,19 @@ pub fn evaluate(rules: &ScanRules, rel: &str, path: &Path, len: u64) -> Evaluati
             verdict: by_name,
             header: None,
             inside: None,
+            reading: None,
         };
     }
     let hint = rules.catalog.header_hint(rel);
-    // Up to 64 KiB identify internal codes and titles, and files their name cannot settle.
-    let header = fs::File::open(path).ok().and_then(|mut f| {
-        let mut buf = vec![0u8; (len as usize).min(65536)];
-        if buf.is_empty() {
-            return None;
-        }
-        let n = f.read(&mut buf).ok()?;
-        rom_header::inspect_rom_header(&buf[..n], hint.as_deref())
+    let known = modified.and_then(|modified| {
+        let facts = rules.facts.get(rel).filter(|f| f.holds(len, modified))?;
+        facts.reading.clone().filter(|r| r.hint == hint)
     });
-    let inside = filetypes::archive_names(path);
+    let reading = known.or_else(|| read(path, len, hint).ok());
+    let (header, inside) = reading
+        .as_ref()
+        .map(|r| (r.header.clone(), r.inside.clone()))
+        .unwrap_or_default();
     let verdict = rules.catalog.resolve_with(
         rel,
         &Evidence {
@@ -517,6 +599,7 @@ pub fn evaluate(rules: &ScanRules, rel: &str, path: &Path, len: u64) -> Evaluati
         verdict,
         header,
         inside,
+        reading,
     }
 }
 
@@ -561,7 +644,7 @@ fn scan_dir_recursive<F: FnMut(&LocalVaultWalkProgress)>(
         if !meta.is_file() {
             continue;
         }
-        walk.visit_file(&path, &name, meta.len())?;
+        walk.visit_file(&path, &name, &meta)?;
     }
     Ok(())
 }

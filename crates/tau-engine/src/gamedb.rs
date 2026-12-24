@@ -152,6 +152,7 @@ pub fn files_for(system: &str) -> impl Iterator<Item = &'static DbFile> + '_ {
 
 /// What a list identifies a file by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Fingerprint {
     pub bytes: u64,
     pub crc32: u32,

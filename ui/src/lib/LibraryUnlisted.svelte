@@ -49,7 +49,7 @@
     try {
       await step();
       choosing = '';
-      await startVaultScan(source, false, async () => await onChanged());
+      await startVaultScan(source, {}, async () => await onChanged());
       await load();
     } catch (err) {
       failure = errorMessage(err);

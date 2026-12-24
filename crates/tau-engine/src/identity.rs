@@ -3,7 +3,6 @@
 //! Preserves fast filename grouping as Layer 1 while enabling exact byte/headerless verification
 //! without altering original ROM files.
 
-use crc32fast::hash as crc32;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 
@@ -66,19 +65,6 @@ pub struct DatMatch {
     pub verified: bool,
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for b in digest {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-fn hex_crc32(bytes: &[u8]) -> String {
-    format!("{:08x}", crc32(bytes))
-}
-
 /// The copier or emulator header in front of a ROM, if it has one: how to hash past it and how long it is. `head` is
 /// the start of the file (128 bytes are enough), `len` the whole length.
 pub fn header_of(head: &[u8], len: u64, platform_id: Option<&str>) -> (HashMethod, u32) {
@@ -101,17 +87,98 @@ pub fn header_of(head: &[u8], len: u64, platform_id: Option<&str>) -> (HashMetho
 
 /// Computes both raw and platform-normalized hashes for a ROM/content buffer.
 pub fn compute_identity(bytes: &[u8], platform_id: Option<&str>) -> ContentIdentity {
-    let (hash_method, header_bytes_stripped) = header_of(bytes, bytes.len() as u64, platform_id);
-    let norm = &bytes[header_bytes_stripped as usize..];
-    ContentIdentity {
-        platform_id: platform_id.map(|s| s.to_string()),
-        hash_method,
-        bytes: bytes.len() as u64,
-        raw_crc32: hex_crc32(bytes),
-        raw_sha256: hex_sha256(bytes),
-        normalized_crc32: hex_crc32(norm),
-        normalized_sha256: hex_sha256(norm),
-        header_bytes_stripped,
+    let mut both = Hashing::new(bytes, bytes.len() as u64, platform_id);
+    both.update(bytes);
+    both.finish(platform_id)
+}
+
+/// The same for a file of `len` bytes, read in pieces so a large disc image costs no memory. Fails when the file
+/// turns out to have another length: it is being written.
+pub fn read_identity(
+    mut file: impl Read,
+    len: u64,
+    platform_id: Option<&str>,
+) -> std::io::Result<ContentIdentity> {
+    let mut buffer = vec![0u8; 1 << 18];
+    // The header decides how to hash, so the first piece has to be whole.
+    let mut first = 0;
+    while first < buffer.len() {
+        match file.read(&mut buffer[first..])? {
+            0 => break,
+            n => first += n,
+        }
+    }
+    let mut both = Hashing::new(&buffer[..first], len, platform_id);
+    both.update(&buffer[..first]);
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        both.update(&buffer[..n]);
+    }
+    if both.seen != len {
+        return Err(std::io::Error::other("the file changed while it was read"));
+    }
+    Ok(both.finish(platform_id))
+}
+
+struct Hashing {
+    method: HashMethod,
+    skip: u32,
+    seen: u64,
+    raw: (crc32fast::Hasher, Sha256),
+    /// Only for a file with a header: without one both hashes are the same.
+    past: Option<(crc32fast::Hasher, Sha256)>,
+}
+
+impl Hashing {
+    fn new(head: &[u8], len: u64, platform_id: Option<&str>) -> Self {
+        let (method, skip) = header_of(head, len, platform_id);
+        Self {
+            method,
+            skip,
+            seen: 0,
+            raw: Default::default(),
+            past: (skip > 0).then(Default::default),
+        }
+    }
+
+    fn update(&mut self, piece: &[u8]) {
+        self.raw.0.update(piece);
+        self.raw.1.update(piece);
+        if let Some((crc, sha)) = &mut self.past {
+            let from = u64::from(self.skip)
+                .saturating_sub(self.seen)
+                .min(piece.len() as u64) as usize;
+            crc.update(&piece[from..]);
+            sha.update(&piece[from..]);
+        }
+        self.seen += piece.len() as u64;
+    }
+
+    fn finish(self, platform_id: Option<&str>) -> ContentIdentity {
+        let hex = |(crc, sha): (crc32fast::Hasher, Sha256)| {
+            (
+                format!("{:08x}", crc.finalize()),
+                format!("{:x}", sha.finalize()),
+            )
+        };
+        let (raw_crc32, raw_sha256) = hex(self.raw);
+        let (normalized_crc32, normalized_sha256) = match self.past {
+            Some(past) => hex(past),
+            None => (raw_crc32.clone(), raw_sha256.clone()),
+        };
+        ContentIdentity {
+            platform_id: platform_id.map(str::to_string),
+            hash_method: self.method,
+            bytes: self.seen,
+            raw_crc32,
+            raw_sha256,
+            normalized_crc32,
+            normalized_sha256,
+            header_bytes_stripped: self.skip,
+        }
     }
 }
 
@@ -327,6 +394,38 @@ mod fingerprint_tests {
     use super::*;
 
     #[test]
+    fn a_file_read_in_pieces_has_the_same_identity_as_its_bytes() {
+        /// Hands out a few bytes at a time, like a slow drive.
+        struct Slow<'a>(&'a [u8]);
+        impl std::io::Read for Slow<'_> {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                let n = out.len().min(self.0.len()).min(7_001);
+                out[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+        let mut nes = b"NES\x1a".to_vec();
+        nes.extend((0..700_000u32).map(|i| i as u8));
+        let copier = vec![3u8; 1024 * 40 + 512];
+        for (bytes, system) in [
+            (nes.as_slice(), Some("nes")),
+            (&copier, Some("snes")),
+            (&copier, Some("gb")),
+            (&[], None),
+        ] {
+            let len = bytes.len() as u64;
+            let read = read_identity(Slow(bytes), len, system).unwrap();
+            assert_eq!(read, compute_identity(bytes, system));
+            assert_eq!(
+                read.normalized_sha256 == read.raw_sha256,
+                read.header_bytes_stripped == 0
+            );
+            assert!(read_identity(Slow(bytes), len + 1, system).is_err());
+        }
+    }
+
+    #[test]
     fn reading_in_pieces_agrees_with_hashing_whole_with_and_without_a_header() {
         let mut nes = b"NES\x1a".to_vec();
         nes.extend((0..200_000u32).map(|i| (i % 251) as u8));
@@ -334,10 +433,13 @@ mod fingerprint_tests {
         copier[0] = 0;
         for bytes in [nes, copier, b"short".to_vec()] {
             let got = fingerprints(bytes.as_slice()).unwrap();
-            assert_eq!(got[0].crc32, crc32(&bytes));
+            assert_eq!(got[0].crc32, crc32fast::hash(&bytes));
             assert_eq!(got[0].bytes, bytes.len() as u64);
             let skip = bytes.len() as u64 - got.last().unwrap().bytes;
-            assert_eq!(got.last().unwrap().crc32, crc32(&bytes[skip as usize..]));
+            assert_eq!(
+                got.last().unwrap().crc32,
+                crc32fast::hash(&bytes[skip as usize..])
+            );
             assert_eq!(got.len() == 2, bytes.len() > 512);
         }
     }

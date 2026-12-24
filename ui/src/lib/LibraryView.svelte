@@ -305,7 +305,7 @@
     const done: string[] = [];
     const failed: string[] = [];
     for (const src of folders) {
-      const scanned = await startVaultScan(src, computeHashes, async () => {
+      const scanned = await startVaultScan(src, { fingerprints: computeHashes }, async () => {
         await loadAll();
       });
       if (scanned) {

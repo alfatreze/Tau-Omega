@@ -116,6 +116,7 @@ pub fn rules(state: &HostState, source_id: &str) -> Result<ScanRules, TauError> 
         choices: Choices(state.store.file_system_choices(source_id).map_err(io)?),
         matches: state.store.database_matches(source_id).map_err(io)?,
         kept_out: state.store.kept_out(source_id).map_err(io)?,
+        facts: Default::default(),
     })
 }
 
@@ -142,7 +143,7 @@ fn refile(
 ) -> Option<String> {
     let path = Path::new(&source.location).join(&item.rel_path);
     let found = head_of(&path).and_then(|b| header(rules, &item.rel_path, &b));
-    let inside = filetypes::archive_names(&path);
+    let inside = rules.inside(&item.rel_path, &path);
     let system = rules
         .catalog
         .resolve_with(
@@ -617,11 +618,11 @@ mod tests {
         state.store.kept_out_set("s", "gb/Left.gb", true).unwrap();
         let scan = || {
             let rules = rules(&state, "s").unwrap();
-            let (items, skipped) = tau_providers::LocalVaultAdapter
+            let walked = tau_providers::LocalVaultAdapter
                 .walk_source(&source, None, &rules, |_| {})
                 .unwrap();
-            unlisted_save(&state, "s", &skipped).unwrap();
-            items.len()
+            unlisted_save(&state, "s", &walked.unlisted).unwrap();
+            walked.items.len()
         };
         assert_eq!(scan(), 1);
         let kept = unlisted(&state).unwrap().remove(0);
