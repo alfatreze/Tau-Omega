@@ -72,6 +72,48 @@ fn card_label_for(card: &str) -> String {
 }
 
 /// The most free space a run needs at any moment: each new file lies beside the one it replaces until it is complete.
+/// The tracks a `.cue` or `.gdi` needs, to go to the card beside it. Their ids start with the disc's, so they are sent and dismissed with it.
+pub(crate) fn disc_parts(disc: &OfflineIntentRecord) -> Vec<OfflineIntentRecord> {
+    let Some(source) = disc.source_path.as_deref().map(Path::new) else {
+        return Vec::new();
+    };
+    let (Some(folder), Some(name)) = (source.parent(), source.file_name().and_then(|n| n.to_str()))
+    else {
+        return Vec::new();
+    };
+    if disc.op_kind != IntentOpKind::CopyToCard {
+        return Vec::new();
+    }
+    let dest_folder = disc.dest_rel_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    tau_providers::discs::parts_of(folder, name)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, part)| {
+            let dest = format!("{dest_folder}/{}", part.rel_path);
+            let from = folder.join(&part.rel_path);
+            Some(OfflineIntentRecord {
+                id: format!("{}{PART}{}", disc.id, i + 1),
+                title: part.rel_path,
+                dest_rel_path: validate_intent_dest_rel(dest.trim_start_matches('/')).ok()?,
+                expected_source_sha256: sha256_file_if_exists(&from).2,
+                source_path: Some(from.to_string_lossy().into_owned()),
+                expected_card_sha256: Path::new(&disc.card_key)
+                    .is_dir()
+                    .then(|| sha256_file_if_exists(&Path::new(&disc.card_key).join(dest.trim_start_matches('/'))).2)
+                    .flatten(),
+                ..disc.clone()
+            })
+        })
+        .collect()
+}
+
+const PART: &str = "-part-";
+
+/// The disc a queued track belongs to, or the item itself.
+fn disc_id(id: &str) -> &str {
+    id.split_once(PART).map_or(id, |(disc, _)| disc)
+}
+
 fn space_needed(steps: &[(u64, u64)]) -> u64 {
     let (mut used, mut peak) = (0i128, 0i128);
     for (new, old) in steps {
@@ -408,6 +450,9 @@ pub fn offline_intent_queue(
         .store
         .upsert_offline_intent(&rec)
         .map_err(map_host_err)?;
+    for part in disc_parts(&rec) {
+        state.store.upsert_offline_intent(&part).map_err(map_host_err)?;
+    }
     Ok(rec)
 }
 
@@ -437,9 +482,20 @@ pub fn offline_intent_dismiss(
     state: tauri::State<'_, HostState>,
     id: String,
 ) -> Result<bool, TauError> {
+    let id = id.trim();
+    let queued = state
+        .store
+        .list_offline_intents(None, Some(IntentStatus::Queued))
+        .map_err(map_host_err)?;
+    for part in queued.iter().filter(|q| q.id != id && disc_id(&q.id) == id) {
+        state
+            .store
+            .set_offline_intent_status(&part.id, IntentStatus::Dismissed)
+            .map_err(map_host_err)?;
+    }
     state
         .store
-        .set_offline_intent_status(id.trim(), IntentStatus::Dismissed)
+        .set_offline_intent_status(id, IntentStatus::Dismissed)
         .map_err(map_host_err)
 }
 
@@ -470,7 +526,7 @@ pub fn offline_intent_execute(
     }
 
     let filter_set: Option<BTreeSet<String>> = intent_ids.map(|v| v.into_iter().collect());
-    let selected = |id: &str| filter_set.as_ref().is_none_or(|s| s.contains(id));
+    let selected = |id: &str| filter_set.as_ref().is_none_or(|s| s.contains(id) || s.contains(disc_id(id)));
 
     let backup_root = install_backup_root(&app)?;
     let short_id = &plan.plan_id[..plan.plan_id.len().min(12)];
@@ -681,6 +737,24 @@ mod tests {
         assert_eq!(bench.read(on_card), None);
         assert_eq!(bench.read("kept/Assets/gb/common/Game (2).gb").as_deref(), Some("two"));
         assert_eq!(bench.read("kept/Assets/gb/common/Game.gb").as_deref(), Some("one"), "the first copy stays");
+    }
+
+    #[test]
+    fn a_disc_takes_its_tracks_to_the_same_folder() {
+        let b = Bench::new();
+        let track = b.root.path().join("library/Game (Track 1).bin");
+        fs::write(&track, "data").unwrap();
+        let cue = b.item(IntentOpKind::CopyToCard, "Game.cue", "FILE \"game (track 1).bin\" BINARY\n");
+        let parts = disc_parts(&cue.intent);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].dest_rel_path, "Assets/gb/common/Game (Track 1).bin");
+        assert_eq!(parts[0].source_path.as_deref().map(Path::new), Some(track.as_path()));
+        assert!(parts[0].expected_source_sha256.is_some());
+        assert_eq!(disc_id(&parts[0].id), cue.intent.id);
+        assert_eq!(disc_id("intent-1-2"), "intent-1-2");
+
+        assert!(disc_parts(&b.item(IntentOpKind::CopyToCard, "Mario.gb", "game").intent).is_empty());
+        assert!(disc_parts(&b.item(IntentOpKind::PatchAndCopyToCard, "Game.cue", "FILE \"Game (Track 1).bin\" BINARY").intent).is_empty());
     }
 
     #[test]

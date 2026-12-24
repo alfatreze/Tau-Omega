@@ -1072,6 +1072,9 @@ export const importPlan = (session: string, decisions: import('./generated').Dec
 export const importExecute = (session: string, decisions: import('./generated').Decision[], destination: import('./generated').Destination | null, token: string) =>
   invoke<ImportReport>('import_execute', { session, decisions, destination, token });
 export const importUndo = (job: string) => invoke<UndoReport>('import_undo', { job });
+export interface PastImport { job: string; created_at: number; copied: number; moved: number; linked: number; libraries: string[]; remaining: number }
+/** The latest imports, newest first; `remaining` is 0 once one is undone. */
+export const importPast = () => invoke<PastImport[]>('import_past');
 export const importDatabasePlan = (session: string) => invoke<DatabasePlan>('import_database_plan', { session });
 /** Matches a review's files against game databases; gives the files as they are grouped afterwards. */
 export const importDatabaseCheck = (session: string, refresh: boolean) =>
@@ -1080,6 +1083,11 @@ export const importDatabaseCheck = (session: string, refresh: boolean) =>
 export interface UnlistedFiles { source_id: string; total: number; files: { rel_path: string; why: string }[] }
 /** What the last scan of each library folder saw and did not list. */
 export const vaultUnlisted = () => invoke<UnlistedFiles[]>('vault_unlisted');
+export interface DiscSet { source_id: string; rel_path: string; parts: { rel_path: string; bytes: number }[] }
+/** The discs the last scan found: the file that names the tracks, and those tracks. */
+export const vaultDiscSets = () => invoke<DiscSet[]>('vault_disc_sets');
+/** Every BIOS or boot file the cores on this card read, and whether it is there. */
+export const coreNeededFiles = (card: string) => invoke<import('./types').NeededFile[]>('core_needed_files', { card });
 export const vaultBringBack = (sourceId: string, relPath: string) => invoke<void>('vault_bring_back', { sourceId, relPath });
 
 // Jotego clean names on the card: opt-in rewrite of Platforms/jt*.json display metadata (never Cores/).

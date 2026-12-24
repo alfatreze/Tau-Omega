@@ -309,6 +309,29 @@ export function groupGameEntries(entries: GameVariantInput[]): GameGroup[] {
   return groups.sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/** The files that make up the best version of a game: one, or one for each disc it comes on. */
+export function primaryFiles(group: GameGroup): GameVariantFile[] {
+  const { primary } = group;
+  if (!primary.disc) return [primary];
+  const alike = (v: GameVariantFile) =>
+    Number(v.regions.join() === primary.regions.join()) * 4 + Number(v.version === primary.version) * 2 + Number(v.isPatched === primary.isPatched);
+  const best = new Map<string, GameVariantFile>();
+  // Variants come best first, so a later one replaces an earlier one only when it matches the chosen version more closely.
+  for (const v of group.variants) {
+    if (!v.disc) continue;
+    const disc = v.disc.toLowerCase().replace(/\s+/g, '');
+    const known = best.get(disc);
+    if (!known || alike(v) > alike(known)) best.set(disc, v);
+  }
+  return [...best.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([, v]) => v);
+}
+
+/** What a game with several files comes as: "2 discs", or "3 variants". */
+export function filesLabel(group: GameGroup): string {
+  const discs = primaryFiles(group).length;
+  return discs > 1 ? `${discs} discs` : `${group.variants.length} variants`;
+}
+
 export function gameGroupKeyFor(platformId: string, filename: string): string {
   const parsed = parseVariantFilename(filename);
   return `${platformId.trim().toLowerCase()}::${parsed.groupKey}`;

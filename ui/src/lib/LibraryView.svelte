@@ -57,6 +57,7 @@
   import { findVaultDuplicates, type DuplicateSummary } from './vaultDuplicates';
   import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
   import { errorMessage } from './backend';
+  import { bytesWithTracks, comparable, discIndex, isTrack, loadDiscs } from './discSetsStore';
 
   export let openLibrarySettings: () => void = () => {};
   export let resetTick = 0;
@@ -200,6 +201,7 @@
         vaultEnricherConfigGet().catch(() => null),
       ]);
       sources = srcs ?? [];
+      await loadDiscs(vaultRows ?? []);
       items = vaultRows ?? [];
       derivations = drvs ?? [];
       bindings = cardRows ?? [];
@@ -221,7 +223,7 @@
   }
 
   function startPostSyncCoverSweep(vaultRows: VaultItemRecord[]) {
-    const topGames = vaultRows.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
+    const topGames = vaultRows.filter((it) => !it.parent_rel_path && !isTrack($discIndex, it) && !it.system_file && it.platform_id && it.is_recognized !== false);
     if (!topGames.length) return;
     const grouped = groupGameEntries(
       topGames.map((it) => {
@@ -319,7 +321,7 @@
     const parts: string[] = [];
     if (done.length) {
       startPostSyncCoverSweep(items);
-      const dups = findVaultDuplicates(items);
+      const dups = findVaultDuplicates(comparable($discIndex, items));
       postScanDuplicateBanner = dups.groupCount > 0 ? dups : null;
       const from = folders.length > 1 ? ` from ${done.length} folder${done.length === 1 ? '' : 's'}` : '';
       const found = dups.groupCount > 0 ? ` · Found ${dups.groupCount} duplicate group${dups.groupCount === 1 ? '' : 's'}` : '';
@@ -372,7 +374,7 @@
       showRommForm = false;
       await loadAll();
       startPostSyncCoverSweep(items);
-      const dups = findVaultDuplicates(items);
+      const dups = findVaultDuplicates(comparable($discIndex, items));
       if (dups.groupCount > 0) postScanDuplicateBanner = dups;
     } catch (err) {
       rommNotice = `RomM sync failed: ${errorMessage(err)}`;
@@ -399,10 +401,10 @@
   $: vaultByKey = new Map(items.map((it) => [`${it.source_id}:${it.rel_path}`, it]));
   $: modMetaByKey = new Map(modMetadataList.map((m) => [`${m.source_id}:${m.rel_path}`, m]));
 
-  $: unrecognizedCount = items.filter((it) => !it.system_file && (!it.is_recognized || !it.platform_id)).length;
-  $: duplicateSummary = findVaultDuplicates(items);
+  $: unrecognizedCount = items.filter((it) => !it.system_file && !isTrack($discIndex, it) && (!it.is_recognized || !it.platform_id)).length;
+  $: duplicateSummary = findVaultDuplicates(comparable($discIndex, items));
 
-  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && !it.system_file && it.platform_id && it.is_recognized !== false);
+  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && !isTrack($discIndex, it) && !it.system_file && it.platform_id && it.is_recognized !== false);
   $: modItems = items.filter((it) => !!it.parent_rel_path);
 
   $: allGroupedTitles = groupGameEntries(
@@ -412,7 +414,7 @@
         name: fileNameOnly(it.rel_path),
         relPath: `${it.source_id}:${it.rel_path}`,
         folderRel: '',
-        bytes: it.bytes,
+        bytes: bytesWithTracks($discIndex, it),
         modified: it.updated_at_unix,
         platformId: pid,
         platformName: resolvePlatformMeta(pid).name,

@@ -486,6 +486,29 @@ fn filter_1g1r_enforces_region_priority_revisions_exclusions_and_platforms() {
         ]
     );
 
+    // Every disc of a game is needed, so one version is kept of each.
+    let disc = |n: u32, region: &str| {
+        let name = format!("Final Quest ({region}) (Disc {n})");
+        make_vault_item(
+            "psx",
+            &name,
+            &format!("psx/{name}.chd"),
+            Some(region),
+            false,
+        )
+    };
+    let discs = [
+        disc(1, "USA"),
+        disc(2, "USA"),
+        disc(1, "Japan"),
+        disc(2, "Japan"),
+    ];
+    let kept = filter_one_game_one_rom(&discs, &policy).kept_items;
+    assert_eq!(
+        kept.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+        ["Final Quest (USA) (Disc 1)", "Final Quest (USA) (Disc 2)"]
+    );
+
     // Custom region priority: Japan > Europe > USA
     let jp_policy = OneG1RPolicy {
         region_priority: vec!["Japan".into(), "Europe".into(), "USA".into()],

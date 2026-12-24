@@ -44,6 +44,12 @@ pub fn core_files(card: String, core_id: String) -> Result<CoreFiles, TauError> 
     tau_core::core_files::core_files(Path::new(&card), &core_id)
 }
 
+/// Every BIOS or boot file the cores on this card read, and whether it is there.
+#[tauri::command(async)]
+pub fn core_needed_files(card: String) -> Result<Vec<tau_core::core_files::NeededFile>, TauError> {
+    tau_core::core_files::needed(Path::new(&card))
+}
+
 #[tauri::command(async)]
 pub fn core_settings(card: String, core_id: String) -> Result<CoreSettings, TauError> {
     tau_core::core_settings::core_settings(Path::new(&card), &core_id)

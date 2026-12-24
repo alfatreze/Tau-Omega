@@ -669,3 +669,9 @@ export type JotegoPlatformEntry = { slug: string; rel_path: string; status: Plat
 export type JotegoDriftReport = { stock_count: number; clean_count: number; customized_count: number; total_jotego: number; external_manager_detected: string | null; sample_slugs: string[] };
 export type JotegoRenamePlan = { token: string; to_update: JotegoPlatformEntry[]; already_clean: number; skipped_customized: JotegoPlatformEntry[]; skipped_unmapped: JotegoPlatformEntry[]; caches_to_clear: string[]; external_manager_detected: string | null; warnings: string[] };
 export type JotegoRenameReport = { updated: number; skipped: number; caches_cleared: number; backup_dir: string };
+
+/** A file of a fixed name that cores on the card read, such as a BIOS. */
+export interface NeededFile {
+  filename: string; folder_rel: string; platform: string; platform_name: string; slot: string; cores: string[];
+  core_specific: boolean; required: boolean; size_exact: number | null; state: 'present' | 'wrong_size' | 'missing';
+}

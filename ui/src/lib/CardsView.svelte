@@ -13,6 +13,7 @@
   import { plural, size } from './coresFormat';
   import type { VolumeSpace } from './types';
   import FirmwarePanel from './FirmwarePanel.svelte';
+  import NeededFilesModal from './NeededFilesModal.svelte';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
   import { cardBindingStore, cardDevice, cardTargetInspectStore, openCardWizard } from './systemStore';
   import type { Core } from './types';
@@ -28,6 +29,7 @@
   /** Which tab shows; the page above can switch it (a sync's "View details" opens History). */
   export let tab: 'overview' | 'history' = 'overview';
   const TABS: ['overview' | 'history', string][] = [['overview', 'Overview'], ['history', 'History']];
+  let checklistOpen = false;
   $: needing = $coresTreeStore.flatMap((n) => n.cores.filter((c) => c.missing > 0).map((c) => ({ ...c, platformName: n.platform.name })));
   $: libraries = cores.filter((c) => c.library_capable && isMusicCoreAllowed(c, $musicFeatures));
   $: libraryGroups = (() => {
@@ -175,6 +177,7 @@
           <h3 class="sum-h">Needs attention</h3>
           <ul class="sum-list" aria-label="Cores that need a file">{#each needing as c (c.id)}<li><Button variant="ghost" size="sm" className="sum-row-btn" on:click={() => openCore(c.id)}><strong>{c.shortname}</strong> <small>{c.platformName} · needs {plural(c.missing, 'file')}</small></Button></li>{/each}</ul>
         {:else}<p class="sum-ok">Every core has the files it needs.</p>{/if}
+        {#if !isGameBub && $coresTotal > 0}<p class="sum-check"><Button variant="ghost" size="sm" on:click={() => (checklistOpen = true)}>BIOS and system files…</Button></p>{/if}
         {#if libraryGroups.length}
           <h3 class="sum-h">Music libraries</h3>
           <ul class="sum-list" aria-label="Music libraries">
@@ -197,6 +200,7 @@
       </section>
     {:else}<EmptyState icon="handheld" title="No card selected" description="Open your card to see its cores and music." />{/if}
     <FirmwarePanel card={path} />
+    {#if checklistOpen && path}<NeededFilesModal card={path} {openCore} onClose={() => (checklistOpen = false)} />{/if}
     {/if}
     </div>
 </section>
@@ -206,6 +210,7 @@
   .sum-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:12px 0 0}.sum-stats>div{background:var(--bg-subtle);border:1px solid var(--bg-hover);border-radius:9px;padding:9px 12px}.sum-stats dt{font-size:11.5px;color:var(--text-muted)}.sum-stats dd{margin:2px 0 0;font-size:17px;font-weight:700;color:var(--text)}
   .sum-space{margin:12px 0 0}.sum-space p{margin:6px 0 0;font-size:12.5px;color:var(--text-secondary)}.sum-bar{height:8px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);overflow:hidden}.sum-bar span{display:block;height:100%;background:var(--accent-solid)}
   .sum-link{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--warn-text);cursor:pointer;text-align:left}.sum-link small{font-size:11.5px;font-weight:400;color:var(--warn-text)}.sum-link:hover{text-decoration:underline}.sum-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .sum-check{margin:6px 0 0}
   .sum-actions{display:flex;gap:4px}.sum-offer{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:8px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:13px}
   .sum-h{margin:14px 0 6px;font-size:11px;letter-spacing:.09em;color:var(--text-secondary);text-transform:uppercase}.sum-ok{font-size:13px;color:var(--accent-soft-text);margin:10px 0 0}
   .sum-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}.sum-list :global(.sum-row-btn){width:100%;justify-content:flex-start;text-align:left;gap:8px}.sum-list small{color:var(--text-muted);font-size:12px}

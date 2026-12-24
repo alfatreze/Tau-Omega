@@ -601,6 +601,18 @@ let mockVaultItems: import('./generated').VaultItemRecord[] = queryEmptyLibrary(
   ? []
   : SEED_VAULT_ITEMS.map((it) => ({ ...it }));
 
+// `?discs=1`: a game on two discs in two regions, one disc with a separate track.
+const queryDiscs = (): boolean => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('discs') === '1';
+const MOCK_DISCS: import('./tau-api').DiscSet[] = [
+  { source_id: 'local-default', rel_path: 'psx/Final Quest (USA) (Disc 1).cue', parts: [{ rel_path: 'psx/Final Quest (USA) (Disc 1) (Track 1).bin', bytes: 600_000_000 }, { rel_path: 'psx/Final Quest (USA) (Disc 1) (Track 2).bin', bytes: 20_000_000 }] },
+];
+if (queryDiscs()) {
+  for (const [name, bytes] of [['Final Quest (USA) (Disc 1).cue', 200], ['Final Quest (USA) (Disc 1) (Track 1).bin', 600_000_000], ['Final Quest (USA) (Disc 1) (Track 2).bin', 20_000_000], ['Final Quest (USA) (Disc 2).chd', 400_000_000], ['Final Quest (Japan) (Disc 1).chd', 400_000_000], ['Final Quest (Japan) (Disc 2).chd', 400_000_000]] as [string, number][]) {
+    const title = name.replace(/\.[^.]+$/, '');
+    mockVaultItems.push({ ...SEED_VAULT_ITEMS[2], source_id: 'local-default', rel_path: `psx/${name}`, platform_id: name.endsWith('.bin') ? null : 'psx', is_recognized: !name.endsWith('.bin'), title, canonical_title: null, region: null, bytes, internal_id: null, internal_title: null });
+  }
+}
+
 // With a SpectrumDeck card (`?card_cores=spectrum`) the library also holds one Spectrum tape.
 if (!queryEmptyLibrary() && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('card_cores') === 'spectrum') {
   mockVaultItems.push({
@@ -951,6 +963,7 @@ function inspectMockTarget(card: string, binding: import('./generated').CardBind
 /** Import review (D-042): a mixed folder when a folder is chosen, loose files otherwise. */
 let mockFoundFiles: import('./generated').Found[] = [];
 let mockImported: { source: string; rel: string }[] = [];
+let mockPast: import('./tau-api').PastImport[] = queryEmptyLibrary() ? [] : [{ job: 'mock-import-old', created_at: 1_764_547_200, copied: 3, moved: 0, linked: 0, libraries: ['My games'], remaining: 3 }];
 let mockUnlisted = queryEmptyLibrary() ? [] : [{ rel_path: 'snes/Left out.sfc', why: 'kept_out' }, { rel_path: 'gba/manual.pdf', why: 'document' }];
 
 function mockFound(paths: string[]): import('./generated').Found[] {
@@ -2468,6 +2481,11 @@ const handlers: Record<string, (args: any) => unknown> = {
     const sid = String(a.sourceId);
     const path = String(a.path);
     const plat = a.platformId ? String(a.platformId).toLowerCase() : null;
+    if (plat && mockUnlisted.some((f) => f.rel_path === path)) {
+      mockUnlisted = mockUnlisted.filter((f) => f.rel_path !== path);
+      const title = path.split('/').pop()!.replace(/\.[^.]+$/, '');
+      mockVaultItems = [...mockVaultItems, { ...SEED_VAULT_ITEMS[2], source_id: sid, rel_path: path, title, canonical_title: null, internal_title: null }];
+    }
     const out: import('./generated').VaultItemRecord[] = [];
     mockVaultItems = mockVaultItems.map((it) => {
       const covered = path === '' || it.rel_path === path || (path.endsWith('/') && it.rel_path.startsWith(path));
@@ -2569,6 +2587,12 @@ const handlers: Record<string, (args: any) => unknown> = {
     }
     return { games_imported: rels.length, files_copied: rels.length, already_present: 0, bytes_written: rels.length * 524_288, controls_imported: 0 } satisfies import('./generated').PullFromCardReport;
   },
+  import_past: () => mockPast,
+  vault_disc_sets: () => (queryDiscs() ? MOCK_DISCS : []),
+  core_needed_files: () => [
+    { filename: 'gba_bios.bin', folder_rel: 'Assets/gba/common', platform: 'gba', platform_name: 'Game Boy Advance', slot: 'BIOS', cores: ['Spiritualized.GBA', 'mincer_ray.GBA'], core_specific: false, required: true, size_exact: 16384, state: mockBios ? 'present' : 'missing' },
+    { filename: 'kick13.rom', folder_rel: 'Assets/amiga/common', platform: 'amiga', platform_name: 'Amiga', slot: 'Kickstart', cores: ['Mazamars312.Amiga'], core_specific: false, required: true, size_exact: 262144, state: 'present' },
+  ] satisfies import('./types').NeededFile[],
   vault_unlisted: () => (mockUnlisted.length ? [{ source_id: 'local-default', total: mockUnlisted.length, files: mockUnlisted }] : []),
   vault_bring_back: (a) => {
     mockUnlisted = mockUnlisted.filter((f) => f.rel_path !== String(a.relPath));
@@ -2612,9 +2636,13 @@ const handlers: Record<string, (args: any) => unknown> = {
       const [rec] = handlers.vault_import_files({ sourceId: sid, sourcePaths: [s.from], targetPlatformId: s.system }) as import('./generated').VaultItemRecord[];
       mockImported.push({ source: sid, rel: rec.rel_path });
     }
+    mockPast = [{ job: report.job, created_at: nowSecs(), copied: report.copied, moved: report.moved, linked: report.linked, libraries: ['My games'], remaining: mockImported.length }, ...mockPast];
     return report;
   },
-  import_undo: () => {
+  import_undo: (a) => {
+    const old = mockPast.find((p) => p.job === a.job);
+    mockPast = mockPast.map((p) => (p === old ? { ...p, remaining: p.job === 'mock-import-old' ? 1 : 0 } : p));
+    if (old?.job === 'mock-import-old') return { removed: 2, restored: 0, unlinked: 0, left: ['snes/Chrono Trigger (USA).sfc: the original is gone or changed, so this copy stays'] };
     const removed = mockImported.length;
     mockVaultItems = mockVaultItems.filter((x) => !mockImported.some((m) => m.source === x.source_id && m.rel === x.rel_path));
     mockImported = [];

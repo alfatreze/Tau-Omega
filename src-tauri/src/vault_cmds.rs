@@ -512,6 +512,7 @@ pub fn vault_scan_source(
         })?;
 
     filetype_cmds::unlisted_save(&state, &source.id, &unlisted)?;
+    filetype_cmds::discs_save(&state, &source, records.iter().map(|r| r.rel_path.as_str()))?;
 
     // Auto-link high-confidence mods/hacks/translations while respecting prior manual links.
     if let Ok(saved) = state.store.vault_list_items(None, None) {
@@ -2215,6 +2216,12 @@ pub fn vault_rename_file(
         _ => PathBuf::from(&clean_name),
     };
     let new_rel = new_rel_pb.to_string_lossy().replace('\\', "/");
+    let discs = filetype_cmds::discs(&state)?;
+    if new_rel != item.rel_path
+        && let Some(message) = filetype_cmds::disc_block(&discs, &src.id, &item.rel_path, true)
+    {
+        return Err(TauError { code: ErrorCode::InvalidPathReference, message });
+    }
     if new_rel != item.rel_path && src.kind == LibrarySourceKind::LocalVault {
         let root = Path::new(&src.location);
         let old_abs = root.join(&old_rel_pb);
@@ -2250,6 +2257,9 @@ pub fn vault_rename_file(
             code: ErrorCode::Io,
             message: e.to_string(),
         })?;
+    if filetype_cmds::disc_named_by(&discs, &src.id, &item.rel_path).is_some() {
+        filetype_cmds::discs_refresh(&state, &src)?;
+    }
     item.rel_path = new_rel;
     item.title = new_title;
     item.updated_at_unix = unix_now();
@@ -2277,6 +2287,15 @@ pub fn vault_move_to_platform(
         .unwrap_or(plat_lc);
 
     let mut updated = Vec::new();
+    if move_on_disk {
+        let discs = filetype_cmds::discs(&state)?;
+        if let Some(message) = rel_paths
+            .iter()
+            .find_map(|rel| filetype_cmds::disc_block(&discs, &src.id, rel.trim(), false))
+        {
+            return Err(TauError { code: ErrorCode::InvalidPathReference, message });
+        }
+    }
     for rel in rel_paths {
         let mut item = find_vault_item(&state, &src.id, rel.trim())?;
         let fname = Path::new(&item.rel_path)
@@ -2701,8 +2720,13 @@ pub fn vault_plan_reorganize(
     let mut moves = Vec::new();
     let mut skipped = 0usize;
     let mut seen_targets = std::collections::HashSet::new();
+    let discs = filetype_cmds::discs(&state)?;
 
     for it in all.into_iter().filter(|x| x.source_id == src.id) {
+        if filetype_cmds::disc_block(&discs, &src.id, &it.rel_path, false).is_some() {
+            skipped += 1;
+            continue;
+        }
         let Some(plat) = it.platform_id.as_deref().filter(|s| !s.is_empty()) else {
             skipped += 1;
             continue;
@@ -3587,8 +3611,37 @@ pub fn vault_trash_move(
     let mut moved = Vec::new();
     let now = unix_now();
 
+    let discs = filetype_cmds::discs(&state)?;
+    let mut items: Vec<VaultItemRecord> = Vec::new();
     for rel in rel_paths {
         let item = find_vault_item(&state, &src.id, rel.trim())?;
+        // A disc goes with its tracks, listed or not.
+        for part in filetype_cmds::disc_named_by(&discs, &src.id, &item.rel_path)
+            .iter()
+            .flat_map(|d| &d.parts)
+            .filter(|p| root.join(&p.rel_path).is_file())
+        {
+            items.push(find_vault_item(&state, &src.id, &part.rel_path).unwrap_or_else(|_| {
+                VaultItemRecord {
+                    rel_path: part.rel_path.clone(),
+                    title: part.rel_path.clone(),
+                    bytes: part.bytes,
+                    canonical_title: None,
+                    raw_crc32: None,
+                    raw_sha256: None,
+                    normalized_crc32: None,
+                    normalized_sha256: None,
+                    dat_verified: false,
+                    ..item.clone()
+                }
+            }));
+        }
+        items.push(item);
+    }
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|it| seen.insert(it.rel_path.clone()));
+
+    for item in items {
         let rel_pb = validate_rel_path(&item.rel_path)?;
         let abs = root.join(&rel_pb);
 

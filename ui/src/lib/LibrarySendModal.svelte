@@ -8,8 +8,9 @@
   import { matchingPlugins } from './pluginMatch';
   import { activationOf, pluginSettings } from './pluginSettingsStore';
   import PluginSendModal from './PluginSendModal.svelte';
-  import { size } from './coresFormat';
-  import type { GameGroup, GameVariantFile } from './gameVariants';
+  import { plural, size } from './coresFormat';
+  import { primaryFiles, type GameGroup, type GameVariantFile } from './gameVariants';
+  import { bytesWithTracks, discIndex } from './discSetsStore';
   import {
     coreDetail,
     coresTree,
@@ -18,7 +19,7 @@
     offlineIntentQueue,
     offlineIntentReconcile,
   } from './tau-api';
-  import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
+  import { cardBindingStore, refreshOfflineReconcile, systemsStore } from './systemStore';
   import type { CardBindingRecord, DeviceKind, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
@@ -146,7 +147,7 @@
   $: selectedVariants = (() => {
     const out: { group: GameGroup; variant: GameVariantFile; item: VaultItemRecord }[] = [];
     for (const g of groups) {
-      const list = variantMode === 'all' ? g.variants : [g.primary];
+      const list = variantMode === 'all' ? g.variants : primaryFiles(g);
       for (const v of list) {
         const item = vaultByKey.get(v.relPath);
         if (item) out.push({ group: g, variant: v, item });
@@ -154,6 +155,11 @@
     }
     return out;
   })();
+
+  $: severalDiscs = groups.some((g) => primaryFiles(g).length > 1);
+  $: trackCount = skipBaseWhenRecipeSelected && chosenRecipes.length > 0
+    ? 0
+    : selectedVariants.reduce((n, x) => n + ($discIndex.tracksOf.get(`${x.item.source_id}:${x.item.rel_path}`)?.length ?? 0), 0);
 
   // What the chosen core says it loads, to warn before sending something it does not name (D-040).
   let loads: string[] = [];
@@ -194,7 +200,7 @@
   $: totalBytes =
     (skipBaseWhenRecipeSelected && chosenRecipes.length > 0
       ? 0
-      : selectedVariants.reduce((sum, x) => sum + x.item.bytes, 0)) +
+      : selectedVariants.reduce((sum, x) => sum + bytesWithTracks($discIndex, x.item), 0)) +
     chosenRecipes.reduce((sum, r) => sum + (r.expected_output_bytes ?? 0), 0);
 
   function toggleRecipe(id: string) {
@@ -241,7 +247,7 @@
       const recipeBases = new Set(chosenRecipes.map((r) => `${r.source_id}:${r.base_rel_path}`));
 
       if (!skipBaseWhenRecipeSelected || chosenRecipes.length === 0) {
-        for (const { group, item } of selectedVariants) {
+        for (const { group, variant, item } of selectedVariants) {
           if (skipBaseWhenRecipeSelected && recipeBases.has(`${item.source_id}:${item.rel_path}`)) {
             continue;
           }
@@ -250,7 +256,7 @@
             cardLabel: targetBinding.card_label || fileNameOnly(targetBinding.card_key),
             targetId: targetBinding.hardware_id,
             opKind: 'copy_to_card',
-            title: group.title || fileNameOnly(item.rel_path),
+            title: `${group.title || fileNameOnly(item.rel_path)}${variant.disc ? ` (${variant.disc})` : ''}`,
             sourcePath: absPathFor(item),
             destRelPath: defaultDestRel(targetBinding, item),
           });
@@ -333,7 +339,7 @@
           <Select id="lsm-card-select" bind:value={selectedCardKey} ariaLabel="Target card or system">
             {#each bindings as b (b.card_key)}
               <option value={b.card_key}>
-                {b.card_label || fileNameOnly(b.card_key)} ({b.hardware_id})
+                {b.card_label || fileNameOnly(b.card_key)} ({$systemsStore.find((s) => s.id === b.hardware_id)?.name ?? b.hardware_id})
               </option>
             {/each}
           </Select>
@@ -366,14 +372,14 @@
         </p>
       {:else}
       <fieldset class="lsm-mode">
-        <legend>Variants to send</legend>
+        <legend>What to send</legend>
         <label>
           <input type="radio" name="lsm-vmode" value="primary" bind:group={variantMode} />
-          <span>Primary variant per title ({groups.length} {groups.length === 1 ? 'file' : 'files'})</span>
+          <span>The best version of each game ({plural(groups.reduce((n, g) => n + primaryFiles(g).length, 0), 'file')}{severalDiscs ? ', every disc' : ''})</span>
         </label>
         <label>
           <input type="radio" name="lsm-vmode" value="all" bind:group={variantMode} />
-          <span>All detected variants ({groups.reduce((n, g) => n + g.variants.length, 0)} files)</span>
+          <span>Every version ({plural(groups.reduce((n, g) => n + g.variants.length, 0), 'file')})</span>
         </label>
       </fieldset>
 
@@ -420,10 +426,13 @@
         </p>
       {/if}
 
+      {#if trackCount}
+        <p class="lsm-note" data-testid="lsm-tracks">{trackCount === 1 ? '1 disc track goes' : `${trackCount} disc tracks go`} along with {selectedVariants.length === 1 ? 'it' : 'them'}, in the same folder.</p>
+      {/if}
+
       <div class="lsm-summary">
         <strong>
-          {(skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length}
-          file{((skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length) === 1 ? '' : 's'}
+          {plural((skipBaseWhenRecipeSelected && chosenRecipes.length > 0 ? 0 : selectedVariants.length) + chosenRecipes.length + trackCount, 'file')}
         </strong>
         <span>{size(totalBytes)} total{goingTo.length ? ` · to ${goingTo.join(' and ')}` : ''}</span>
       </div>

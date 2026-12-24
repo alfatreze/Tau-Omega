@@ -43,7 +43,7 @@
     type VaultModPatchUpdateResult,
   } from './tau-api';
   import { collectionItemKeyForGroup } from './collectionsEval';
-  import { groupGameEntries, type GameGroup } from './gameVariants';
+  import { filesLabel, groupGameEntries, type GameGroup } from './gameVariants';
   import {
     deprioritizePlatform,
     gameArtCacheKey,
@@ -1285,7 +1285,7 @@
             {#each activeGroup.regions as r}
               <Badge tone="neutral" size="sm">{r}</Badge>
             {/each}
-            {#if activeGroup.variants.length > 1}<Badge tone="accent" size="sm">{activeGroup.variants.length} variants</Badge>{/if}
+            {#if activeGroup.variants.length > 1}<Badge tone="accent" size="sm">{filesLabel(activeGroup)}</Badge>{/if}
             {#if activeMods.length > 0}<Badge tone="info" size="sm">{activeMods.length} {activeMods.length === 1 ? 'mod' : 'mods'}</Badge>{/if}
           </div>
         </div>
@@ -2182,7 +2182,7 @@
                       <strong title={g.title}>{g.title}</strong>
                       <small>
                         {fmtBytes(g.primary.bytes)}
-                        {g.variants.length > 1 ? ` · ${g.variants.length} variants` : ''}
+                        {g.variants.length > 1 ? ` · ${filesLabel(g)}` : ''}
                         {meta?.genre ? ` · ${meta.genre}` : ''}
                       </small>
                     </button>
@@ -2252,7 +2252,7 @@
                     Art
                   </button>
                   {#if g.variants.length > 1}
-                    <Badge tone="accent" size="sm">{g.variants.length} variants</Badge>
+                    <Badge tone="accent" size="sm">{filesLabel(g)}</Badge>
                   {/if}
                   {#if meta?.genre}<Badge tone="neutral" size="sm">{meta.genre}</Badge>{/if}
                   {#if g.regions.length}<Badge tone="neutral" size="sm">{g.regions[0]}</Badge>{/if}

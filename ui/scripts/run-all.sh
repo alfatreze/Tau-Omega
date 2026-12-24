@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 export NODE_PATH=$(npm root -g)
 GROUPS_OF_SUITES=(
   "workbench"
-  "first-run core-saves cost-info feedback-logic feedback meter-settings meters-on-pocket cores meter-lab meter-presets marketplace disable"
+  "first-run core-saves library-finish cost-info feedback-logic feedback meter-settings meters-on-pocket cores meter-lab meter-presets marketplace disable"
   "manual install-review trim playlist-core playlist-add omega-channel library-footer multi-install saved-list scrollbar game-art theme music-flags activity bit"
   "plugin-match plugin-sections spectrum-library platform-ids card-dest file-types import-review library-vault library-setup-scan library-core-sync m3-packs-wizard offline-intent marketplace-compare jotego-rename unified-core"
 )

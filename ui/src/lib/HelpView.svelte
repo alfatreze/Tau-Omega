@@ -10,12 +10,13 @@
       'When you are done, eject the card from this computer before you take it out.' ] },
     { title: 'Install or update a core', text: [
       'Find a core in the Marketplace and press Install. You see what will be written first.',
-      'The number beside Marketplace shows how many of your cores have an update. Some cores need an extra file, such as a BIOS, which you have to supply. The Card page lists those under Needs attention.' ] },
+      'The number beside Marketplace shows how many of your cores have an update. Some cores need an extra file, such as a BIOS, which you have to supply. On the Card page, BIOS and system files lists what is there and what is missing.' ] },
     { title: 'Add your games', text: [
       'In the Library, choose the folder with your games. Your files stay where they are.',
-      'For a folder with all sorts of files, use Import, under Files & Imports. It sorts them, tells you why, and changes nothing until you confirm. You can undo an import from its report.' ] },
+      'For a folder with all sorts of files, use Import, under Files & Imports. It sorts them, tells you why, and changes nothing until you confirm. You can undo an import later, under Past imports.',
+      'If a file you know is a game does not show up, choose Show why under Files & Imports and say which system it is for.' ] },
     { title: 'Send games to a card', text: [
-      'Open a game in the Library and choose Send to card, or tick several first.',
+      'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',
       'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.' ] },
     { title: 'Patch a game', text: [
       'Open a game and choose Patcher. The patch makes a new file, and your original stays as it is.' ] },

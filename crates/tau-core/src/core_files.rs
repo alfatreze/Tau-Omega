@@ -421,6 +421,102 @@ pub fn missing(card: &Path, d: &CoreDetail) -> Vec<MissingFile> {
         .collect()
 }
 
+/// A file with a fixed name that cores on this card read, such as a BIOS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NeededFile {
+    pub filename: String,
+    /// The folder it goes in, relative to the card.
+    pub folder_rel: String,
+    pub platform: String,
+    pub platform_name: String,
+    /// What the core calls it.
+    pub slot: String,
+    /// The cores that read it, by id; adding it for the first adds it for all.
+    pub cores: Vec<String>,
+    /// Only the first core reads it, from its own folder.
+    pub core_specific: bool,
+    /// At least one of the cores does not start without it.
+    pub required: bool,
+    pub size_exact: Option<u64>,
+    pub state: NeededState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum NeededState {
+    Present,
+    /// There, but not the size the core asks for.
+    WrongSize,
+    Missing,
+}
+
+/// Every fixed-name file the cores on this card read, once each: what must be supplied and what is there. Files the core brings itself
+/// and saves are left out.
+pub fn needed(card: &Path) -> Result<Vec<NeededFile>, TauError> {
+    let mut out: Vec<NeededFile> = Vec::new();
+    for node in corehub::platform_tree(card)? {
+        for row in node.cores {
+            let Ok(d) = corehub::core_detail(card, &row.id) else {
+                continue;
+            };
+            for s in d
+                .slots
+                .iter()
+                .filter(|s| !s.filename.is_empty() && !s.nonvolatile && !s.platform.is_empty())
+            {
+                let folder_rel = if s.core_specific {
+                    format!("Assets/{}/{}", s.platform, d.id)
+                } else {
+                    format!("Assets/{}/common", s.platform)
+                };
+                if let Some(known) = out.iter_mut().find(|n| {
+                    n.folder_rel.eq_ignore_ascii_case(&folder_rel)
+                        && n.filename.eq_ignore_ascii_case(&s.filename)
+                }) {
+                    if !known.cores.contains(&d.id) {
+                        known.cores.push(d.id.clone());
+                    }
+                    known.required |= s.required;
+                    continue;
+                }
+                if corehub::core_dir(card, &d.id).is_ok_and(|dir| dir.join(&s.filename).is_file()) {
+                    continue;
+                }
+                let state = match fs::metadata(card.join(&folder_rel).join(&s.filename)) {
+                    Ok(m) if m.is_file() => {
+                        if s.size_exact.is_none_or(|size| size == m.len()) {
+                            NeededState::Present
+                        } else {
+                            NeededState::WrongSize
+                        }
+                    }
+                    _ => NeededState::Missing,
+                };
+                // An optional file that is not there may be one the core makes, or one it does without.
+                if !s.required && state == NeededState::Missing && s.size_exact.is_none() {
+                    continue;
+                }
+                out.push(NeededFile {
+                    filename: s.filename.clone(),
+                    folder_rel,
+                    platform: s.platform.clone(),
+                    platform_name: corehub::platform_info(card, &s.platform).name,
+                    slot: s.name.clone(),
+                    cores: vec![d.id.clone()],
+                    core_specific: s.core_specific,
+                    required: s.required,
+                    size_exact: s.size_exact,
+                    state,
+                });
+            }
+        }
+    }
+    out.sort_by_key(|n| (n.platform_name.to_lowercase(), n.filename.to_lowercase()));
+    Ok(out)
+}
+
 pub fn save_backups(card: &Path) -> Vec<BackupZip> {
     let mut out: Vec<BackupZip> = fs::read_dir(card.join("Saves"))
         .into_iter()
@@ -465,6 +561,36 @@ mod tests {
             .iter()
             .find(|l| l.folder.role == role && l.folder.platform == platform)
             .unwrap()
+    }
+
+    #[test]
+    fn the_checklist_names_each_needed_file_once_and_says_what_is_there() {
+        let card = card("needed");
+        // A second core that reads the same BIOS.
+        let data = card.join("Cores/Spiritualized.GBA/data.json");
+        fs::copy(&data, card.join("Cores/other.GBAlt/data.json")).unwrap();
+        let bios = card.join("Assets/gba/common/gba_bios.bin");
+        fs::create_dir_all(bios.parent().unwrap()).unwrap();
+        let state = |bytes: Option<usize>| {
+            let _ = fs::remove_file(&bios);
+            if let Some(n) = bytes {
+                fs::write(&bios, vec![0u8; n]).unwrap();
+            }
+            let list = needed(&card).unwrap();
+            let found: Vec<_> = list
+                .iter()
+                .filter(|n| n.filename == "gba_bios.bin")
+                .collect();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].cores.len(), 2);
+            assert!(found[0].required);
+            assert_eq!(found[0].folder_rel, "Assets/gba/common");
+            found[0].state
+        };
+        assert_eq!(state(None), NeededState::Missing);
+        assert_eq!(state(Some(100)), NeededState::WrongSize);
+        assert_eq!(state(Some(16384)), NeededState::Present);
+        fs::remove_dir_all(card).unwrap();
     }
 
     #[test]

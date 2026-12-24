@@ -467,6 +467,9 @@ pub fn bit_queue_to_card(
             .store
             .upsert_offline_intent(&rec)
             .map_err(map_host_err)?;
+        for part in crate::intent_cmds::disc_parts(&rec) {
+            state.store.upsert_offline_intent(&part).map_err(map_host_err)?;
+        }
         queued += 1;
     }
 

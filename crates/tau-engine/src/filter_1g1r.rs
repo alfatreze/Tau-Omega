@@ -136,7 +136,19 @@ fn region_score(item: &VaultItemRecord, tags: &[String], policy: &OneG1RPolicy) 
     if lower.is_empty() { 100 } else { 50 }
 }
 
-/// Non-destructively selects at most one best candidate per `(platform, canonical base title)`.
+/// Which disc of a game this is, if its name says so: every disc is needed, so each counts as a title of its own.
+fn disc_tag(tags: &[String]) -> Option<String> {
+    tags.iter()
+        .map(|t| t.to_ascii_lowercase())
+        .find(|t| {
+            ["disc ", "disk ", "cd ", "side "]
+                .iter()
+                .any(|p| t.starts_with(p))
+        })
+        .map(|t| t.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+}
+
+/// Non-destructively selects at most one best candidate per `(platform, canonical base title, disc)`.
 pub fn filter_one_game_one_rom(items: &[VaultItemRecord], policy: &OneG1RPolicy) -> OneG1RResult {
     let total_count = items.len() as u32;
     let mut best_by_key: BTreeMap<(String, String), (i64, VaultItemRecord)> = BTreeMap::new();
@@ -155,6 +167,10 @@ pub fn filter_one_game_one_rom(items: &[VaultItemRecord], policy: &OneG1RPolicy)
             item.title.to_ascii_lowercase()
         } else {
             base
+        };
+        let key_title = match disc_tag(&tags) {
+            Some(disc) => format!("{key_title} ({disc})"),
+            None => key_title,
         };
         let key = (item.platform_id.clone().unwrap_or_default(), key_title);
 

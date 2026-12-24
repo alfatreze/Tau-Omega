@@ -7,6 +7,10 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Back up a core's saves to this computer, with dates, and put back the ones you choose. You see which saves are newer on the card first.
 - A short start guide on the Card page: open your card, install a core, add your games or music.
 - Your games in one library: every system in one place, duplicates grouped, collections, covers and game details.
+- A game on several discs is one title, and sending it takes every disc along. A disc's files also stay together when you delete one.
+- A list of past imports, each of which you can still undo. Undo never deletes your only copy of a file.
+- If the Library leaves out a file that is a game, you can say which system it is for.
+- A list of the BIOS and system files your cores need, with what is there and what is missing.
 - Import a mixed folder: Tau Omega sorts it, says why, shows the plan first and can undo it.
 - Game Bub and DSpico cards alongside the Analogue Pocket.
 - ZX Spectrum games through SpectrumDeck: tapes converted when needed, covers, and on-screen controls for the classics.
@@ -32,7 +36,6 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Backing up and putting back saves has not been tried on a real card yet.
 - Saves cannot be moved between a Pocket and another handheld.
 - The installers are not code-signed, so macOS and Windows warn when you first open the app.
-- Games on several discs are not grouped into one game yet.
-- An import can only be undone from its report, right after it.
+- Discs made of several files (such as CUE and BIN) can only be left in place when importing, not copied or moved.
 - Converted Spectrum tapes have not all been tried on a real Pocket. They are marked as untested.
 - Automatic Spectrum controls cover a built-in set of classics only.

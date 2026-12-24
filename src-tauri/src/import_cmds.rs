@@ -96,6 +96,20 @@ pub struct UndoReport {
     pub left: Vec<String>,
 }
 
+/// An import made earlier, as the list of past imports shows it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PastImport {
+    pub job: String,
+    pub created_at: i64,
+    pub copied: u32,
+    pub moved: u32,
+    pub linked: u32,
+    /// The library folders it filled that still exist, by name.
+    pub libraries: Vec<String>,
+    /// Files an undo has not taken back yet; 0 once it is undone.
+    pub remaining: u32,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Entry {
     handling: Handling,
@@ -690,6 +704,9 @@ pub fn execute(
             state.store.kv_set(ANSWERS, &f.path, &json).map_err(io)?;
         }
     }
+    for source in sources(state)?.iter().filter(|s| report.sources.contains(&s.id)) {
+        filetype_cmds::discs_refresh(state, source)?;
+    }
     progress(total, total);
     Ok(report)
 }
@@ -744,6 +761,14 @@ pub fn undo(state: &HostState, id: &str) -> Result<UndoReport, TauError> {
                 }
                 report.restored += 1;
             } else {
+                // An import can be undone long afterwards, when the file it copied may be gone.
+                if sha256_file_if_exists(Path::new(&entry.from)).2.as_deref() != Some(&entry.sha256) {
+                    report.left.push(format!(
+                        "{}: the original is gone or changed, so this copy stays",
+                        entry.rel
+                    ));
+                    continue;
+                }
                 if let Err(e) = fs::remove_file(&path) {
                     report.left.push(format!("{}: {e}", entry.rel));
                     continue;
@@ -794,6 +819,47 @@ pub fn undo(state: &HostState, id: &str) -> Result<UndoReport, TauError> {
     }
     save(state, id, &job)?;
     Ok(report)
+}
+
+/// The newest imports, without those that took in nothing.
+pub fn past(state: &HostState) -> Result<Vec<PastImport>, TauError> {
+    const SHOWN: u32 = 50;
+    let names: BTreeMap<String, String> = sources(state)?
+        .into_iter()
+        .map(|s| (s.id, s.name))
+        .collect();
+    let mut out = Vec::new();
+    for (id, created_at, json) in state.store.import_jobs(SHOWN).map_err(io)? {
+        let Ok(job) = serde_json::from_str::<Job>(&json) else {
+            continue;
+        };
+        let of = |handling| {
+            job.entries
+                .iter()
+                .filter(|e| e.handling == handling && (e.wrote || e.record))
+                .count() as u32
+        };
+        let import = PastImport {
+            job: id,
+            created_at,
+            copied: of(Handling::Copy),
+            moved: of(Handling::Move),
+            linked: of(Handling::Link),
+            libraries: job
+                .entries
+                .iter()
+                .map(|e| e.source_id.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .filter_map(|id| names.get(id).cloned())
+                .collect(),
+            remaining: job.entries.iter().filter(|e| !e.undone).count() as u32,
+        };
+        if import.copied + import.moved + import.linked > 0 {
+            out.push(import);
+        }
+    }
+    Ok(out)
 }
 
 /// One review: what was found, and what game databases said about it.
@@ -978,6 +1044,11 @@ pub fn import_database_check(
 }
 
 #[tauri::command(async)]
+pub fn import_past(state: tauri::State<'_, HostState>) -> Result<Vec<PastImport>, TauError> {
+    past(&state)
+}
+
+#[tauri::command(async)]
 pub fn import_undo(
     state: tauri::State<'_, HostState>,
     job: String,
@@ -1061,6 +1132,41 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    #[test]
+    fn past_imports_are_listed_and_undoing_one_later_never_removes_the_only_copy() {
+        let root = ApprovedTempRoot::new_in_system_temp("import-past").unwrap();
+        let (inbox, library) = (root.path().join("inbox"), root.path().join("My Games"));
+        put(&inbox, "Mario.gb", "mario");
+        put(&inbox, "Zelda.gb", "zelda");
+        let state = state();
+        let found = scan(&state, &[&inbox]);
+        let decisions = [
+            take(&found, "Mario.gb", Handling::Copy, None),
+            take(&found, "Zelda.gb", Handling::Copy, None),
+        ];
+        let destination = Destination::NewFolder(slashed(&library));
+        let report = carry_out(&state, &found, &decisions, Some(&destination));
+        let listed = past(&state).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (listed[0].job.as_str(), listed[0].copied, listed[0].remaining),
+            (report.job.as_str(), 2, 2)
+        );
+        assert_eq!(listed[0].libraries.len(), 1);
+
+        // Long after, one original was thrown away.
+        fs::remove_file(inbox.join("Mario.gb")).unwrap();
+        let undone = undo(&state, &report.job).unwrap();
+        assert_eq!((undone.removed, undone.left.len()), (1, 1));
+        assert_eq!(files(&library), ["gb/Mario.gb"]);
+        assert_eq!(items(&state).len(), 1, "it stays in the library");
+        assert_eq!(past(&state).unwrap()[0].remaining, 1);
+        // With the original back, the rest can be undone.
+        put(&inbox, "Mario.gb", "mario");
+        undo(&state, &report.job).unwrap();
+        assert_eq!(past(&state).unwrap()[0].remaining, 0);
     }
 
     #[test]

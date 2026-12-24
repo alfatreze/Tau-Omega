@@ -4,7 +4,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -19,12 +18,10 @@ use tau_engine::{
     platforms,
 };
 
-use crate::{ScanRules, evaluate, is_app_bundle, modified_unix, transfer};
+use crate::{ScanRules, discs, evaluate, is_app_bundle, modified_unix, transfer};
 
 /// Most files one import looks at.
 pub const MAX_FILES: usize = 20_000;
-/// Largest `.cue`, `.gdi` or `.m3u` that is read.
-const MAX_DISC_FILE: u64 = 64 * 1024;
 
 pub const CANCELLED: &str = "Import cancelled.";
 const TOO_MANY: &str = "That is more than 20,000 files. Choose a smaller folder.";
@@ -244,24 +241,17 @@ fn group_discs(found: &mut [Found]) {
     order.sort_unstable();
     for (_, i) in order {
         let extension = filetypes::extension_of(&found[i].path);
-        if found[i].bytes > MAX_DISC_FILE {
+        let Some(names) = discs::names_in(Path::new(&found[i].path), &extension, found[i].bytes)
+        else {
             continue;
-        }
-        let mut text = Vec::new();
-        if fs::File::open(&found[i].path)
-            .and_then(|f| f.take(MAX_DISC_FILE).read_to_end(&mut text))
-            .is_err()
-        {
-            continue;
-        }
+        };
         let folder = parent_of(&found[i].path).to_string();
-        let parts: Vec<usize> =
-            intake::disc_references(&extension, &String::from_utf8_lossy(&text))
-                .iter()
-                .filter_map(|name| by_path.get(&format!("{folder}/{name}").to_lowercase()))
-                .copied()
-                .filter(|part| *part != i)
-                .collect();
+        let parts: Vec<usize> = names
+            .iter()
+            .filter_map(|name| by_path.get(&format!("{folder}/{name}").to_lowercase()))
+            .copied()
+            .filter(|part| *part != i)
+            .collect();
         // A playlist of music is not a disc.
         if extension == "m3u"
             && !parts.iter().any(|p| {
@@ -273,12 +263,8 @@ fn group_discs(found: &mut [Found]) {
         {
             continue;
         }
-        // A cue sheet of music (it names only MP3 or FLAC files) is not a disc either.
-        if extension == "cue"
-            && !parts.is_empty()
-            && parts
-                .iter()
-                .all(|p| filetypes::is_playable_audio(&filetypes::extension_of(&found[*p].path)))
+        if !parts.is_empty()
+            && discs::is_album(&extension, parts.iter().map(|p| found[*p].path.as_str()))
         {
             continue;
         }

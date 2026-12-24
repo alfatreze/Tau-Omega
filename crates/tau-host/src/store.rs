@@ -1584,6 +1584,19 @@ impl HostStore {
             .optional()?)
     }
 
+    /// The newest import records: id, when it was made, and the record itself.
+    pub fn import_jobs(&self, limit: u32) -> Result<Vec<(String, i64, String)>, HostError> {
+        let conn = self.lock_conn()?;
+        let rows = conn
+            .prepare(
+                "SELECT id, created_at, job_json FROM import_jobs
+                 ORDER BY created_at DESC, rowid DESC LIMIT ?1",
+            )?
+            .query_map(params![limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// What game databases have said about files of one source, by path.
     pub fn database_matches(
         &self,

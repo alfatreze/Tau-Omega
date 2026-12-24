@@ -15,8 +15,8 @@ Experimental channel.
 4. **Saves that work. Built 2026-12-24, a try on a real card owed (D-043):** dated copies on this computer, a review that compares each save
    with the card, and putting back only what is chosen, on Pocket and Game Bub cards. Moving a save between different handhelds waits until
    real saves have been tried both ways.
-5. **Finish the library:** a list of past imports with undo (`import_jobs` holds the records), choosing a system for a file a scan did not
-   list, grouping the discs of one game, a BIOS checklist.
+5. **Finish the library. Built 2026-12-24 (D-044):** past imports with undo, a system for a file a scan did not list, discs kept together and
+   sent together, a BIOS checklist on the Card page. Left: copying or moving a disc made of several files during an import.
 6. **Spectrum controls:** GitHub issue 7: the full controls list (its ODbL licence asks for attribution; bundling it needs the owner's yes),
    "fill missing" and "replace all", updating one game again.
 

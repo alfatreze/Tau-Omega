@@ -1,7 +1,7 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-24): review of Experimental, steps 1 to 4 of the plan
-**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 to 4 are on `main`, committed and not pushed.
+## LATEST (2026-12-24): review of Experimental, steps 1 to 5 of the plan
+**State.** The owner approved a six-step plan (`ROADMAP.md`, top). Steps 1 to 5 are on `main`, committed and not pushed.
 
 **Step 1, stop the harm:**
 - `install_plan::plan` takes the app's version (`omega_version(&app)`); the crate's own was 0.6.4 on `main`, so every Experimental build
@@ -29,11 +29,16 @@ changed for Bit only; error messages elsewhere were not gone through.
 the app's data folder: `<unix time>-<core>/copy.json` + `files/`. The restore confirmation covers the whole copy; the chosen files are passed
 beside it. `Modal` headers lost a 46 px gap that a page-wide rule added.
 
+**Step 5, the library (D-044):** `tau-providers/src/discs.rs` finds the tracks a `.cue` or `.gdi` names; each scan and import keeps the sets in
+`kv_state` (`vault.discs`), `vault_disc_sets` reads them, `ui/src/lib/discSetsStore.ts` hides the tracks. `intent_cmds::disc_parts` queues the
+tracks with the disc (ids `<disc>-part-<n>`, sent and dismissed with it). `import_past` + `LibraryPastImports.svelte`; undo leaves a copy whose
+original is gone. `LibraryUnlisted.svelte` uses `vault_set_system`. `core_files::needed` + `NeededFilesModal.svelte`. Suite `library-finish`.
+
 **Hazards and what is not checked:** the new workflow has only been checked by parsing it and by trying its publish decision locally; the
-shell tests have never run on Windows; none of steps 1 and 4 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
+shell tests have never run on Windows; none of steps 1, 4 and 5 was tried on a real card, in the packaged app or on Windows/Linux; the new OpenAI,
 Claude and Gemini defaults were taken from the services' documentation, not called.
 
-**Next:** step 5 (the library). Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
+**Next:** step 6 (Spectrum controls). Before any card write: a dev build in `releases/`, then a dry run on `CARDWRITE` with the owner's yes.
 
 ## 2026-12-09: Merged Core Plugins + Automated Experimental Channel & v0.6.5 release
 **State.** `main` combines the automated rolling **Experimental** channel + **v0.6.5** Stable release (`v0.6.4` backport with Experimental switcher & View history) alongside the full `explore/core-plugins` feature set (`tau-spectrum` CTL1 v1.2 controls + multi-tape grouping + cover auto-framing, Marketplace Core Comparison + Bit AI comparison, Jotego clean names + opt-in SD renaming, and D-040..D-042 file-type/database/import workflows):

@@ -5,6 +5,8 @@
   import LibrarySystemRow from './LibrarySystemRow.svelte';
   import ImportReview from './ImportReview.svelte';
   import LibraryUnlisted from './LibraryUnlisted.svelte';
+  import LibraryPastImports from './LibraryPastImports.svelte';
+  import { comparable, discIndex, isTrack } from './discSetsStore';
   import { Badge, Button, EmptyState, Icon, Input, Modal, OverflowMenu, Select, type OverflowMenuItem } from '@ui';
   import type {
     EnricherConfig,
@@ -111,8 +113,8 @@
 
   $: totalTrashBytes = scopedTrashItems.reduce((sum, t) => sum + t.bytes, 0);
 
-  $: unrecognizedCount = scopedItems.filter(needsSystem).length;
-  $: duplicateSummary = findVaultDuplicates(scopedItems);
+  $: unrecognizedCount = scopedItems.filter((it) => needsSystem(it) && !isTrack($discIndex, it)).length;
+  $: duplicateSummary = findVaultDuplicates(comparable($discIndex, scopedItems));
   $: filteredDuplicateGroups = (() => {
     const q = query.trim().toLowerCase();
     return duplicateSummary.groups.filter((g) => {
@@ -150,7 +152,7 @@
   $: visibleItems = (() => {
     const q = query.trim().toLowerCase();
     return scopedItems.filter((it) => {
-      if (scope === 'unrecognized' && !needsSystem(it)) return false;
+      if (scope === 'unrecognized' && (!needsSystem(it) || isTrack($discIndex, it))) return false;
       if (scope === 'all' && platFilter && normalizePlatformIdForCoreMatch(it.platform_id) !== platFilter) {
         return false;
       }
@@ -603,6 +605,7 @@
   </div>
 
   <LibraryUnlisted {sources} {items} {onChanged} />
+  <LibraryPastImports {items} {onChanged} />
 
   <div class="lfv-bar">
     <div class="lfv-seg" role="group" aria-label="File view">
@@ -936,7 +939,7 @@
                           {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
                         </Badge>
                       {/if}
-                      {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
+                      {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}{#if isTrack($discIndex, it)}<Badge tone="neutral" size="sm">Part of a disc</Badge>{/if}
                       {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                       {#if it.parent_rel_path}<Badge tone="neutral" size="sm">Mod of {fileNameOnly(it.parent_rel_path)}</Badge>{/if}
                       <small class="mono">{fmtBytes(it.bytes)}</small>
@@ -1017,7 +1020,7 @@
                     {it.platform_id ? resolvePlatformMeta(it.platform_id).shortName : 'Unrecognized'}
                   </Badge>
                 {/if}
-                {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}
+                {#if it.system_file}<Badge tone="neutral" size="sm">BIOS</Badge>{/if}{#if isTrack($discIndex, it)}<Badge tone="neutral" size="sm">Part of a disc</Badge>{/if}
                 {#if it.internal_id}<Badge tone="info" size="sm">{it.internal_id}</Badge>{/if}
                 {#if it.parent_rel_path}
                   <Badge tone="neutral" size="sm">Mod: {fileNameOnly(it.parent_rel_path)}</Badge>

@@ -165,6 +165,8 @@ pub fn vault_filter_1g1r(
     if let Some(sid) = source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         items.retain(|i| i.source_id == sid);
     }
+    let discs = crate::filetype_cmds::discs(&state)?;
+    items.retain(|i| !crate::filetype_cmds::is_track(&discs, &i.source_id, &i.rel_path));
     Ok(filter_one_game_one_rom(
         &items,
         &policy.unwrap_or_default(),

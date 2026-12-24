@@ -37,6 +37,23 @@ pub struct UnlistedFiles {
     pub files: Vec<UnlistedFile>,
 }
 
+/// Where the last scan of each source keeps which files belong to one disc.
+const DISCS: &str = "vault.discs";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DiscFile {
+    pub rel_path: String,
+    pub bytes: u64,
+}
+
+/// A disc: the file that names its parts, and the parts it cannot do without.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DiscSet {
+    pub source_id: String,
+    pub rel_path: String,
+    pub parts: Vec<DiscFile>,
+}
+
 fn io(e: impl std::fmt::Display) -> TauError {
     TauError {
         code: ErrorCode::Io,
@@ -296,6 +313,82 @@ pub fn unlisted_save(
     state.store.kv_set(UNLISTED, source_id, &json).map_err(io)
 }
 
+pub fn discs_save<'a>(
+    state: &HostState,
+    source: &LibrarySourceConfig,
+    rels: impl Iterator<Item = &'a str>,
+) -> Result<(), TauError> {
+    let sets: Vec<DiscSet> = tau_providers::discs::sets(Path::new(&source.location), rels)
+        .into_iter()
+        .map(|(rel_path, parts)| DiscSet {
+            source_id: source.id.clone(),
+            rel_path,
+            parts: parts
+                .into_iter()
+                .map(|p| DiscFile {
+                    rel_path: p.rel_path,
+                    bytes: p.bytes,
+                })
+                .collect(),
+        })
+        .collect();
+    let json = serde_json::to_string(&sets).map_err(io)?;
+    state.store.kv_set(DISCS, &source.id, &json).map_err(io)
+}
+
+/// Works the discs of one source out again from what the library lists, after files were added or renamed without a scan.
+pub fn discs_refresh(state: &HostState, source: &LibrarySourceConfig) -> Result<(), TauError> {
+    let items = state.store.vault_list_items(None, None).map_err(io)?;
+    let mine = items.iter().filter(|i| i.source_id == source.id);
+    discs_save(state, source, mine.map(|i| i.rel_path.as_str()))
+}
+
+/// The discs the last scan of each library folder found.
+pub fn discs(state: &HostState) -> Result<Vec<DiscSet>, TauError> {
+    let mut out = Vec::new();
+    for source in state.store.library_source_list().map_err(io)? {
+        if let Some(json) = state.store.kv_get(DISCS, &source.id).map_err(io)? {
+            out.extend(serde_json::from_str::<Vec<DiscSet>>(&json).unwrap_or_default());
+        }
+    }
+    Ok(out)
+}
+
+/// Whether this file is a track of a disc, so of no use without the file that names it.
+pub fn is_track(discs: &[DiscSet], source_id: &str, rel_path: &str) -> bool {
+    discs
+        .iter()
+        .any(|d| d.source_id == source_id && d.parts.iter().any(|p| p.rel_path == rel_path))
+}
+
+/// The disc this file names, if it is the `.cue` or `.gdi` of one.
+pub fn disc_named_by<'a>(
+    discs: &'a [DiscSet],
+    source_id: &str,
+    rel_path: &str,
+) -> Option<&'a DiscSet> {
+    discs
+        .iter()
+        .find(|d| d.source_id == source_id && d.rel_path == rel_path)
+}
+
+/// Why a file of a disc cannot be moved or renamed by itself, if that would break the disc.
+pub fn disc_block(discs: &[DiscSet], source_id: &str, rel_path: &str, renaming: bool) -> Option<String> {
+    let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    if is_track(discs, source_id, rel_path) {
+        Some(format!("{name} is part of a disc. Its disc file looks for it by this name and in this folder."))
+    } else if !renaming && disc_named_by(discs, source_id, rel_path).is_some() {
+        Some(format!("{name} needs the other files of its disc beside it. Choose its system without moving it."))
+    } else {
+        None
+    }
+}
+
+#[tauri::command(async)]
+pub fn vault_disc_sets(state: tauri::State<'_, HostState>) -> Result<Vec<DiscSet>, TauError> {
+    discs(&state)
+}
+
 /// What the last scan of each library folder on this computer did not list.
 pub fn unlisted(state: &HostState) -> Result<Vec<UnlistedFiles>, TauError> {
     let sources = state.store.library_source_list().map_err(io)?;
@@ -345,6 +438,37 @@ mod tests {
         let path = root.join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_disc_is_known_by_its_file_and_its_tracks_stay_put() {
+        let root = ApprovedTempRoot::new_in_system_temp("disc-sets").unwrap();
+        put(root.path(), "psx/Game (Disc 1).cue", "FILE \"Game (Disc 1).bin\" BINARY\n");
+        put(root.path(), "psx/Game (Disc 1).bin", "data");
+        put(root.path(), "psx/Other.chd", "data");
+        let state = HostState::new(HostStore::open_in_memory().unwrap());
+        let source: LibrarySourceConfig = serde_json::from_value(serde_json::json!({
+            "id": "s", "kind": "local_vault", "name": "v",
+            "location": root.path().to_string_lossy(), "enabled": true,
+            "capabilities": {"offline_available": true, "supports_collections": false,
+                "supports_saves_sync": false, "requires_auth": false}
+        }))
+        .unwrap();
+        state.store.library_source_upsert(&source).unwrap();
+        discs_save(&state, &source, ["psx/Game (Disc 1).cue", "psx/Other.chd"].into_iter()).unwrap();
+        let sets = discs(&state).unwrap();
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].parts, [DiscFile { rel_path: "psx/Game (Disc 1).bin".into(), bytes: 4 }]);
+        assert!(is_track(&sets, "s", "psx/Game (Disc 1).bin"));
+        assert!(!is_track(&sets, "other", "psx/Game (Disc 1).bin"));
+        let blocked = |rel, renaming| disc_block(&sets, "s", rel, renaming).is_some();
+        assert!(blocked("psx/Game (Disc 1).bin", true) && blocked("psx/Game (Disc 1).bin", false));
+        assert!(blocked("psx/Game (Disc 1).cue", false) && !blocked("psx/Game (Disc 1).cue", true));
+        assert!(!blocked("psx/Other.chd", false));
+
+        // Nothing listed any more: the disc is gone too.
+        discs_refresh(&state, &source).unwrap();
+        assert!(discs(&state).unwrap().is_empty());
     }
 
     #[test]
@@ -512,6 +636,18 @@ mod tests {
         );
         bring_back(&state, "s", "gb/Left.gb").unwrap();
         assert_eq!(scan(), 2);
+        assert_eq!(unlisted(&state).unwrap()[0].total, 1);
+
+        // A type nothing knows, a loose sound and a loose .md are listed once the user says what they are.
+        for name in ["odd/Game.qqq", "odd/Tape.wav", "odd/Sonic.md"] {
+            put(root.path(), name, "data");
+        }
+        assert_eq!(scan(), 2);
+        assert_eq!(unlisted(&state).unwrap()[0].total, 4);
+        for name in ["odd/Game.qqq", "odd/Tape.wav", "odd/Sonic.md"] {
+            set_system(&state, "s", name, Some("genesis")).unwrap();
+        }
+        assert_eq!(scan(), 5);
         assert_eq!(unlisted(&state).unwrap()[0].total, 1);
     }
 }

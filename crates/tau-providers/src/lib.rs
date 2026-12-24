@@ -3,6 +3,7 @@
 pub mod lookup;
 pub mod metadata;
 
+pub mod discs;
 pub mod intake;
 pub mod transfer;
 
