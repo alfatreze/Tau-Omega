@@ -29,7 +29,7 @@
     vaultTrashList,
     type ModMetadataRecord,
   } from './tau-api';
-  import { groupGameEntries } from './gameVariants';
+  import { gameItems, groupLibrary } from './libraryGames';
   import LibraryPlatformsView, { type LibraryPlatformSummary } from './LibraryPlatformsView.svelte';
   import LibraryMovedFiles from './LibraryMovedFiles.svelte';
   import LibraryPlatformDetail from './LibraryPlatformDetail.svelte';
@@ -58,7 +58,7 @@
   import { findVaultDuplicates, type DuplicateSummary } from './vaultDuplicates';
   import { cardBindingStore, refreshOfflineReconcile } from './systemStore';
   import { errorMessage } from './backend';
-  import { bytesWithTracks, comparable, discIndex, isTrack, loadDiscs } from './discSetsStore';
+  import { comparable, discIndex, isTrack, loadDiscs } from './discSetsStore';
 
   export let openLibrarySettings: () => void = () => {};
   export let resetTick = 0;
@@ -224,22 +224,9 @@
   }
 
   function startPostSyncCoverSweep(vaultRows: VaultItemRecord[]) {
-    const topGames = vaultRows.filter((it) => !it.parent_rel_path && !isTrack($discIndex, it) && !it.system_file && it.platform_id && it.is_recognized !== false);
+    const topGames = gameItems(vaultRows, $discIndex);
     if (!topGames.length) return;
-    const grouped = groupGameEntries(
-      topGames.map((it) => {
-        const pid = normalizePlatformIdForCoreMatch(it.platform_id);
-        return {
-          name: fileNameOnly(it.rel_path),
-          relPath: `${it.source_id}:${it.rel_path}`,
-          folderRel: '',
-          bytes: it.bytes,
-          modified: it.updated_at_unix,
-          platformId: pid,
-          platformName: resolvePlatformMeta(pid).name,
-        };
-      }),
-    );
+    const grouped = groupLibrary(topGames, $discIndex);
     enqueueBackgroundLibrarySync(
       grouped.map((g) => ({
         platformId: g.platformId,
@@ -405,23 +392,9 @@
   $: unrecognizedCount = items.filter((it) => !it.system_file && !isTrack($discIndex, it) && (!it.is_recognized || !it.platform_id)).length;
   $: duplicateSummary = findVaultDuplicates(comparable($discIndex, items));
 
-  $: topLevelGameItems = items.filter((it) => !it.parent_rel_path && !isTrack($discIndex, it) && !it.system_file && it.platform_id && it.is_recognized !== false);
+  $: topLevelGameItems = gameItems(items, $discIndex);
   $: modItems = items.filter((it) => !!it.parent_rel_path);
-
-  $: allGroupedTitles = groupGameEntries(
-    topLevelGameItems.map((it) => {
-      const pid = normalizePlatformIdForCoreMatch(it.platform_id);
-      return {
-        name: fileNameOnly(it.rel_path),
-        relPath: `${it.source_id}:${it.rel_path}`,
-        folderRel: '',
-        bytes: bytesWithTracks($discIndex, it),
-        modified: it.updated_at_unix,
-        platformId: pid,
-        platformName: resolvePlatformMeta(pid).name,
-      };
-    }),
-  );
+  $: allGroupedTitles = groupLibrary(topLevelGameItems, $discIndex);
 
   $: cardCoreMap = (() => {
     const map = new Map<string, string[]>();

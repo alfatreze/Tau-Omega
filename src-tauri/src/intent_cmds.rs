@@ -213,7 +213,7 @@ fn stopped_message(title: &str, why: &str, applied: usize, backup: Option<&str>)
     format!("Stopped at {title}: {why} {done}. The rest is still waiting, so you can try again.{kept}")
 }
 
-fn build_reconcile_plan(
+pub(crate) fn build_reconcile_plan(
     state: &HostState,
     card: &CardRecord,
     known: &mut KnownFiles<'_>,
@@ -566,15 +566,15 @@ pub fn offline_intent_execute(
 }
 
 /// What the user agreed to send.
-struct Send {
-    confirmation: String,
-    include_conflicts: bool,
-    intent_ids: Option<Vec<String>>,
+pub(crate) struct Send {
+    pub confirmation: String,
+    pub include_conflicts: bool,
+    pub intent_ids: Option<Vec<String>>,
 }
 
 /// Carries out the waiting changes the user agreed to. Stop is heeded between two files, so the one being written is
 /// always finished; what was not done goes on waiting.
-fn send(
+pub(crate) fn send(
     state: &HostState,
     card: &CardRecord,
     Send { confirmation, include_conflicts, intent_ids }: Send,

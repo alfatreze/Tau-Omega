@@ -536,4 +536,90 @@ mod tests {
         assert!(found["gb"].loads.contains("gb"), "{found:?}");
         assert!(found["snes"].loads.is_empty());
     }
+
+    /// Everything from the profile to the card, on a volume formatted as cards are. Run by hand on a throwaway disk image
+    /// called TAUTEST: `TAU_TEST_CARD=/path cargo test --locked real_volume -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a throwaway volume"]
+    fn a_real_volume() {
+        use crate::intent_cmds::{QueueFor, Send, build_reconcile_plan, queue, send};
+        let at = std::env::var("TAU_TEST_CARD").expect("TAU_TEST_CARD");
+        assert!(at.contains("TAUTEST"), "only a throwaway volume");
+        const GAMES: usize = 200;
+        let names: Vec<String> = (0..GAMES).map(|n| format!("Game {n}.gb")).collect();
+        let list: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut b = Bench::new(&list);
+        for name in &names {
+            fs::write(b.root.path().join("library").join(name), name.repeat(8000)).unwrap();
+        }
+        let gb = Path::new(&at).join("Cores/me.GB");
+        fs::create_dir_all(&gb).unwrap();
+        fs::write(gb.join("core.json"), r#"{"core":{"magic":"APF_VER_1","metadata":{"platform_ids":["gb"],"shortname":"x","author":"me","version":"1"}}}"#).unwrap();
+        b.card = cards::connected(&b.state, &at).unwrap();
+        assert!(!ledger_host::is_passing(&b.card.id), "{}", b.card.id);
+        println!("card {}", b.card.id);
+
+        let look = |names: &[&str]| -> ProfileReview {
+            let wants: Vec<ProfileWant> = names
+                .iter()
+                .map(|n| ProfileWant { title: (*n).into(), source_id: "s".into(), rel_path: (*n).into(), entry: 0 })
+                .collect();
+            let t = std::time::Instant::now();
+            let r = review(&b.state, &b.card, &systems_on(&b.card), &wants, &[], &mut None).unwrap();
+            println!("review of {}: {:.2?}, {} changes, {} in place", names.len(), t.elapsed(), r.changes.len(), r.in_place);
+            r
+        };
+        let apply = |r: &ProfileReview, groups: &[ProfileGroup], stop_at: Option<u64>| {
+            let requests: Vec<_> =
+                r.changes.iter().filter(|c| groups.contains(&c.group)).flat_map(|c| c.requests.clone()).collect();
+            let to = QueueFor { card_key: &at, card_label: "Test", target_id: "analogue_pocket" };
+            queue(&b.state, &to, requests, &mut None).unwrap();
+            let mut known = KnownFiles::new(&b.state, Some(&b.card)).unwrap();
+            let plan = build_reconcile_plan(&b.state, &b.card, &mut known, &mut None).unwrap();
+            let mut watch = |p: Progress| p.stage != Stage::Copying || Some(p.done) != stop_at;
+            let what = Send { confirmation: plan.plan_id, include_conflicts: false, intent_ids: None };
+            let t = std::time::Instant::now();
+            let done = send(&b.state, &b.card, what, &b.root.path().join("kept"), &mut Some(&mut watch));
+            println!("send: {:.2?}", t.elapsed());
+            done
+        };
+        use ProfileGroup::{Add, Changed, Leaving, Newer};
+        let count = |r: &ProfileReview, g: ProfileGroup| r.changes.iter().filter(|c| c.group == g).count();
+
+        let r = look(&list);
+        assert_eq!(count(&r, Add), GAMES);
+        let done = apply(&r, &[Add], Some(80)).unwrap();
+        assert_eq!((done.applied, done.stopped), (80, true));
+        let r = look(&list);
+        assert_eq!((r.in_place, count(&r, Add)), (80, GAMES - 80));
+        assert_eq!(apply(&r, &[Add], None).unwrap().applied, GAMES - 80);
+        assert_eq!(look(&list).in_place, GAMES);
+        std::thread::sleep(Duration::from_secs(6));
+        look(&list);
+        assert_eq!(look(&list).in_place, GAMES);
+
+        // One edited on the card, one changed in the library, three no longer wanted, one that is not from Omega.
+        let folder = Path::new(&at).join("Assets/gb/common");
+        fs::write(folder.join("Game 5.gb"), "played").unwrap();
+        fs::write(folder.join("Mine.gb"), "mine").unwrap();
+        fs::write(b.root.path().join("library/Game 6.gb"), "a better dump").unwrap();
+        let fewer = &list[..GAMES - 3];
+        let r = look(fewer);
+        assert_eq!((count(&r, Changed), count(&r, Newer), count(&r, Leaving), r.left_alone), (1, 1, 3, 1));
+        assert_eq!(apply(&r, &[Leaving, Newer], None).unwrap().applied, 4);
+        assert_eq!(fs::read_to_string(folder.join("Game 5.gb")).unwrap(), "played");
+        assert_eq!(fs::read_to_string(folder.join("Mine.gb")).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(folder.join("Game 6.gb")).unwrap(), "a better dump");
+        assert!(!folder.join("Game 199.gb").exists());
+        let mut kept = Vec::new();
+        files_under(b.root.path(), "kept", 8, &mut kept);
+        assert_eq!(kept.len(), 4, "{kept:?}");
+
+        // More than the card can take: refused as a whole.
+        fs::write(b.root.path().join("library/Game 7.gb"), vec![7u8; 60 << 20]).unwrap();
+        let r = look(fewer);
+        let e = apply(&r, &[Newer], None).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InsufficientSpace);
+        assert_eq!(fs::read_to_string(folder.join("Game 7.gb")).unwrap(), "Game 7.gb".repeat(8000));
+    }
 }

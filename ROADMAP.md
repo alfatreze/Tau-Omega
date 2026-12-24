@@ -9,7 +9,7 @@ Experimental channel.
 2. **Moved files keep their information.** Built 2026-12-24.
 3. **Tell cards apart** by their volume, not by where they are mounted (D-046). Built 2026-12-24; the Windows part needs a try on a real computer.
 4. **Large sends:** queue in one go, progress, stop (D-047). Built 2026-12-24: 5,000 files are queued in 0.5 s and reviewed in 0.1 s on the owner's Mac.
-5. **Card profiles:** what a card should hold, and a review of what to add or remove.
+5. **Card profiles:** what a card should hold, and a review of what to add or remove (D-048). Built 2026-12-24; tried on a FAT32 disk image, not yet on a real card.
 
 Then: one record per game, devices described as data, a second core with its own library. Waits for the owner: the full Spectrum controls list.
 

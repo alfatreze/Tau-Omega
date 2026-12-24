@@ -842,6 +842,55 @@ let mockIntentSeq = 1;
 const mockOfflineIntents: import('./generated').OfflineIntentRecord[] = [];
 
 const mockStopped = new Set<string>();
+
+// Card profiles. The mock card holds a few files from earlier; `?cardFree=` is its free space in bytes.
+const MOCK_CARDS = [
+  { card_id: 'mock-card', label: 'Pocket', path: CARD, hardware_id: 'analogue_pocket' },
+  { card_id: 'travel-card', label: 'Travel', path: '/Volumes/Travel', hardware_id: 'analogue_pocket' },
+];
+// `?cardProfile=1`: the Pocket card has one already.
+const seededProfile = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('cardProfile');
+let mockProfiles: import('./generated').CardProfile[] = seededProfile
+  ? [{ id: 'seeded', name: 'Pocket', never: [], created_at: 1, updated_at: 1, entries: [['gba', 'Game Boy Advance'], ['snes', 'Super Nintendo'], ['nds', 'Nintendo DS']].map(([key, title]) => ({ kind: 'system' as const, key, title, versions: 'best' as const })) }]
+  : [];
+const mockProfileOf: Record<string, string> = seededProfile ? { 'mock-card': 'seeded' } : {};
+const mockOnCard = new Map<string, 'same' | 'older' | 'edited'>([
+  ['Assets/gba/common/Old Favourite.gba', 'same'],
+  ['Assets/gba/common/Golden Sun (USA, Europe).gba', 'older'],
+]);
+function mockProfileReview(wanted: import('./generated').ProfileWant[]): import('./generated').ProfileReview {
+  const changes: import('./generated').ProfileChange[] = [];
+  const places = new Set<string>();
+  const change = { why: null, platform_id: null, dest_rel_path: null, entry: null, files: 1, bytes_to_write: 0, bytes_freed: 0, ticked: false, requests: [] };
+  const systems = new Set(coresTreeMock().flatMap((n) => n.cores.flatMap((c) => c.platforms)));
+  let in_place = 0;
+  for (const w of wanted) {
+    const item = mockVaultItems.find((it) => it.source_id === w.source_id && it.rel_path === w.rel_path);
+    if (!item) continue;
+    const base = { ...change, title: w.title, entry: w.entry, platform_id: item.platform_id };
+    if (!systems.has(item.platform_id ?? '')) {
+      changes.push({ ...base, group: 'needs_you', why: 'no_core' });
+      continue;
+    }
+    const dest = `Assets/${item.platform_id}/common/${w.rel_path.split('/').pop()}`;
+    places.add(dest);
+    const now = mockOnCard.get(dest);
+    if (now === 'same') {
+      in_place++;
+      continue;
+    }
+    changes.push({
+      ...base, group: now === 'older' ? 'newer' : now ? 'changed' : 'add', dest_rel_path: dest, bytes_to_write: item.bytes, bytes_freed: now ? item.bytes : 0, ticked: now !== 'edited',
+      requests: [{ op_kind: 'copy_to_card', title: w.title, source_path: `/Users/me/Vault/${w.rel_path}`, dest_rel_path: dest, patch_spec: null, card_sha256: now ? 'c'.repeat(64) : '' }],
+    });
+  }
+  for (const [dest, now] of mockOnCard) {
+    if (places.has(dest) || now !== 'same') continue;
+    const title = dest.split('/').pop()!.replace(/\.[^.]+$/, '');
+    changes.push({ ...change, group: 'leaving', title, dest_rel_path: dest, bytes_freed: 4_194_304, requests: [{ op_kind: 'remove_from_card', title, source_path: null, dest_rel_path: dest, patch_spec: null, card_sha256: 'c'.repeat(64) }] });
+  }
+  return { changes, in_place, left_alone: 3, free_bytes: Number(new URLSearchParams(window.location.search).get('cardFree') ?? 8_000_000_000) };
+}
 function buildMockReconcilePlan(card: string): import('./generated').ReconcilePlan {
   const key = card.replace(/\/+$/, '');
   const binding = mockCardBindings.get(key) ?? null;
@@ -2884,6 +2933,27 @@ const handlers: Record<string, (args: any) => unknown> = {
         opKind: r.op_kind, title: r.title, sourcePath: r.source_path, destRelPath: r.dest_rel_path, patchSpec: r.patch_spec,
       }),
     ),
+  card_profiles: (a) => ({
+    profiles: mockProfiles.map((p) => ({ ...p })),
+    cards: MOCK_CARDS.map((c) => ({ ...c, profile_id: mockProfileOf[c.card_id] ?? null, connected: c.path === String(a.card ?? '').replace(/\/+$/, '') })),
+  }),
+  card_profile_save: (a) => {
+    const profile = { ...(a.profile as import('./generated').CardProfile) };
+    if (!profile.id) profile.id = `profile-${mockIntentSeq++}`;
+    mockProfiles = [...mockProfiles.filter((p) => p.id !== profile.id), profile];
+    return profile;
+  },
+  card_profile_delete: (a) => {
+    mockProfiles = mockProfiles.filter((p) => p.id !== a.id);
+    for (const [card, id] of Object.entries(mockProfileOf)) if (id === a.id) delete mockProfileOf[card];
+    return null;
+  },
+  card_profile_use: (a) => {
+    if (a.profileId) mockProfileOf[String(a.cardId)] = String(a.profileId);
+    else delete mockProfileOf[String(a.cardId)];
+    return null;
+  },
+  card_profile_review: (a) => mockProfileReview(a.wanted as import('./generated').ProfileWant[]),
   offline_intent_list: (a) => {
     const key = a.cardKey ? String(a.cardKey).replace(/\/+$/, '') : null;
     const includeHistory = !!a.includeHistory;
@@ -2933,6 +3003,8 @@ const handlers: Record<string, (args: any) => unknown> = {
           const fname = item.intent.dest_rel_path.split('/').pop();
           if (fname && !mockRoms.includes(fname)) mockRoms.push(fname);
         }
+        if (item.intent.op_kind === 'remove_from_card') mockOnCard.delete(item.intent.dest_rel_path);
+        else mockOnCard.set(item.intent.dest_rel_path, 'same');
         applied++;
         if (item.bytes_delta > 0) bytes_written += item.bytes_delta;
       } else {

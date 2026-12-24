@@ -21,7 +21,8 @@ function listen() {
   return listening;
 }
 
-async function watched<T>(run: (jobId: string) => Promise<T>): Promise<T> {
+/** Runs something that reports progress and can be stopped; `SendProgress` shows it. */
+export async function watched<T>(run: (jobId: string) => Promise<T>): Promise<T> {
   await listen();
   const jobId = newJobId();
   sending.set({ jobId, stage: 'reading', done: 0, total: 0, what: '', stopping: false });

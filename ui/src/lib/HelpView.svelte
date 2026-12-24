@@ -19,6 +19,10 @@
       'Press Rescan in the Library after you add, change or remove files. Only new and changed files are read, so it is quick.',
       'You can move and rename games in Finder or Explorer. After a rescan they keep their mods, patches and system, as long as they stay in the same library folder.',
       'If your games are on a drive that is not connected, Tau Omega keeps the list and asks you first. If something looks wrong, turn on Read every file again in Settings, Library, and rescan.' ] },
+    { title: 'Decide what belongs on a card', text: [
+      'On the Card page, open What belongs here and add collections, systems or single games. In the Library, Add to a card does the same. Nothing is sent yet.',
+      'Review changes shows what would be added, replaced or removed. Only what you tick is done. Tau Omega never offers to remove a file it did not send, and it does not touch your saves.',
+      'Put what matters most at the top. When a card is too small, Tau Omega suggests leaving out entries from the end.' ] },
     { title: 'Send games to a card', text: [
       'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',
       'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.',

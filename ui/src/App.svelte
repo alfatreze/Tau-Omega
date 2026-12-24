@@ -341,7 +341,7 @@
   let activeCore: Core | null = null;
   $: if (activeCore && !isMusicCoreAllowed(activeCore, $musicFeatures)) activeCore = audioCores[0] ?? null;
   $: if (!activeCore && audioCores.length) activeCore = audioCores[0];
-  let cardTab: 'overview' | 'history' = 'overview';
+  let cardTab: 'overview' | 'profile' | 'history' = 'overview';
   let bitOpen = false;
   $: sidebarBitState = (bitOpen ? 'listening' : 'idle') as BitAvatarState;
   $: sidebarBitActivity = (
@@ -524,6 +524,7 @@
     {cores}
     openPackage={(zip) => { tauUpdateZip = zip; }}
     changed={() => { void openFolder(); }}
+    openProfile={() => { cardTab = 'profile'; page = 'cards'; }}
     openFirmware={(sysId) => {
       selectedFirmwareModule.set(sysId);
       if (sysId === 'analogue_pocket' || sysId === 'game_bub') {

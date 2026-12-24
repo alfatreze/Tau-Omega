@@ -19,6 +19,7 @@ import {
   systemsList,
 } from './tau-api';
 import type { CardDeviceInfo, DeviceKind, SystemProfile } from './types';
+import { checkProfile } from './cardProfileStore';
 
 export const DEFAULT_SYSTEMS: SystemProfile[] = [
   {
@@ -149,6 +150,7 @@ export async function inspectAndMaybeWizard(card: string, forceWizard = false): 
     cardBindingStore.set(null);
     cardTargetInspectStore.set(null);
     offlineReconcilePlanStore.set(null);
+    void checkProfile('');
     return null;
   }
   try {
@@ -164,6 +166,7 @@ export async function inspectAndMaybeWizard(card: string, forceWizard = false): 
       cardWizardStore.set({ open: true, cardPath: card, detection: det });
     }
     void refreshOfflineReconcile(card);
+    void checkProfile(card);
     return det;
   } catch {
     return null;

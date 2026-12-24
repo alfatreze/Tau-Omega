@@ -4,6 +4,9 @@ What the Experimental builds have that the newest Stable release (0.6.8) does no
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
+- **What belongs on a card:** a new tab on the Card page where you choose the collections, systems and games a card should hold. Tau Omega shows what to add, replace or remove, and changes nothing until you agree. Removals are never ticked for you, and only files Tau Omega sent itself are offered.
+- "Add to a card…" on games, systems and collections in the Library. You can also keep a game off a card for good.
+- Several cards can share one profile, and you can edit it while a card is away. When the card is back, a notice says how many changes there are to review.
 - Back up a core's saves to this computer, with dates, and put back the ones you choose. You see which saves are newer on the card first.
 - A short start guide on the Card page: open your card, install a core, add your games or music.
 - Your games in one library: every system in one place, duplicates grouped, collections, covers and game details.

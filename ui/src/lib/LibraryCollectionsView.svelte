@@ -20,6 +20,7 @@
   import { GAME_STATUS_OPTIONS, gameStatusKey, gameStatusMap } from './gameStatusStore';
   import GameStatusMenu from './GameStatusMenu.svelte';
   import LibrarySendModal from './LibrarySendModal.svelte';
+  import AddToCardModal from './AddToCardModal.svelte';
   import { vaultCollectionDelete, vaultCollectionSetMembers, vaultCollectionUpsert } from './tau-api';
   import { errorMessage } from './backend';
 
@@ -84,6 +85,7 @@
 
   let activeId = '';
   let sendOpen = false;
+  let belongs: LibraryCollectionRecord | null = null;
   let sendGroups: GameGroup[] = [];
   let deleteConfirmId = '';
   let busy = false;
@@ -313,6 +315,7 @@
           <Icon name="sd-card" size={14} />
           Send collection to card
         </Button>
+        <Button variant="secondary" size="sm" on:click={() => (belongs = activeCollection)}>Add to a card…</Button>
         {#if activeCollection.kind === 'smart'}
           <Button variant="secondary" size="sm" on:click={() => activeCollection && duplicateAsManual(activeCollection)}>
             <Icon name="stack" size={14} />
@@ -596,6 +599,9 @@
   </Modal>
 {/if}
 
+{#if belongs}
+  <AddToCardModal entries={[{ kind: 'collection', key: belongs.id, title: belongs.name, versions: 'best' }]} onClose={() => (belongs = null)} />
+{/if}
 {#if sendOpen}
   <LibrarySendModal
     groups={sendGroups}

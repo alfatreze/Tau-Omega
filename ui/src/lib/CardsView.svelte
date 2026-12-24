@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The Card page: what is about the card as a whole. Overview (known cards, updates, what needs attention, libraries) and History
-  // (every sync). Cores are not listed here: the Cores section has them, grouped like the openFPGA Library.
+  // The Card page: what is about the card as a whole. Overview (known cards, updates, what needs attention, libraries), what belongs on
+  // it, and History (every sync). Cores are not listed here: the Cores section has them, grouped like the openFPGA Library.
   import { Button, Badge, EmptyState, Tabs } from '@ui';
   import CardIcon from './CardIcon.svelte';
   import StartGuide from './StartGuide.svelte';
@@ -13,6 +13,7 @@
   import { plural, size } from './coresFormat';
   import type { VolumeSpace } from './types';
   import FirmwarePanel from './FirmwarePanel.svelte';
+  import CardProfileView from './CardProfileView.svelte';
   import NeededFilesModal from './NeededFilesModal.svelte';
   import { isMusicCoreAllowed, musicFeatures } from './musicFlagsStore';
   import { cardBindingStore, cardDevice, cardTargetInspectStore, openCardWizard } from './systemStore';
@@ -27,8 +28,8 @@
   export let openCoreLibrary: (core: Core) => unknown; export let openCore: (id: string) => unknown; export let browseCores: () => unknown; export let openUpdates: () => unknown;
   export let openMarketplace: () => unknown = () => {}; export let openLibraryPage: () => unknown = () => {};
   /** Which tab shows; the page above can switch it (a sync's "View details" opens History). */
-  export let tab: 'overview' | 'history' = 'overview';
-  const TABS: ['overview' | 'history', string][] = [['overview', 'Overview'], ['history', 'History']];
+  export let tab: 'overview' | 'profile' | 'history' = 'overview';
+  const TABS: [typeof tab, string][] = [['overview', 'Overview'], ['profile', 'What belongs here'], ['history', 'History']];
   let checklistOpen = false;
   $: needing = $coresTreeStore.flatMap((n) => n.cores.filter((c) => c.missing > 0).map((c) => ({ ...c, platformName: n.platform.name })));
   $: libraries = cores.filter((c) => c.library_capable && isMusicCoreAllowed(c, $musicFeatures));
@@ -93,11 +94,13 @@
       ariaLabel="Card sections"
       items={TABS.map(([id, label]) => ({ id, label }))}
       value={tab}
-      onChange={(next) => (tab = next === 'history' ? 'history' : 'overview')}
+      onChange={(next) => (tab = TABS.find(([id]) => id === next)?.[0] ?? 'overview')}
     />
     <div id={`card-panel-${tab}`} role="tabpanel" aria-labelledby={`card-tab-${tab}`} tabindex="-1">
     {#if tab === 'history'}
       <slot />
+    {:else if tab === 'profile'}
+      <CardProfileView card={cardMounted === false ? '' : path} {openCore} {openLibraryPage} />
     {:else}
     <p class="notice" role="status">{notice}</p>
     {#if path}

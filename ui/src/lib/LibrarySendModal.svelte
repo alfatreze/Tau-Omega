@@ -4,9 +4,7 @@
   import { onMount } from 'svelte';
   import { Badge, Button, Modal, Select } from '@ui';
   import { errorMessage } from './backend';
-  import { get } from 'svelte/store';
-  import { matchingPlugins } from './pluginMatch';
-  import { activationOf, pluginSettings } from './pluginSettingsStore';
+  import { listCoresOn } from './listCores';
   import PluginSendModal from './PluginSendModal.svelte';
   import { plural, size } from './coresFormat';
   import { primaryFiles, type GameGroup, type GameVariantFile } from './gameVariants';
@@ -20,7 +18,7 @@
   import { cardBindingStore, refreshOfflineReconcile, systemsStore } from './systemStore';
   import { queueForCard, sendWaiting, sentSummary } from './sendStore';
   import SendProgress from './SendProgress.svelte';
-  import type { CardBindingRecord, DeviceKind, IntentRequest, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
+  import type { CardBindingRecord, IntentRequest, LibrarySourceConfig, SyncPatchRecipe, VaultItemRecord } from './generated';
   import type { PlatformNode } from './types';
 
   export let groups: GameGroup[] = [];
@@ -96,18 +94,7 @@
   $: listCore = (() => {
     const plats = new Set(groups.map((g) => g.platformId.toLowerCase()));
     if (!targetBinding || plats.size !== 1) return null;
-    for (const node of coreNodes) {
-      for (const c of node.cores) {
-        if (c.disabled) continue;
-        const plugin = matchingPlugins({
-          device: targetBinding.hardware_id as DeviceKind,
-          coreId: c.id,
-          platformIds: [c.platform, ...c.platforms],
-        }).find((p) => p.library?.takes_library_sends && plats.has(p.library.platform) && activationOf(get(pluginSettings), p.id) !== 'off');
-        if (plugin?.library) return { coreId: c.id, name: c.shortname || c.id, pluginId: plugin.id, title: plugin.library.title };
-      }
-    }
-    return null;
+    return listCoresOn(targetBinding.hardware_id, coreNodes).find((c) => plats.has(c.platform)) ?? null;
   })();
   // Offered first when it is there; the user can still pick a folder or another core.
   let offeredFor = '';

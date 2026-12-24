@@ -21,7 +21,7 @@
       </span>
       <Button variant="secondary" size="sm" disabled={$sending.stopping} on:click={stopSending}>Stop</Button>
     </div>
-    <div class="snd-track" role="progressbar" aria-label="Sending to the card" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent ?? undefined}>
+    <div class="snd-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent ?? undefined}>
       <div class="snd-fill" style={`width: ${percent ?? 0}%`}></div>
     </div>
   </div>

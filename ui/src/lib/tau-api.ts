@@ -879,6 +879,20 @@ export const offlineIntentQueue = (args: {
   patchSpec: args.patchSpec ?? null,
 });
 
+/** What belongs on each card. `card` is the connected card, if there is one. */
+export const cardProfiles = (card: string | null) => invoke<import('./generated').ProfileBook>('card_profiles', { card });
+export const cardProfileSave = (profile: import('./generated').CardProfile) =>
+  invoke<import('./generated').CardProfile>('card_profile_save', { profile });
+export const cardProfileDelete = (id: string) => invoke<void>('card_profile_delete', { id });
+export const cardProfileUse = (cardId: string, profileId: string | null) =>
+  invoke<void>('card_profile_use', { cardId, profileId });
+/** How the connected card differs from its profile. Reads only. */
+export const cardProfileReview = (args: {
+  card: string;
+  wanted: import('./generated').ProfileWant[];
+  recipeIds: string[];
+  jobId: string;
+}) => invoke<import('./generated').ProfileReview>('card_profile_review', args);
 /** Many changes for one card in one go, all or none. */
 export const offlineIntentQueueMany = (args: {
   cardKey: string;

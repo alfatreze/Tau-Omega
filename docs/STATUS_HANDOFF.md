@@ -1,6 +1,31 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-24): review of Experimental, the six-step plan
+## LATEST (2026-12-24): a library that remembers, and card profiles
+**State.** The five steps the owner approved (`ROADMAP.md`, top) are on `main`, committed and not pushed, on top of the six-step plan below.
+
+- **Rescans (D-045):** `file_facts` table, `src-tauri/src/library_scan.rs`; the system is still decided afresh each time. A folder that suddenly
+  shows far fewer games is asked about (`ScanShrunkModal`).
+- **Moved files:** `file_facts::moved`, `store::carry_path`, `LibraryMovedFiles`. Within one library folder only.
+- **Cards apart (D-046):** `src-tauri/src/cards.rs`, `cards` table, `offline_intents.card_id`; `SameCardQuestion` when it cannot be told.
+- **Large sends (D-047):** `known_files.rs`, `card_files` table, `offline_intent_queue_many`, `intent_cmds::{queue, send}`; `sendStore.ts` and
+  `SendProgress.svelte` for progress and Stop. What is replaced or removed is read again first.
+- **Card profiles (D-048):** `tau-engine/src/card_profile.rs` (pure), `src-tauri/src/profile_cmds.rs`, tables `card_profiles` and
+  `card_profile_cards`; `cardProfile.ts` (which files), `cardProfileStore.ts`, `CardProfileView`, `CardProfileReview`, `AddToCardModal`.
+  `libraryGames.ts` groups the library for the Library page and for profiles; `listCores.ts` finds cores with their own list. Suite `card-profile`.
+
+**Checked by hand:** the whole path on a FAT32 disk image (`profile_cmds::tests::a_real_volume`, ignored, needs `TAU_TEST_CARD`): 200 games,
+stopped partway, a file edited on the card, removals, a card that is too full. 5,000 files to a folder (`intent_cmds`, `thousands_of_files`).
+Schema 17: the last published Experimental (schema 13) opened, scanned and queued in a database from this version, and nothing was lost.
+Stable 0.6.8 has no library database, so there is nothing to compare there.
+
+**Hazards and what is not checked:** no real card yet; nothing in the packaged app beyond building it; the Windows card ID (`vol`) has never run on
+Windows; network drives not measured. A file on a card changed without its size or date changing shows as "in place" until it is replaced or
+removed, when it is read again. The first review of a card reads every file there that shares a name with a wanted game.
+
+**Next:** a dry run on `CARDWRITE` (not connected on 2026-12-24), then a send with the owner's yes. The owner's answers on pushing and on the
+Spectrum controls list. Later: joined game records, devices as data, a second library plugin.
+
+## 2026-12-24: review of Experimental, the six-step plan
 **State.** The owner approved a six-step plan (`ROADMAP.md`, top). All six are on `main`, committed and not pushed, except
 the full Spectrum controls list, which waits for the owner's yes (ODbL).
 

@@ -13,6 +13,7 @@
   import ScanShrunkModal from './ScanShrunkModal.svelte';
   import { firmwareStatus } from './tau-api';
   import { sentSummary } from './sendStore';
+  import { profileChanges, reviewAsked } from './cardProfileStore';
   import { cardDevice, cardTargetInspectStore, offlineReconcilePlanStore } from './systemStore';
   import { installedSystemUpdaters } from './systemUpdaters';
   import type { Core, FirmwareCardStatus } from './types';
@@ -23,6 +24,8 @@
   export let cores: Core[] = [];
   export let openPackage: (zipPath: string) => void;
   export let changed: () => void = () => {};
+  /** Opens what belongs on the card. */
+  export let openProfile: () => void = () => {};
   export let openFirmware: (systemId: 'analogue_pocket' | 'game_bub' | 'dspico') => void = () => {};
 
   $: hasPocket = $installedSystemUpdaters.some((u) => u.id === 'analogue_pocket');
@@ -68,6 +71,14 @@
       <Button variant="primary" size="sm" on:click={() => (reconcileModalOpen = true)}>
         Review and send…
       </Button>
+    </span>
+  </div>
+{/if}
+{#if $profileChanges}
+  <div class="sys-alert-bar" role="status" data-system-alert="card_profile">
+    <span><strong>{$profileChanges.count}</strong> {$profileChanges.count === 1 ? 'change' : 'changes'} to review for <strong>{$profileChanges.label}</strong>, from what belongs on it.</span>
+    <span class="sys-alert-actions">
+      <Button variant="primary" size="sm" on:click={() => { openProfile(); reviewAsked.set(true); }}>Review…</Button>
     </span>
   </div>
 {/if}

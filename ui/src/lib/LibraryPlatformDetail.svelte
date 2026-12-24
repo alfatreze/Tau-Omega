@@ -14,6 +14,7 @@
     OfflineIntentRecord,
     PatchChainPreview,
     PatchPreview,
+    ProfileEntry,
     SyncPatchRecipe,
     TrashQuarantineRecord,
     VaultItemRecord,
@@ -80,6 +81,7 @@
   import GameStatusMenu from './GameStatusMenu.svelte';
   import GameArtworkPickerSheet from './GameArtworkPickerSheet.svelte';
   import LibrarySendModal from './LibrarySendModal.svelte';
+  import AddToCardModal from './AddToCardModal.svelte';
   import Lightbox from './Lightbox.svelte';
   import { platformFallbackArt } from './platformArt';
   import { platformHardwareIcon } from './platformCatalog';
@@ -144,6 +146,8 @@
   let selectedGroupKeys = new Set<string>();
   let sendModalGroups: GameGroup[] = [];
   let sendInitialRecipeIds: string[] = [];
+  let belongEntries: ProfileEntry[] = [];
+  const asEntry = (g: GameGroup): ProfileEntry => ({ kind: 'game', key: collectionItemKeyForGroup(g), title: g.title, versions: 'best' });
   let modDetectOpen = false;
   let lastInitGroupKey = '';
   let collectionMenuOpen = false;
@@ -1154,6 +1158,12 @@
     </nav>
     {#if !activeGroup}
       <div class="lpd-head-actions">
+        {#if groups.length}
+          <Button variant="secondary" size="sm" on:click={() => (belongEntries = [{ kind: 'system', key: platform.id, title: platform.name, versions: 'best' }])}>
+            <Icon name="sd-card" size={14} />
+            Add to a card…
+          </Button>
+        {/if}
         {#if primaryLocalSource}
           <Button variant="secondary" size="sm" on:click={onRescan} disabled={scanning}>
             <Icon name="hard-drive" size={14} />
@@ -1214,6 +1224,10 @@
             <div class="hero-actions">
               <Button variant="primary" size="sm" on:click={() => { sendInitialRecipeIds = []; sendModalGroups = [activeGroup]; }}>
                 Send to card / core…
+              </Button>
+              <Button variant="secondary" size="sm" on:click={() => activeGroup && (belongEntries = [asEntry(activeGroup)])}>
+                <Icon name="sd-card" size={14} />
+                Add to a card…
               </Button>
               <Button variant="secondary" size="sm" on:click={() => (collectionMenuOpen = !collectionMenuOpen)}>
                 <Icon name="star" size={14} />
@@ -2099,6 +2113,7 @@
                   <Button variant="ghost" size="sm" on:click={() => (selectedGroupKeys = new Set())}>
                     Clear
                   </Button>
+                  <Button variant="secondary" size="sm" on:click={() => (belongEntries = selectedGroupsList.map(asEntry))}>Add to a card…</Button>
                   <Button variant="primary" size="sm" on:click={() => (sendModalGroups = selectedGroupsList)}>
                     Send {selectedGroupKeys.size} to card / core…
                   </Button>
@@ -2553,6 +2568,9 @@
   />
 {/if}
 
+{#if belongEntries.length}
+  <AddToCardModal entries={belongEntries} onClose={() => (belongEntries = [])} />
+{/if}
 {#if sendModalGroups.length > 0}
   <LibrarySendModal
     groups={sendModalGroups}
