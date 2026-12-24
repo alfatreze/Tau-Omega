@@ -379,6 +379,11 @@ fn queue_on(
                 format!("File is already absent on the card: {dest_rel_path}"),
             ));
         }
+        // What the user agreed to replace or remove, not what happens to be there now.
+        let expected_card_sha256 = match request.card_sha256 {
+            Some(agreed) => Some(agreed).filter(|sha| !sha.is_empty()),
+            None => expected_card_sha256,
+        };
         let rec = OfflineIntentRecord {
             id: format!("intent-{now}-{}", INTENT_SEQ.fetch_add(1, Ordering::Relaxed)),
             card_key: path.clone(),
@@ -444,7 +449,7 @@ pub fn offline_intent_queue(
     patch_spec: Option<SyncPatchSpec>,
 ) -> Result<OfflineIntentRecord, TauError> {
     let to = QueueFor { card_key: &card_key, card_label: &card_label, target_id: &target_id };
-    let request = IntentRequest { op_kind, title, source_path, dest_rel_path, patch_spec };
+    let request = IntentRequest { op_kind, title, source_path, dest_rel_path, patch_spec, card_sha256: None };
     queue(&state, &to, vec![request], &mut None)?
         .pop()
         .ok_or_else(|| err(ErrorCode::Io, "Nothing was queued."))
@@ -779,6 +784,7 @@ mod tests {
                 source_path: Some(self.put(name, text, 100)),
                 dest_rel_path: format!("Assets/gb/common/{name}"),
                 patch_spec: None,
+                card_sha256: None,
             }
         }
 
@@ -789,6 +795,7 @@ mod tests {
                 source_path: None,
                 dest_rel_path: format!("Assets/gb/common/{name}"),
                 patch_spec: None,
+                card_sha256: None,
             }
         }
 
@@ -985,6 +992,27 @@ mod tests {
         assert_eq!(b.read("card/Assets/gb/common/A.gb"), None);
         assert_eq!(b.waiting().len(), 1);
         assert_eq!(b.plan().conflict_count, 1, "read again, and it says that the file changed");
+    }
+
+    #[test]
+    fn what_the_user_agreed_to_holds_when_the_card_changed_before_it_was_queued() {
+        let b = Bench::new();
+        fs::create_dir_all(b.root.path().join("card/Assets/gb/common")).unwrap();
+        for name in ["A.gb", "B.gb", "C.gb"] {
+            fs::write(b.root.path().join("card/Assets/gb/common").join(name), "new save").unwrap();
+        }
+        let agreed = |request: IntentRequest, sha: &str| IntentRequest { card_sha256: Some(sha.into()), ..request };
+        // A was to replace another file, B to go where there was none, and C to remove another file.
+        b.queue(vec![
+            agreed(b.copy("A.gb", "one"), "something else"),
+            agreed(b.copy("B.gb", "one"), ""),
+            agreed(Bench::remove("C.gb"), "something else"),
+        ])
+        .unwrap();
+        let plan = b.plan();
+        assert_eq!((plan.ready_count, plan.conflict_count), (0, 3));
+        assert_eq!(b.send(&plan, None).unwrap().skipped, 3);
+        assert_eq!(b.read("card/Assets/gb/common/C.gb").as_deref(), Some("new save"));
     }
 
     #[test]

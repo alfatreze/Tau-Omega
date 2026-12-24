@@ -5,4 +5,9 @@ import type { SyncPatchSpec } from "./SyncPatchSpec";
 /**
  * A change to put on the waiting list.
  */
-export type IntentRequest = { op_kind: IntentOpKind, title: string, source_path: string | null, dest_rel_path: string, patch_spec: SyncPatchSpec | null, };
+export type IntentRequest = { op_kind: IntentOpKind, title: string, source_path: string | null, dest_rel_path: string, patch_spec: SyncPatchSpec | null, 
+/**
+ * What was at that place on the card when the user agreed: a SHA-256, or nothing for no file. When it is something
+ * else by now, the change waits as one that needs a second look. Left out when the user was shown nothing.
+ */
+card_sha256?: string, };

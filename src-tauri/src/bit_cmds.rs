@@ -445,6 +445,7 @@ pub fn bit_queue_to_card(
             source_path: Some(full_src.to_string_lossy().into_owned()),
             dest_rel_path: clean_dest,
             patch_spec: None,
+            card_sha256: None,
         });
     }
     let to = crate::intent_cmds::QueueFor { card_key: &canon_card, card_label: &label, target_id: &target_id };

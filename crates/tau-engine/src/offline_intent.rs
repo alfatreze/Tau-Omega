@@ -273,6 +273,11 @@ pub struct IntentRequest {
     pub dest_rel_path: String,
     #[cfg_attr(feature = "serde", serde(default))]
     pub patch_spec: Option<SyncPatchSpec>,
+    /// What was at that place on the card when the user agreed: a SHA-256, or nothing for no file. When it is something
+    /// else by now, the change waits as one that needs a second look. Left out when the user was shown nothing.
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub card_sha256: Option<String>,
 }
 
 /// Normalizes and validates a card-relative destination path (forward slashes, FAT32-safe).

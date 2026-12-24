@@ -13,6 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tau_engine::{
+    card_profile::CardProfile,
     collections::{CollectionKind, LibraryCollectionRecord, SmartRule, SmartRuleMatch},
     device::DeviceKind,
     durability::{
@@ -163,6 +164,7 @@ pub struct CardRecord {
 }
 
 pub enum CardQuery<'a> {
+    All,
     Id(&'a str),
     Path(&'a str),
 }
@@ -235,7 +237,7 @@ fn carry_path(
 }
 
 /// Current SQLite schema migration version in this binary.
-const LATEST_SCHEMA_VERSION: i64 = 16;
+const LATEST_SCHEMA_VERSION: i64 = 17;
 /// Maximum number of pre-migration snapshots retained alongside the database.
 const MAX_MIGRATION_SNAPSHOTS: usize = 5;
 
@@ -995,6 +997,30 @@ impl HostStore {
             )?;
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (16, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 17 {
+            // What belongs on each card (D-048).
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS card_profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    entries_json TEXT NOT NULL,
+                    never_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS card_profile_cards (
+                    card_id TEXT PRIMARY KEY,
+                    profile_id TEXT NOT NULL
+                );",
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (17, ?1)",
                 params![unix_now()],
             )?;
             tx.commit()?;
@@ -3360,6 +3386,95 @@ impl HostStore {
         Ok(())
     }
 
+    pub fn card_profiles(&self) -> Result<Vec<CardProfile>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, entries_json, never_json, created_at, updated_at
+             FROM card_profiles ORDER BY name COLLATE NOCASE, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                CardProfile {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    created_at: r.get(4)?,
+                    updated_at: r.get(5)?,
+                    ..CardProfile::default()
+                },
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (profile, entries, never) = row?;
+            // An unreadable list is an error: shown as empty it would offer to clear the card.
+            Ok(CardProfile {
+                entries: serde_json::from_str(&entries)?,
+                never: serde_json::from_str(&never)?,
+                ..profile
+            })
+        })
+        .collect()
+    }
+
+    pub fn card_profile_save(&self, p: &CardProfile) -> Result<(), HostError> {
+        self.lock_conn()?.execute(
+            "INSERT INTO card_profiles (id, name, entries_json, never_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, entries_json = excluded.entries_json,
+                never_json = excluded.never_json, updated_at = excluded.updated_at",
+            params![
+                p.id,
+                p.name,
+                serde_json::to_string(&p.entries)?,
+                serde_json::to_string(&p.never)?,
+                p.created_at,
+                p.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets a profile. Nothing on a card changes.
+    pub fn card_profile_delete(&self, id: &str) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM card_profiles WHERE id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM card_profile_cards WHERE profile_id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Which profile each card has, by card.
+    pub fn card_profile_cards(&self) -> Result<BTreeMap<String, String>, HostError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare("SELECT card_id, profile_id FROM card_profile_cards")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.map(|row| row.map_err(HostError::from)).collect()
+    }
+
+    pub fn card_profile_use(
+        &self,
+        card_id: &str,
+        profile_id: Option<&str>,
+    ) -> Result<(), HostError> {
+        let conn = self.lock_conn()?;
+        match profile_id {
+            Some(id) => conn.execute(
+                "INSERT OR REPLACE INTO card_profile_cards (card_id, profile_id) VALUES (?1, ?2)",
+                params![card_id, id],
+            )?,
+            None => conn.execute(
+                "DELETE FROM card_profile_cards WHERE card_id = ?1",
+                params![card_id],
+            )?,
+        };
+        Ok(())
+    }
+
     pub fn card_files(&self, card_id: &str) -> Result<BTreeMap<String, CardFile>, HostError> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
@@ -3512,6 +3627,7 @@ impl HostStore {
     pub fn cards(&self, find: CardQuery<'_>) -> Result<Vec<CardRecord>, HostError> {
         let conn = self.lock_conn()?;
         let (column, value) = match find {
+            CardQuery::All => ("''", ""),
             CardQuery::Id(id) => ("card_id", id),
             CardQuery::Path(path) => ("path", path),
         };
