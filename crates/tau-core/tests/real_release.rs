@@ -42,7 +42,7 @@ fn a_real_release_installs_checks_and_is_offered_to_the_right_channel() {
         fs::create_dir_all(card.join("Cores")).unwrap();
         fs::create_dir_all(card.join("Assets")).unwrap();
         let backups = card.with_extension("backups");
-        let plan = install_plan::plan(&zip, &card, docs, false).unwrap();
+        let plan = install_plan::plan(&zip, &card, docs, false, env!("CARGO_PKG_VERSION")).unwrap();
         assert!(plan.refused.is_none(), "{:?}", plan.refused);
         let core = &plan.update.cores[0];
         println!(

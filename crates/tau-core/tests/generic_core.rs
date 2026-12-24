@@ -65,7 +65,7 @@ fn install(
     backups: &Path,
     allow_older: bool,
 ) -> install_exec::InstallReport {
-    let plan = install_plan::plan(zip, card, &[], allow_older).unwrap();
+    let plan = install_plan::plan(zip, card, &[], allow_older, env!("CARGO_PKG_VERSION")).unwrap();
     assert!(plan.refused.is_none(), "{:?}", plan.refused);
     install_exec::execute(zip, card, &plan, &plan.id, backups, &[]).unwrap()
 }
@@ -74,7 +74,7 @@ fn install(
 fn a_new_generic_core_installs_without_any_firmware_claims() {
     let (d, card, bk) = (scratch("new"), scratch("card"), scratch("bk"));
     let z = zip(&d, "0.9.0", "2022-09-03", 1);
-    let plan = install_plan::plan(&z, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&z, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert!(plan.refused.is_none());
     let core = &plan.update.cores[0];
     assert_eq!(core.verdict, UpdateVerdict::NewInstall);
@@ -110,7 +110,7 @@ fn the_same_build_is_recognised_and_does_nothing() {
     let (d, card, bk) = (scratch("same"), scratch("card"), scratch("bk"));
     let z = zip(&d, "0.9.0", "2022-09-03", 1);
     install(&z, &card, &bk, false);
-    let plan = install_plan::plan(&z, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&z, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(plan.update.cores[0].verdict, UpdateVerdict::SameBuild);
     assert!(plan.nothing_to_do);
 }
@@ -124,7 +124,7 @@ fn a_newer_version_is_an_update_and_the_users_files_survive() {
     fs::write(card.join("Assets/ardu/common/game.hex"), b"my rom").unwrap();
     fs::write(card.join("Cores/agg23.Arduboy/beta.bin"), b"licence").unwrap();
     let newer = zip(&d, "1.0.0", "2026-01-01", 2);
-    let plan = install_plan::plan(&newer, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&newer, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(
         plan.update.cores[0].verdict,
         UpdateVerdict::Update,
@@ -167,11 +167,11 @@ fn an_older_version_is_a_downgrade_that_needs_the_users_choice() {
     let (d, card, bk) = (scratch("down"), scratch("card"), scratch("bk"));
     install(&zip(&d, "1.0.0", "2026-01-01", 2), &card, &bk, false);
     let older = zip(&d, "0.9.0", "2022-09-03", 1);
-    let plan = install_plan::plan(&older, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&older, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(plan.update.cores[0].verdict, UpdateVerdict::Older);
     assert!(plan.refused.is_some());
     assert!(
-        install_plan::plan(&older, &card, &[], true)
+        install_plan::plan(&older, &card, &[], true, env!("CARGO_PKG_VERSION"))
             .unwrap()
             .refused
             .is_none()
@@ -183,7 +183,7 @@ fn versions_that_cannot_be_ordered_are_not_guessed() {
     let (d, card, bk) = (scratch("odd"), scratch("card"), scratch("bk"));
     install(&zip(&d, "c68f02e", "2026-10-01", 1), &card, &bk, false);
     let other = zip(&d, "9a1b2c3", "2026-10-11", 2);
-    let plan = install_plan::plan(&other, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&other, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(
         plan.update.cores[0].verdict,
         UpdateVerdict::SameDateDifferentBuild
@@ -209,7 +209,7 @@ fn a_real_world_data_json_without_slot_ids_is_a_warning_not_a_failure() {
         w.write_all(&data).unwrap();
     }
     w.finish().unwrap();
-    let plan = install_plan::plan(&path, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&path, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = install_exec::execute(&path, &card, &plan, &plan.id, &bk, &[]).unwrap();
     assert!(report.ok(), "{:#?}", report.checks);
     let slots = report.checks[0]
@@ -232,7 +232,7 @@ fn a_real_world_data_json_without_slot_ids_is_a_warning_not_a_failure() {
 fn a_community_core_with_a_standard_bitstream_name_is_still_judged_by_version() {
     let (d, card, bk) = (scratch("rbf"), scratch("card"), scratch("bk"));
     let old = zip_with(&d, "1.1.0", "2026-09-14", 1, "bitstream.rbf_r");
-    let plan = install_plan::plan(&old, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&old, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(plan.update.cores[0].pair, PairStatus::NotApplicable);
     assert!(
         !plan.cautions.iter().any(|c| c.contains("firmware")),
@@ -241,7 +241,7 @@ fn a_community_core_with_a_standard_bitstream_name_is_still_judged_by_version() 
     );
     install_exec::execute(&old, &card, &plan, &plan.id, &bk, &[]).unwrap();
     let newer = zip_with(&d, "1.1.1", "2026-09-14", 2, "bitstream.rbf_r");
-    let plan = install_plan::plan(&newer, &card, &[], false).unwrap();
+    let plan = install_plan::plan(&newer, &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(
         plan.update.cores[0].verdict,
         UpdateVerdict::Update,
@@ -258,7 +258,7 @@ fn a_community_core_with_a_standard_bitstream_name_is_still_judged_by_version() 
     assert_eq!(format!("{:?}", slots.status), "Pass");
     // and going back is a downgrade that needs the user's choice
     assert!(
-        install_plan::plan(&old, &card, &[], false)
+        install_plan::plan(&old, &card, &[], false, env!("CARGO_PKG_VERSION"))
             .unwrap()
             .refused
             .is_some()

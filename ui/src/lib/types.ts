@@ -218,7 +218,7 @@ export type RefreshPlan = { id: string; media_root: string; root_prefix: string;
 export type RefreshReport = { backup_dir: string; renamed: number; playlists_rewritten: number; stubs_removed: number; before: IndexState; after: IndexState; index_path: string; nothing_to_do: boolean };
 
 /** The Spotlight setting and whether the card holding a path has the `.metadata_never_index` marker. */
-export type MarkerStatus = { setting: 'ask' | 'on' | 'off'; is_card: boolean; present: boolean };
+export type MarkerStatus = { setting: 'ask' | 'on' | 'off'; is_card: boolean; present: boolean; /** Spotlight is a macOS thing; false elsewhere. */ applies: boolean };
 
 /** Mirrors `tau_core::settings_migrate`. */
 export type MigrationPlan = { id: string; card_root: string; from_core: string; to_core: string; source: string; dest: string; allowed: boolean; reasons: string[]; changed_ids: [number, string][]; bytes: number };

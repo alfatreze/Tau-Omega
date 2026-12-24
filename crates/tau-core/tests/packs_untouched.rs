@@ -58,7 +58,7 @@ fn tau_zip(dir: &Path, version: &str, rom: &[u8], packs: Option<&[u8]>) -> PathB
 }
 
 fn install(zip: &Path, card: &Path, backups: &Path) {
-    let plan = install_plan::plan(zip, card, &[], true).unwrap();
+    let plan = install_plan::plan(zip, card, &[], true, env!("CARGO_PKG_VERSION")).unwrap();
     assert!(plan.refused.is_none(), "{:?}", plan.refused);
     install_exec::execute(zip, card, &plan, &plan.id, backups, &[]).unwrap();
 }

@@ -80,6 +80,7 @@
 {#if prefs}
   <section class="gs-card" aria-labelledby="gs-card-title">
     <h2 id="gs-card-title">Cards &amp; cores</h2>
+    {#if marker?.applies !== false}
     <div class="ls-row gs-first">
       <div>
         <b>Keep Spotlight off Pocket cards</b>
@@ -95,6 +96,7 @@
         {/if}
       </div>
     </div>
+    {/if}
 
     <div class="ls-row">
       <div>

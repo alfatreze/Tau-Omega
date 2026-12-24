@@ -82,9 +82,7 @@ pub fn chat_completion(
     match profile.provider {
         BitProviderKind::Openai | BitProviderKind::OpenaiCompatible => {
             let url = format!("{base}/chat/completions");
-            let use_json_mode = profile.provider == BitProviderKind::Openai;
-            let payload =
-                build_openai_chat_payload(&profile.model, system_prompt, history, use_json_mode);
+            let payload = build_openai_chat_payload(&profile.model, system_prompt, history);
             let mut req = agent
                 .post(&url)
                 .header("Accept", "application/json")
@@ -332,14 +330,14 @@ fn send_json_get(
 }
 
 // ---------------------------------------------------------------------------
-// Pure payload builders & extractors (unit-tested cleanly without network)
+// Pure payload builders & extractors. Payloads carry no sampling settings (temperature and the like): current models refuse them.
+// (unit-tested cleanly without network)
 // ---------------------------------------------------------------------------
 
 pub(crate) fn build_openai_chat_payload(
     model: &str,
     system_prompt: &str,
     history: &[BitMessage],
-    json_mode: bool,
 ) -> Value {
     let mut messages = vec![json!({ "role": "system", "content": system_prompt })];
     for msg in history {
@@ -351,15 +349,10 @@ pub(crate) fn build_openai_chat_payload(
             "content": msg.content,
         }));
     }
-    let mut root = json!({
+    json!({
         "model": model,
-        "temperature": 0.2,
         "messages": messages,
-    });
-    if json_mode {
-        root["response_format"] = json!({ "type": "json_object" });
-    }
-    root
+    })
 }
 
 pub(crate) fn build_anthropic_chat_payload(
@@ -381,8 +374,8 @@ pub(crate) fn build_anthropic_chat_payload(
         .collect();
     json!({
         "model": model,
-        "max_tokens": 1024,
-        "temperature": 0.2,
+        // The model's own thinking counts towards this, so a short answer still needs room.
+        "max_tokens": 16000,
         "system": system_prompt,
         "messages": messages,
     })
@@ -407,7 +400,6 @@ pub(crate) fn build_gemini_chat_payload(system_prompt: &str, history: &[BitMessa
         },
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.2,
             "responseMimeType": "application/json",
         }
     })
@@ -567,9 +559,9 @@ mod tests {
 
     #[test]
     fn openai_payload_and_reply_roundtrip() {
-        let payload = build_openai_chat_payload("gpt-4o-mini", "SYS", &sample_history(), true);
-        assert_eq!(payload["model"], "gpt-4o-mini");
-        assert_eq!(payload["response_format"]["type"], "json_object");
+        let payload = build_openai_chat_payload("gpt-6-luna", "SYS", &sample_history());
+        assert_eq!(payload["model"], "gpt-6-luna");
+        assert!(payload.get("temperature").is_none());
         assert_eq!(payload["messages"][0]["role"], "system");
         assert_eq!(payload["messages"][1]["role"], "user");
 
@@ -581,8 +573,11 @@ mod tests {
 
     #[test]
     fn anthropic_payload_and_reply_roundtrip() {
-        let payload =
-            build_anthropic_chat_payload("claude-sonnet-4-20250514", "SYS", &sample_history());
+        let payload = build_anthropic_chat_payload("claude-sonnet-5-6", "SYS", &sample_history());
+        assert!(
+            payload.get("temperature").is_none(),
+            "current models refuse it"
+        );
         assert_eq!(payload["system"], "SYS");
         assert_eq!(payload["messages"][0]["role"], "user");
 
@@ -608,13 +603,13 @@ mod tests {
 
         let models_json = json!({
             "models": [
-                { "name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"] },
                 { "name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"] }
             ]
         });
         assert_eq!(
             extract_gemini_models(&models_json),
-            vec!["gemini-2.5-flash"]
+            vec!["gemini-3.8-flash"]
         );
     }
 

@@ -1,7 +1,7 @@
 //! Tauri commands for M3 RomM LibrarySourceAdapter, 1G1R filtering, 3-Way Save Sync,
 //! and metadata field locks (`D-029`, `D-030`).
 
-use crate::{begin_card_write, host_cmds::HostState, TauError};
+use crate::{host_cmds::HostState, TauError};
 use std::{
     fs,
     path::Path,
@@ -12,12 +12,7 @@ use tau_engine::{
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
     filter_1g1r::{OneG1RPolicy, OneG1RResult, filter_one_game_one_rom},
     library_source::{LibrarySourceCapabilities, LibrarySourceConfig, LibrarySourceKind},
-    save_sync::{
-        SaveFormat, SaveSyncBaseline, SaveSyncDirection, SaveSyncPlan, normalize_save_bytes,
-        plan_three_way_save_sync,
-    },
-    staging::ApprovedTempRoot,
-    target_pack::canonical_sha256,
+    save_sync::{SaveFormat, SaveSyncPlan, plan_three_way_save_sync},
 };
 use tau_host::{SecretStore, StoredMetadataLock};
 
@@ -228,120 +223,14 @@ pub fn save_sync_plan(
     ))
 }
 
+/// Switched off: this copied over a save with no backup and no confirmation, and never knew the card's real save folder. Backing up and
+/// restoring saves replaces it (the plan of 2026-12-24, step 4).
 #[tauri::command(async)]
-pub fn save_sync_execute(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, HostState>,
-    game_key: String,
-    target_id: String,
-    card_path: String,
-    card_save_path: String,
-    vault_save_path: String,
-    card_format: SaveFormat,
-    vault_format: SaveFormat,
-    direction: SaveSyncDirection,
-) -> Result<SaveSyncPlan, TauError> {
-    if direction == SaveSyncDirection::Noop {
-        return save_sync_plan(
-            state,
-            game_key,
-            target_id,
-            card_path,
-            card_save_path,
-            vault_save_path,
-            card_format,
-            vault_format,
-        );
-    }
-
-    let stage = ApprovedTempRoot::new_in_system_temp("tau-save-sync").map_err(|e| TauError {
-        code: ErrorCode::Io,
-        message: e.to_string(),
-    })?;
-    let staged_file = stage.resolve_rel(Path::new("normalized.sav")).map_err(|e| TauError {
-        code: ErrorCode::Io,
-        message: e.to_string(),
-    })?;
-
-    let (normalized_sha, bytes_written) = match direction {
-        SaveSyncDirection::CardToVault => {
-            let raw = fs::read(Path::new(&card_save_path))?;
-            let canonical = normalize_save_bytes(&raw, card_format, SaveFormat::RawSav);
-            let out_bytes = normalize_save_bytes(&canonical, SaveFormat::RawSav, vault_format);
-            fs::write(&staged_file, &out_bytes)?;
-            let dest = Path::new(&vault_save_path);
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&staged_file, dest)?;
-            (canonical_sha256(&canonical), out_bytes.len() as u64)
-        }
-        SaveSyncDirection::VaultToCard => {
-            let raw = fs::read(Path::new(&vault_save_path))?;
-            let canonical = normalize_save_bytes(&raw, vault_format, SaveFormat::RawSav);
-            let out_bytes = normalize_save_bytes(&canonical, SaveFormat::RawSav, card_format);
-            fs::write(&staged_file, &out_bytes)?;
-            let _guard = begin_card_write(&app, &card_path)?;
-            let dest = Path::new(&card_save_path);
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&staged_file, dest)?;
-            (canonical_sha256(&canonical), out_bytes.len() as u64)
-        }
-        SaveSyncDirection::Noop => unreachable!(),
-    };
-
-    let now = unix_now();
-    let card_key = canonical_card_key(&card_path);
-    state
-        .store
-        .upsert_save_sync_baseline(&SaveSyncBaseline {
-            game_key: game_key.clone(),
-            target_id: target_id.clone(),
-            card_key: card_key.clone(),
-            base_sha256: normalized_sha.clone(),
-            card_sha256: normalized_sha.clone(),
-            vault_sha256: normalized_sha,
-            synced_at: now,
-        })
-        .map_err(map_host_err)?;
-
-    let _ = state.store.activity_upsert(&ActivityRecord {
-        id: format!("savesync-{target_id}-{now}"),
-        kind: ActivityKind::SaveSync,
-        title: format!("Synced save for {game_key}"),
-        detail: format!("3-way save sync ({direction:?}) to {target_id}"),
-        target_device: None,
-        card_label: Path::new(&card_path)
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned()),
-        stage: DurabilityStage::Verified,
-        status: ActivityStatus::Completed,
-        created_at_unix: now,
-        updated_at_unix: now,
-        completed_at_unix: Some(now),
-        error_code: None,
-        error_message: None,
-        evidence: DurabilityEvidence {
-            bytes_written,
-            verified_files: 1,
-            verified_at_unix: Some(now),
-            host_verified_only: true,
-            ..DurabilityEvidence::default()
-        },
-    });
-
-    save_sync_plan(
-        state,
-        game_key,
-        target_id,
-        card_path,
-        card_save_path,
-        vault_save_path,
-        card_format,
-        vault_format,
-    )
+pub fn save_sync_execute() -> Result<SaveSyncPlan, TauError> {
+    Err(TauError {
+        code: ErrorCode::InvalidPathReference,
+        message: "Copying saves is switched off in this version. Nothing was changed.".into(),
+    })
 }
 
 #[tauri::command(async)]

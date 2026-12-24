@@ -69,7 +69,13 @@ fn omega_reads_and_installs_packages_in_the_new_layout() {
             .map(|m| m.core_ids)
             .unwrap_or_default();
         println!("package core ids: {manifest_ok:?}");
-        let plan = match install_plan::plan(&zip, &card, std::slice::from_ref(&doc), false) {
+        let plan = match install_plan::plan(
+            &zip,
+            &card,
+            std::slice::from_ref(&doc),
+            false,
+            env!("CARGO_PKG_VERSION"),
+        ) {
             Ok(p) => p,
             Err(e) => {
                 println!("PLAN FAILED: {e}");
@@ -169,14 +175,21 @@ fn migration_from_the_old_layout_and_what_a_dev_core_sees() {
         .parent()
         .unwrap()
         .join(format!("tau-newlayout-mig-backups-{}", std::process::id()));
-    let old = install_plan::plan(&old_zip(), &card, &[], false).unwrap();
+    let old = install_plan::plan(&old_zip(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     install_exec::execute(&old_zip(), &card, &old, &old.id, &backups, &[]).unwrap();
     println!(
         "old layout installed: rom in common = {}",
         card.join("Assets/tau/common/tau.rom").is_file()
     );
     let (zip, doc) = pkg_dir(&dir, "stable");
-    let plan = install_plan::plan(&zip, &card, std::slice::from_ref(&doc), false).unwrap();
+    let plan = install_plan::plan(
+        &zip,
+        &card,
+        std::slice::from_ref(&doc),
+        false,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .unwrap();
     let c = &plan.update.cores[0];
     println!("\n=== MIGRATION old layout -> new layout, same core");
     println!(
@@ -238,7 +251,14 @@ fn migration_from_the_old_layout_and_what_a_dev_core_sees() {
     fs::create_dir_all(&other).unwrap();
     fs::write(other.join("core.json"), br#"{"core":{"magic":"APF_VER_1","metadata":{"platform_ids":["tau"],"shortname":"TAU_OLD","author":"alfatreze","version":"0.5.0","date_release":"2026-09-27","description":"x"}}}"#).unwrap();
     fs::write(other.join("data.json"), br#"{"data":{"data_slots":[{"name":"Firmware","id":1,"required":true,"parameters":"0x108","filename":"tau.rom"}]}}"#).unwrap();
-    let plan2 = install_plan::plan(&zip, &card2, std::slice::from_ref(&doc), false).unwrap();
+    let plan2 = install_plan::plan(
+        &zip,
+        &card2,
+        std::slice::from_ref(&doc),
+        false,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .unwrap();
     println!(
         "\n=== SHARED common/tau.rom still read by another core: obsolete_to_remove {:?}",
         plan2.obsolete_to_remove
@@ -249,7 +269,14 @@ fn migration_from_the_old_layout_and_what_a_dev_core_sees() {
     let (dzip, ddoc) = pkg_dir(&dir, "dev");
     let (szip, sdoc) = pkg_dir(&dir, "stable");
     for (z, d) in [(&szip, &sdoc), (&dzip, &ddoc)] {
-        let p = install_plan::plan(z, &card3, std::slice::from_ref(d), false).unwrap();
+        let p = install_plan::plan(
+            z,
+            &card3,
+            std::slice::from_ref(d),
+            false,
+            env!("CARGO_PKG_VERSION"),
+        )
+        .unwrap();
         install_exec::execute(z, &card3, &p, &p.id, &backups, std::slice::from_ref(d)).unwrap();
     }
     let common = card3.join("Assets/tau/common");
@@ -343,7 +370,14 @@ fn removing_channel_cores_from_a_shared_card() {
         .join(format!("tau-newlayout-rm-backups-{}", std::process::id()));
     for name in ["stable", "diag", "preview", "previewdiag", "dev"] {
         let (z, d) = pkg_dir(&dir, name);
-        let p = install_plan::plan(&z, &card, std::slice::from_ref(&d), false).unwrap();
+        let p = install_plan::plan(
+            &z,
+            &card,
+            std::slice::from_ref(&d),
+            false,
+            env!("CARGO_PKG_VERSION"),
+        )
+        .unwrap();
         install_exec::execute(&z, &card, &p, &p.id, &backups, std::slice::from_ref(&d)).unwrap();
     }
     println!("\n=== removing each core with all five installed");

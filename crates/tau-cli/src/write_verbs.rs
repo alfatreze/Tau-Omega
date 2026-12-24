@@ -104,6 +104,7 @@ pub fn update_plan(a: &[String], j: bool) -> Result<(), CliError> {
         card,
         &docs_for(zip),
         a.iter().any(|x| x == "--allow-downgrade"),
+        env!("CARGO_PKG_VERSION"),
     )?;
     emit(j, &plan, || {
         format!(
@@ -120,7 +121,13 @@ pub fn update_core(a: &[String], j: bool) -> Result<(), CliError> {
     let zip = first(a, "a package zip")?;
     let card = Path::new(need(a, "--card", "update")?);
     let docs = docs_for(zip);
-    let plan = install_plan::plan(zip, card, &docs, a.iter().any(|x| x == "--allow-downgrade"))?;
+    let plan = install_plan::plan(
+        zip,
+        card,
+        &docs,
+        a.iter().any(|x| x == "--allow-downgrade"),
+        env!("CARGO_PKG_VERSION"),
+    )?;
     let backup = backup_dir(a, card, "update")?;
     let r = install_exec::execute(
         zip,

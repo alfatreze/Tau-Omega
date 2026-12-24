@@ -13,18 +13,22 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tau_core::ErrorCode;
+use tau_core::{ErrorCode, storage::check_capacity};
 use tau_engine::{
     durability::{ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage},
     identity,
     offline_intent::{
         IntentOpKind, IntentStatus, ObservedCardFile, ObservedHostFile, OfflineIntentRecord,
-        ReconcileExecuteReport, ReconcilePlan, ReconcileVerdict, SyncPatchSpec,
+        ReconcileExecuteReport, ReconcileItem, ReconcilePlan, ReconcileVerdict, SyncPatchSpec,
         reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
     },
     patch,
     staging::ApprovedTempRoot,
 };
+use tau_providers::transfer;
+
+/// Kept free on the card for its own bookkeeping.
+const SPACE_MARGIN: u64 = 16 * 1024 * 1024;
 
 static INTENT_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -67,21 +71,104 @@ fn card_label_for(card: &str) -> String {
         .unwrap_or_else(|| card.to_string())
 }
 
-fn copy_verified(src: &Path, dest: &Path, expected_sha: &str) -> Result<u64, TauError> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
+/// The most free space a run needs at any moment: each new file lies beside the one it replaces until it is complete.
+fn space_needed(steps: &[(u64, u64)]) -> u64 {
+    let (mut used, mut peak) = (0i128, 0i128);
+    for (new, old) in steps {
+        peak = peak.max(used + i128::from(*new));
+        used += i128::from(*new) - i128::from(*old);
     }
-    let bytes = fs::copy(src, dest)?;
-    fs::OpenOptions::new().write(true).open(dest)?.sync_all()?;
-    let (ok, _, actual_sha) = sha256_file_if_exists(dest);
-    if !ok || actual_sha.as_deref() != Some(expected_sha) {
-        let _ = fs::remove_file(dest);
-        return Err(err(
-            ErrorCode::VerificationFailed,
-            format!("SHA-256 verification failed writing {}", dest.display()),
-        ));
+    u64::try_from(peak).unwrap_or(0)
+}
+
+/// Keeps a copy of a card file outside the card before it is replaced or removed. An earlier copy is never overwritten.
+fn back_up(card_file: &Path, dest: &Path) -> Result<(), TauError> {
+    let (Some(folder), Some(name)) = (dest.parent(), dest.file_name()) else {
+        return Err(err(ErrorCode::InvalidPathReference, "No backup folder."));
+    };
+    transfer::copy_into(card_file, folder, &name.to_string_lossy())?;
+    Ok(())
+}
+
+/// Carries out one queued change. The card's file is backed up first, and a new one takes its name only once complete.
+/// `None` when the entry lacks what it needs.
+fn apply_item(
+    item: &ReconcileItem,
+    card_root: &Path,
+    backup_dir: &Path,
+    stage: &ApprovedTempRoot,
+    include_conflicts: bool,
+    backed_up: &mut bool,
+) -> Result<Option<u64>, TauError> {
+    let intent = &item.intent;
+    let dest = card_root.join(&intent.dest_rel_path);
+    // What to write, and its fingerprint; nothing for a removal.
+    let new: Option<(PathBuf, String)> = match intent.op_kind {
+        IntentOpKind::RemoveFromCard => None,
+        IntentOpKind::CopyToCard | IntentOpKind::SyncSave => {
+            let (Some(source), Some(sha)) = (&intent.source_path, &item.host_sha256_now) else {
+                return Ok(None);
+            };
+            Some((PathBuf::from(source), sha.clone()))
+        }
+        IntentOpKind::PatchAndCopyToCard => {
+            let (Some(source), Some(spec)) = (&intent.source_path, &intent.patch_spec) else {
+                return Ok(None);
+            };
+            let base = Path::new(source);
+            let base_bytes = fs::read(base)?;
+            let base_name = base.file_name().and_then(|s| s.to_str()).unwrap_or("rom.bin");
+            let patches = spec
+                .steps
+                .iter()
+                .map(|step| Ok((fs::read(&step.patch_path)?, step)))
+                .collect::<Result<Vec<_>, TauError>>()?;
+            let refs: Vec<(&[u8], &str, patch::HeaderMode)> = patches
+                .iter()
+                .map(|(b, step)| (b.as_slice(), step.patch_name.as_str(), step.header_mode))
+                .collect();
+            let (patched, _) = patch::apply_patch_chain(&base_bytes, base_name, &refs)
+                .map_err(|e| err(ErrorCode::Io, e.0))?;
+            let sha = identity::compute_identity(&patched, None).raw_sha256;
+            if !include_conflicts
+                && spec.expected_output_sha256.as_ref().is_some_and(|expected| *expected != sha)
+            {
+                return Err(err(
+                    ErrorCode::VerificationFailed,
+                    "the patched game is not the one you reviewed. Queue it again.",
+                ));
+            }
+            let staged = stage
+                .resolve_rel(Path::new("patched.bin"))
+                .map_err(|e| err(ErrorCode::Io, e.to_string()))?;
+            fs::write(&staged, &patched)?;
+            Some((staged, sha))
+        }
+    };
+    if dest.is_file() {
+        back_up(&dest, &backup_dir.join(&intent.dest_rel_path))?;
+        *backed_up = true;
     }
-    Ok(bytes)
+    match new {
+        Some((source, sha)) => Ok(Some(transfer::copy_over(&source, &dest, &sha)?)),
+        None => {
+            if dest.exists() {
+                fs::remove_file(&dest)?;
+            }
+            Ok(Some(0))
+        }
+    }
+}
+
+/// What to tell someone whose send stopped partway.
+fn stopped_message(title: &str, why: &str, applied: usize, backup: Option<&str>) -> String {
+    let done = match applied {
+        0 => "Nothing before it was changed".to_string(),
+        1 => "1 change before it is done".to_string(),
+        n => format!("{n} changes before it are done"),
+    };
+    let kept = backup.map_or_else(String::new, |b| format!(" Files that were replaced or removed are kept in {b}."));
+    format!("Stopped at {title}: {why} {done}. The rest is still waiting, so you can try again.{kept}")
 }
 
 fn resolve_card_context(
@@ -394,134 +481,103 @@ pub fn offline_intent_execute(
         .map_err(|e| err(ErrorCode::Io, e.to_string()))?;
     let card_root = Path::new(&card);
 
+    let runs = |item: &ReconcileItem| {
+        selected(&item.intent.id)
+            && match item.verdict {
+                ReconcileVerdict::Ready => true,
+                ReconcileVerdict::DriftConflict => include_conflicts,
+                _ => false,
+            }
+    };
+    let size = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
+    let steps: Vec<(u64, u64)> = plan
+        .items
+        .iter()
+        .filter(|item| runs(item))
+        .map(|item| {
+            let intent = &item.intent;
+            let new = match (&intent.op_kind, &intent.source_path) {
+                (IntentOpKind::RemoveFromCard, _) | (_, None) => 0,
+                (_, Some(source)) => intent
+                    .patch_spec
+                    .as_ref()
+                    .and_then(|s| s.expected_output_bytes)
+                    .unwrap_or_else(|| size(Path::new(source))),
+            };
+            (new, size(&card_root.join(&intent.dest_rel_path)))
+        })
+        .collect();
+    let needed = space_needed(&steps);
+    // A card that cannot be measured is not refused.
+    if needed > 0 && check_capacity(card_root, needed, SPACE_MARGIN).is_ok_and(|c| !c.fits) {
+        return Err(err(
+            ErrorCode::InsufficientSpace,
+            "There is not enough free space on the card. Nothing was changed.",
+        ));
+    }
+
     let mut applied = 0usize;
     let mut already_satisfied = 0usize;
     let mut skipped = 0usize;
     let mut bytes_written = 0u64;
+    let mut stopped: Option<(String, TauError)> = None;
 
-    for (idx, item) in plan.items.iter().enumerate() {
-        if !selected(&item.intent.id) {
+    for item in &plan.items {
+        if selected(&item.intent.id) && item.verdict == ReconcileVerdict::AlreadySatisfied {
+            let _ = state
+                .store
+                .set_offline_intent_status(&item.intent.id, IntentStatus::Applied);
+            already_satisfied += 1;
+            continue;
+        }
+        if !runs(item) {
             skipped += 1;
             continue;
         }
-        match item.verdict {
-            ReconcileVerdict::AlreadySatisfied => {
-                let _ = state
-                    .store
-                    .set_offline_intent_status(&item.intent.id, IntentStatus::Applied);
-                already_satisfied += 1;
-            }
-            ReconcileVerdict::BlockedMissingSource => {
-                skipped += 1;
-            }
-            ReconcileVerdict::DriftConflict if !include_conflicts => {
-                skipped += 1;
-            }
-            ReconcileVerdict::Ready | ReconcileVerdict::DriftConflict => {
-                let card_dest = card_root.join(&item.intent.dest_rel_path);
-                if let (true, _, Some(old_sha)) = sha256_file_if_exists(&card_dest) {
-                    let bak_dest = backup_dir.join(&item.intent.dest_rel_path);
-                    copy_verified(&card_dest, &bak_dest, &old_sha)?;
-                    created_backup = true;
-                }
-
-                match item.intent.op_kind {
-                    IntentOpKind::RemoveFromCard => {
-                        if card_dest.exists() {
-                            fs::remove_file(&card_dest)?;
-                        }
-                    }
-                    IntentOpKind::CopyToCard | IntentOpKind::SyncSave => {
-                        let Some(src_path) = item.intent.source_path.as_deref() else {
-                            skipped += 1;
-                            continue;
-                        };
-                        let Some(host_sha) = item.host_sha256_now.as_deref() else {
-                            skipped += 1;
-                            continue;
-                        };
-                        let staged = stage
-                            .resolve_rel(Path::new(&format!("item-{idx}.bin")))
-                            .map_err(|e| err(ErrorCode::Io, e.to_string()))?;
-                        let copied_bytes = copy_verified(Path::new(src_path), &staged, host_sha)?;
-                        copy_verified(&staged, &card_dest, host_sha)?;
-                        bytes_written += copied_bytes;
-                    }
-                    IntentOpKind::PatchAndCopyToCard => {
-                        let Some(src_path) = item.intent.source_path.as_deref() else {
-                            skipped += 1;
-                            continue;
-                        };
-                        let Some(spec) = item.intent.patch_spec.as_ref() else {
-                            skipped += 1;
-                            continue;
-                        };
-                        let base_bytes = fs::read(Path::new(src_path))?;
-                        let base_name = Path::new(src_path)
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("rom.bin");
-                        let mut loaded: Vec<(Vec<u8>, String, patch::HeaderMode)> =
-                            Vec::with_capacity(spec.steps.len());
-                        for step in &spec.steps {
-                            let p_bytes = fs::read(Path::new(&step.patch_path))?;
-                            loaded.push((p_bytes, step.patch_name.clone(), step.header_mode));
-                        }
-                        let refs: Vec<(&[u8], &str, patch::HeaderMode)> = loaded
-                            .iter()
-                            .map(|(b, n, m)| (b.as_slice(), n.as_str(), *m))
-                            .collect();
-                        let (patched_bytes, _) = patch::apply_patch_chain(&base_bytes, base_name, &refs)
-                            .map_err(|e| err(ErrorCode::Io, e.0))?;
-                        let actual_sha = identity::compute_identity(&patched_bytes, None).raw_sha256;
-                        if !include_conflicts
-                            && let Some(expected_out) = spec.expected_output_sha256.as_deref()
-                            && expected_out != actual_sha
-                        {
-                            return Err(err(
-                                ErrorCode::VerificationFailed,
-                                format!(
-                                    "Patched output SHA-256 drifted for {}; review before writing.",
-                                    item.intent.title
-                                ),
-                            ));
-                        }
-                        let staged = stage
-                            .resolve_rel(Path::new(&format!("patched-{idx}.bin")))
-                            .map_err(|e| err(ErrorCode::Io, e.to_string()))?;
-                        fs::write(&staged, &patched_bytes)?;
-                        fs::OpenOptions::new().write(true).open(&staged)?.sync_all()?;
-                        copy_verified(&staged, &card_dest, &actual_sha)?;
-                        bytes_written += patched_bytes.len() as u64;
-                    }
-                }
+        match apply_item(item, card_root, &backup_dir, &stage, include_conflicts, &mut created_backup) {
+            Ok(Some(bytes)) => {
                 let _ = state
                     .store
                     .set_offline_intent_status(&item.intent.id, IntentStatus::Applied);
                 applied += 1;
+                bytes_written += bytes;
+            }
+            Ok(None) => skipped += 1,
+            Err(e) => {
+                stopped = Some((item.intent.title.clone(), e));
+                break;
             }
         }
     }
+    let backup = created_backup.then(|| backup_dir.to_string_lossy().into_owned());
 
     let now = unix_now();
     let activity_id = format!("intent-reconcile-{}-{now}", short_id);
+    let failure = stopped
+        .as_ref()
+        .map(|(title, e)| stopped_message(title, &e.message, applied, backup.as_deref()));
     let _ = state.store.activity_upsert(&ActivityRecord {
         id: activity_id.clone(),
         kind: ActivityKind::LibrarySync,
-        title: format!("Reconciled offline intents for {}", plan.card_label),
-        detail: format!(
-            "{applied} applied, {already_satisfied} already up to date, {skipped} skipped"
-        ),
+        title: if failure.is_some() {
+            format!("Stopped partway: {}", plan.card_label)
+        } else {
+            format!("Reconciled offline intents for {}", plan.card_label)
+        },
+        detail: failure.clone().unwrap_or_else(|| {
+            format!("{applied} applied, {already_satisfied} already up to date, {skipped} skipped")
+        }),
         target_device: None,
         card_label: Some(plan.card_label.clone()),
-        stage: DurabilityStage::SafeToEject,
-        status: ActivityStatus::Completed,
+        stage: if failure.is_some() { DurabilityStage::NeedsRecovery } else { DurabilityStage::SafeToEject },
+        status: if failure.is_some() { ActivityStatus::Failed } else { ActivityStatus::Completed },
         created_at_unix: now,
         updated_at_unix: now,
         completed_at_unix: Some(now),
         error_code: None,
-        error_message: None,
+        error_message: failure.clone(),
         evidence: DurabilityEvidence {
+            backup_path: backup.clone(),
             bytes_written,
             verified_files: u32::try_from(applied).unwrap_or(u32::MAX),
             verified_at_unix: Some(now),
@@ -530,12 +586,128 @@ pub fn offline_intent_execute(
         },
     });
 
+    if let (Some((_, e)), Some(message)) = (stopped, failure) {
+        return Err(TauError { code: e.code, message });
+    }
+
     Ok(ReconcileExecuteReport {
         applied,
         already_satisfied,
         skipped,
         bytes_written,
-        backup_dir: created_backup.then(|| backup_dir.to_string_lossy().into_owned()),
+        backup_dir: backup,
         activity_id,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Bench {
+        root: ApprovedTempRoot,
+        stage: ApprovedTempRoot,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let root = ApprovedTempRoot::new_in_system_temp("send").unwrap();
+            for d in ["card", "library"] {
+                fs::create_dir_all(root.path().join(d)).unwrap();
+            }
+            Self { root, stage: ApprovedTempRoot::new_in_system_temp("send-stage").unwrap() }
+        }
+
+        fn item(&self, op: IntentOpKind, name: &str, text: &str) -> ReconcileItem {
+            let source = self.root.path().join("library").join(name);
+            fs::write(&source, text).unwrap();
+            ReconcileItem {
+                intent: OfflineIntentRecord {
+                    id: name.into(),
+                    card_key: "card".into(),
+                    card_label: "Card".into(),
+                    target_id: "analogue_pocket".into(),
+                    op_kind: op,
+                    title: name.into(),
+                    source_path: Some(source.to_string_lossy().into_owned()),
+                    dest_rel_path: format!("Assets/gb/common/{name}"),
+                    expected_source_sha256: None,
+                    expected_card_sha256: None,
+                    patch_spec: None,
+                    status: IntentStatus::Queued,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                verdict: ReconcileVerdict::Ready,
+                reason: String::new(),
+                bytes_delta: 0,
+                card_sha256_now: None,
+                host_sha256_now: sha256_file_if_exists(&source).2,
+            }
+        }
+
+        fn run(&self, item: &ReconcileItem, backed_up: &mut bool) -> Result<Option<u64>, TauError> {
+            let (card, kept) = (self.root.path().join("card"), self.root.path().join("kept"));
+            apply_item(item, &card, &kept, &self.stage, false, backed_up)
+        }
+
+        fn read(&self, rel: &str) -> Option<String> {
+            fs::read_to_string(self.root.path().join(rel)).ok()
+        }
+    }
+
+    #[test]
+    fn a_replaced_file_is_kept_and_an_interrupted_copy_leaves_the_old_one_whole() {
+        let bench = Bench::new();
+        let on_card = "card/Assets/gb/common/Game.gb";
+        let mut backed_up = false;
+        assert_eq!(bench.run(&bench.item(IntentOpKind::CopyToCard, "Game.gb", "one"), &mut backed_up).unwrap(), Some(3));
+        assert!(!backed_up, "nothing was there to keep");
+
+        // The source is not what was reviewed any more, so the copy is not taken.
+        let mut changed = bench.item(IntentOpKind::CopyToCard, "Game.gb", "two");
+        changed.host_sha256_now = Some("another fingerprint".into());
+        assert!(bench.run(&changed, &mut backed_up).is_err());
+        assert_eq!(bench.read(on_card).as_deref(), Some("one"));
+        let folder = bench.root.path().join("card/Assets/gb/common");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 1, "no part file is left");
+
+        bench.run(&bench.item(IntentOpKind::CopyToCard, "Game.gb", "two"), &mut backed_up).unwrap();
+        assert_eq!(bench.read(on_card).as_deref(), Some("two"));
+        assert!(backed_up);
+        assert_eq!(bench.read("kept/Assets/gb/common/Game.gb").as_deref(), Some("one"));
+
+        bench.run(&bench.item(IntentOpKind::RemoveFromCard, "Game.gb", "two"), &mut backed_up).unwrap();
+        assert_eq!(bench.read(on_card), None);
+        assert_eq!(bench.read("kept/Assets/gb/common/Game (2).gb").as_deref(), Some("two"));
+        assert_eq!(bench.read("kept/Assets/gb/common/Game.gb").as_deref(), Some("one"), "the first copy stays");
+    }
+
+    #[test]
+    fn a_missing_backup_place_stops_before_the_card_is_touched() {
+        let bench = Bench::new();
+        let mut backed_up = false;
+        bench.run(&bench.item(IntentOpKind::CopyToCard, "Game.gb", "one"), &mut backed_up).unwrap();
+        fs::write(bench.root.path().join("kept"), "a file where the folder should go").unwrap();
+        assert!(bench.run(&bench.item(IntentOpKind::CopyToCard, "Game.gb", "two"), &mut backed_up).is_err());
+        assert!(!backed_up);
+        assert_eq!(bench.read("card/Assets/gb/common/Game.gb").as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn space_counts_the_new_file_beside_the_old_one() {
+        assert_eq!(space_needed(&[]), 0);
+        assert_eq!(space_needed(&[(10, 10)]), 10, "a replacement still needs room for the new file");
+        assert_eq!(space_needed(&[(10, 10), (4, 0)]), 10);
+        assert_eq!(space_needed(&[(0, 100), (50, 0)]), 0, "a removal first makes the room");
+        assert_eq!(space_needed(&[(50, 0), (0, 100)]), 50);
+    }
+
+    #[test]
+    fn a_stopped_send_says_what_is_done_and_where_the_old_files_are() {
+        let said = stopped_message("Zelda", "The card is gone.", 2, Some("/backups/x"));
+        assert!(said.contains("Stopped at Zelda") && said.contains("2 changes before it are done"));
+        assert!(said.contains("kept in /backups/x"));
+        assert!(!stopped_message("Zelda", "x", 0, None).contains("kept in"));
+    }
 }

@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "tau-audio"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "ebur128",
  "flacenc",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "tau-cli"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "tau-core"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "base64",
  "crc32fast",
@@ -1148,7 +1148,7 @@ dependencies = [
 
 [[package]]
 name = "tau-engine"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "crc32fast",
  "serde",
@@ -1159,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "tau-host"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "keyring",
  "rusqlite",
@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "tau-modules"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "tau-engine",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "tau-net"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "tau-providers"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "tau-spectrum"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "tau-targets"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde",
  "tau-core",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "tau-testkit"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "serde_json",
 ]

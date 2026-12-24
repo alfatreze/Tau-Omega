@@ -92,7 +92,7 @@ fn an_update_backs_up_writes_cleans_checks_and_keeps_the_users_files() {
     let card = lived_in_card("update");
     let before = snapshot(&card);
     let index_bytes = fs::read(card.join("Assets/tau/common/tau-library.tdb")).unwrap();
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     assert!(!report.nothing_to_do && report.ok(), "{:#?}", report.checks);
     assert!(report.files_written > 0 && report.files_backed_up >= 7);
@@ -108,7 +108,8 @@ fn an_update_backs_up_writes_cleans_checks_and_keeps_the_users_files() {
     assert!(CATALOG_CACHES.iter().all(|c| !card.join(c).exists()));
     assert!(!common.join("._tau.rom").exists());
     // The card now is the new build, and the journal says so.
-    let again = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let again =
+        install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert!(again.nothing_to_do);
     assert_ne!(snapshot(&card), before);
     let journal: Value =
@@ -122,7 +123,7 @@ fn an_update_backs_up_writes_cleans_checks_and_keeps_the_users_files() {
 fn rollback_puts_the_card_back_exactly_as_it_was() {
     let card = lived_in_card("rollback");
     let before = snapshot(&card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     let undone = rollback(&card, &report.backup_dir).unwrap();
     assert!(undone.restored >= 7);
@@ -147,7 +148,7 @@ fn a_first_install_rolls_back_to_an_untouched_card() {
     fs::create_dir_all(card.join("System")).unwrap();
     fs::write(card.join(CATALOG_CACHES[0]), b"old").unwrap();
     let before = snapshot(&card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     assert!(card.join("Cores/alfatreze.TAU/core.json").is_file());
     let undone = rollback(&card, &report.backup_dir).unwrap();
@@ -163,7 +164,7 @@ fn a_first_install_rolls_back_to_an_untouched_card() {
 #[test]
 fn a_failure_part_way_rolls_back_by_itself() {
     let card = lived_in_card("failure");
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     // After planning, the stub the plan will sweep becomes a folder: removing it fails after the files were written.
     let stub = card.join("Assets/tau/common/._tau.rom");
     fs::remove_file(&stub).unwrap();
@@ -184,7 +185,7 @@ fn a_failure_part_way_rolls_back_by_itself() {
 fn nothing_is_touched_when_the_checks_before_the_first_write_fail() {
     let card = lived_in_card("guards");
     let before = snapshot(&card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     // A wrong token.
     assert_eq!(
         execute(&alpha4(), &card, &plan, "nope", &backups(&card), &[])
@@ -220,7 +221,7 @@ fn nothing_is_touched_when_the_checks_before_the_first_write_fail() {
     let _ = before;
     // A refused plan (a downgrade nobody chose).
     install_raw(&alpha4(), &card);
-    let down = install_plan::plan(&alpha3(), &card, &[], false).unwrap();
+    let down = install_plan::plan(&alpha3(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let err = execute(&alpha3(), &card, &down, &down.id, &backups(&card), &[]).unwrap_err();
     assert_eq!(err.code(), ErrorCode::InstallRefused);
     fs::remove_dir_all(card.parent().unwrap()).unwrap();
@@ -229,7 +230,7 @@ fn nothing_is_touched_when_the_checks_before_the_first_write_fail() {
 #[test]
 fn running_the_same_plan_twice_is_refused_the_second_time() {
     let card = lived_in_card("twice");
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     // The card no longer matches the plan, so it is stale rather than silently repeated.
     let second = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap_err();
@@ -240,11 +241,13 @@ fn running_the_same_plan_twice_is_refused_the_second_time() {
 #[test]
 fn installing_again_after_an_undo_works_and_keeps_the_first_backup() {
     let card = card("again");
-    let first = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let first =
+        install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &first, &first.id, &backups(&card), &[]).unwrap();
     rollback(&card, &report.backup_dir).unwrap();
     // The card is as it was, so planning again gives the same plan (and the same backup folder name).
-    let second = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let second =
+        install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     assert_eq!(first.id, second.id);
     let again = execute(&alpha4(), &card, &second, &second.id, &backups(&card), &[]).unwrap();
     assert!(card.join("Cores/alfatreze.TAU/core.json").is_file());
@@ -261,7 +264,7 @@ fn installing_again_after_an_undo_works_and_keeps_the_first_backup() {
 #[test]
 fn a_damaged_backup_is_never_restored() {
     let card = lived_in_card("damaged");
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     let victim = report.backup_dir.join("files/Assets/tau/common/tau.rom");
     fs::write(&victim, b"corrupted backup").unwrap();
@@ -284,9 +287,11 @@ fn snapshot_file(_snap: &[(String, String)], rel: &str, card: &Path) -> Vec<u8> 
 #[test]
 fn the_same_build_does_nothing_and_makes_no_backup() {
     let card = lived_in_card("same");
-    let first = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let first =
+        install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     execute(&alpha4(), &card, &first, &first.id, &backups(&card), &[]).unwrap();
-    let again = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let again =
+        install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &again, &again.id, &backups(&card), &[]).unwrap();
     assert!(report.nothing_to_do && report.checks.is_empty());
     assert_eq!(
@@ -300,7 +305,7 @@ fn the_same_build_does_nothing_and_makes_no_backup() {
 #[test]
 fn a_journal_for_another_card_is_not_applied() {
     let card = lived_in_card("other");
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     let elsewhere = self::card("elsewhere");
     assert_eq!(
@@ -339,7 +344,7 @@ fn add_os_stubs(card: &Path, relatives: &[&str], existing: &[&str]) {
 fn stubs_the_os_creates_after_the_plan_are_swept() {
     let card = card("os-sweep");
     install_raw(&alpha3(), &card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     // After the plan, "the OS" creates companions beside the files the update will overwrite.
     let paths: Vec<&str> = plan
         .files
@@ -380,7 +385,7 @@ fn rollback_removes_the_os_companions_and_only_the_folders_the_install_made() {
     fs::write(card.join("Platforms/_images/ex.bin"), b"x").unwrap();
     fs::write(card.join("Platforms/_images/._ex.bin"), b"theirs").unwrap(); // already there: must stay
     let before = snapshot(&card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     // The OS creates companions for the new files and new folders while they are written.
     let paths: Vec<&str> = plan.files.items.iter().map(|i| i.path.as_str()).collect();
@@ -412,7 +417,7 @@ fn a_companion_that_was_there_before_a_restore_is_kept() {
     install_raw(&alpha3(), &card);
     let rom = card.join("Assets/tau/common/tau.rom");
     fs::write(card.join("Assets/tau/common/._tau.rom"), b"theirs").unwrap();
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     assert!(rom.is_file());
     // The plan swept their stub (it is junk beside a file being replaced); put one back, as if the user had it.
@@ -429,7 +434,7 @@ fn a_companion_that_was_there_before_a_restore_is_kept() {
 fn an_older_journal_without_folder_records_still_rolls_back_cleanly() {
     let card = card("old-journal");
     let before = snapshot(&card);
-    let plan = install_plan::plan(&alpha4(), &card, &[], false).unwrap();
+    let plan = install_plan::plan(&alpha4(), &card, &[], false, env!("CARGO_PKG_VERSION")).unwrap();
     let report = execute(&alpha4(), &card, &plan, &plan.id, &backups(&card), &[]).unwrap();
     let journal_path = report.backup_dir.join(JOURNAL);
     let mut journal: Value = serde_json::from_slice(&fs::read(&journal_path).unwrap()).unwrap();
@@ -529,7 +534,8 @@ fn real_card_install_run() {
     match mode.as_str() {
         "plan" => {
             let before = real_snapshot(&card);
-            let plan = install_plan::plan(&zip, &card, &docs, false).unwrap();
+            let plan =
+                install_plan::plan(&zip, &card, &docs, false, env!("CARGO_PKG_VERSION")).unwrap();
             println!("plan id: {}", plan.id);
             for core in &plan.update.cores {
                 println!("{:?}: {}", core.verdict, core.reasons.join(" "));
@@ -573,7 +579,8 @@ fn real_card_install_run() {
             println!("PLAN ONLY: the card is byte-identical to before");
         }
         "install" => {
-            let plan = install_plan::plan(&zip, &card, &docs, false).unwrap();
+            let plan =
+                install_plan::plan(&zip, &card, &docs, false, env!("CARGO_PKG_VERSION")).unwrap();
             let report = execute(&zip, &card, &plan, &plan.id, &backup, &docs).unwrap();
             println!("backup folder: {}", report.backup_dir.display());
             println!(

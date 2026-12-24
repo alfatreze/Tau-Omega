@@ -829,26 +829,6 @@ export const vaultFilter1g1r = (
   policy: import('./generated').OneG1RPolicy | null = null,
 ) => invoke<import('./generated').OneG1RResult>('vault_filter_1g1r', { sourceId, policy });
 
-export const saveSyncPlan = (args: {
-  gameKey: string;
-  targetId: string;
-  cardPath: string;
-  cardSavePath: string;
-  vaultSavePath: string;
-  cardFormat: import('./generated').SaveFormat;
-  vaultFormat: import('./generated').SaveFormat;
-}) => invoke<import('./generated').SaveSyncPlan>('save_sync_plan', args);
-
-export const saveSyncExecute = (args: {
-  gameKey: string;
-  targetId: string;
-  cardPath: string;
-  cardSavePath: string;
-  vaultSavePath: string;
-  cardFormat: import('./generated').SaveFormat;
-  vaultFormat: import('./generated').SaveFormat;
-  direction: import('./generated').SaveSyncDirection;
-}) => invoke<import('./generated').SaveSyncPlan>('save_sync_execute', args);
 
 export type StoredMetadataLock = {
   item_key: string;
@@ -1054,12 +1034,20 @@ export const bitChat = (args: {
   history: import('./generated').BitMessage[];
   activeCard?: string | null;
   activeDevice?: string | null;
+  /** Answer with the built-in assistant, sending nothing. */
+  onThisComputer?: boolean;
 }) =>
   invoke<import('./generated').BitChatResponse>('bit_chat', {
     history: args.history,
     activeCard: args.activeCard ?? null,
     activeDevice: args.activeDevice ?? null,
+    onThisComputer: args.onThisComputer ?? false,
   });
+
+/** The online service Bit still needs a yes for, or null when nothing would leave this computer unasked. */
+export const bitOnlineNotice = () => invoke<{ service: string; host: string } | null>('bit_online_notice');
+export const bitOnlineAllow = (host: string, allow: boolean) =>
+  invoke<import('./generated').BitConfig>('bit_online_allow', { host, allow });
 
 export const bitQueueToCard = (args: {
   cardKey: string;

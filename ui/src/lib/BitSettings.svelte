@@ -11,6 +11,7 @@
     bitConfigSet,
     bitDeleteApiKey,
     bitListModels,
+    bitOnlineAllow,
     bitSetApiKey,
     bitTestConnection,
     errorMessage,
@@ -45,9 +46,9 @@
   let notice = '';
 
   const PROVIDER_HINTS: Record<BitProviderKind, string> = {
-    openai: 'GPT-4o, GPT-4.1, and reasoning models via OpenAI API.',
-    anthropic: 'Claude Sonnet / Opus / Haiku via Anthropic Messages API.',
-    gemini: 'Gemini 2.5 Flash / Pro via Google AI Studio API.',
+    openai: 'GPT models, with your own OpenAI account. Sends your messages online.',
+    anthropic: 'Claude models, with your own Anthropic account. Sends your messages online.',
+    gemini: 'Gemini models, with your own Google account. Sends your messages online.',
     ollama: 'Run local open models privately on this machine via Ollama (http://localhost:11434).',
     openai_compatible: 'Connect LM Studio, llama.cpp, vLLM, or any OpenAI-compatible local endpoint.',
     offline: 'Always-available deterministic assistant. Zero network calls, zero API keys required.',
@@ -143,7 +144,8 @@
     try {
       config = await bitSetApiKey(selectedProvider, apiKeyInput.trim());
       apiKeyInput = '';
-      notice = `API key stored securely in OS Keychain.`;
+      await detectModels();
+      notice = `API key stored securely in OS Keychain. ${notice}`;
     } catch (e) {
       notice = `Could not store API key: ${errorMessage(e)}`;
     } finally {
@@ -171,17 +173,39 @@
     try {
       const list = await bitListModels(selectedProvider, baseUrlInput.trim() || null);
       discoveredModels = list;
-      if (list.length > 0 && !list.includes(modelInput)) {
+      const missing = list.length > 0 && !list.includes(modelInput);
+      // A local server offers a handful, so any will do. An online list also holds models that cannot chat.
+      if (missing && !selectedProfile?.requires_api_key) {
         modelInput = list[0];
         presetChoice = list[0];
       }
       notice = list.length
-        ? `Discovered ${list.length} model(s) from ${selectedProfile?.label ?? selectedProvider}.`
+        ? `Discovered ${list.length} model(s) from ${selectedProfile?.label ?? selectedProvider}.${
+            missing && selectedProfile?.requires_api_key ? ` “${modelInput}” is not one of them: choose another.` : ''
+          }`
         : `Endpoint responded cleanly, but no models were listed yet.`;
     } catch (e) {
       notice = `Could not fetch models: ${errorMessage(e)}`;
     } finally {
       detectingModels = false;
+    }
+  }
+
+  $: agreedHost = (() => {
+    try {
+      const host = new URL(selectedProfile?.base_url ?? '').hostname;
+      return config?.agreed_hosts.includes(host) ? host : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  async function askAgain() {
+    try {
+      config = await bitOnlineAllow(agreedHost, false);
+      notice = 'Bit will ask before it sends anything there again.';
+    } catch (e) {
+      notice = `Could not save that: ${errorMessage(e)}`;
     }
   }
 
@@ -364,7 +388,7 @@
                   <Input
                     type="text"
                     size="md"
-                    placeholder="e.g. llama3.2 or gpt-4o-mini"
+                    placeholder="e.g. llama3.2"
                     bind:value={modelInput}
                   />
                   <Button
@@ -379,6 +403,13 @@
                 </div>
               </label>
             </div>
+
+            {#if agreedHost}
+              <div class="bs-inline" data-testid="bit-agreed">
+                <span>You let Bit send messages to {agreedHost}.</span>
+                <Button variant="ghost" size="xs" on:click={askAgain}>Ask me again</Button>
+              </div>
+            {/if}
 
             <div class="bs-keychain-box">
               <div class="bs-keychain-head">

@@ -60,50 +60,89 @@ pub struct BitProviderProfile {
     pub preset_models: Vec<String>,
 }
 
+/// Models earlier versions offered that their service has since retired, or retires by 14 January 2027. A saved choice of one moves to
+/// the current default, or Bit would fail on every message.
+const RETIRED_MODELS: &[(BitProviderKind, &[&str])] = &[
+    (
+        BitProviderKind::Openai,
+        &["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"],
+    ),
+    (
+        BitProviderKind::Anthropic,
+        &[
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest",
+            "claude-opus-4-20250514",
+        ],
+    ),
+    (
+        BitProviderKind::Gemini,
+        &["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    ),
+];
+
+fn is_retired(provider: BitProviderKind, model: &str) -> bool {
+    RETIRED_MODELS
+        .iter()
+        .any(|(kind, names)| *kind == provider && names.contains(&model.trim()))
+}
+
 impl BitProviderProfile {
+    /// The other computer this profile talks to; `None` for the built-in assistant and anything running on this one.
+    pub fn online_host(&self) -> Option<String> {
+        if self.provider == BitProviderKind::Offline {
+            return None;
+        }
+        let url = self.base_url.trim();
+        let rest = url.split_once("://").map_or(url, |(_, r)| r);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host_port = authority.rsplit('@').next().unwrap_or("");
+        let host = match host_port.strip_prefix('[') {
+            Some(v6) => v6.split(']').next().unwrap_or(""),
+            None => host_port.split(':').next().unwrap_or(""),
+        }
+        .to_ascii_lowercase();
+        let this_computer = host == "localhost"
+            || host == "::1"
+            || host
+                .parse::<std::net::Ipv4Addr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        (!host.is_empty() && !this_computer).then_some(host)
+    }
+
     pub fn default_for(provider: BitProviderKind) -> Self {
         match provider {
             BitProviderKind::Openai => Self {
                 provider,
                 label: provider.display_name().to_string(),
                 base_url: "https://api.openai.com/v1".to_string(),
-                model: "gpt-4o-mini".to_string(),
+                model: "gpt-6-luna".to_string(),
                 has_api_key: false,
                 requires_api_key: true,
-                preset_models: vec![
-                    "gpt-4o-mini".into(),
-                    "gpt-4o".into(),
-                    "gpt-4.1-mini".into(),
-                    "gpt-4.1".into(),
-                    "o4-mini".into(),
-                ],
+                preset_models: vec!["gpt-6-luna".into()],
             },
             BitProviderKind::Anthropic => Self {
                 provider,
                 label: provider.display_name().to_string(),
                 base_url: "https://api.anthropic.com/v1".to_string(),
-                model: "claude-sonnet-4-20250514".to_string(),
+                model: "claude-sonnet-5-6".to_string(),
                 has_api_key: false,
                 requires_api_key: true,
                 preset_models: vec![
-                    "claude-sonnet-4-20250514".into(),
-                    "claude-3-7-sonnet-latest".into(),
-                    "claude-3-5-haiku-latest".into(),
-                    "claude-opus-4-20250514".into(),
+                    "claude-sonnet-5-6".into(),
+                    "claude-haiku-5-5".into(),
+                    "claude-opus-5-6".into(),
                 ],
             },
             BitProviderKind::Gemini => Self {
                 provider,
                 label: provider.display_name().to_string(),
                 base_url: "https://generativelanguage.googleapis.com/v1beta".to_string(),
-                model: "gemini-2.5-flash".to_string(),
+                model: "gemini-3.5-flash-lite".to_string(),
                 has_api_key: false,
                 requires_api_key: true,
-                preset_models: vec![
-                    "gemini-2.5-flash".into(),
-                    "gemini-2.5-pro".into(),
-                    "gemini-2.0-flash".into(),
-                ],
+                preset_models: vec!["gemini-3.5-flash-lite".into(), "gemini-3.8-flash".into()],
             },
             BitProviderKind::Ollama => Self {
                 provider,
@@ -149,6 +188,9 @@ pub struct BitConfig {
     pub active_provider: BitProviderKind,
     pub profiles: Vec<BitProviderProfile>,
     pub max_results: u32,
+    /// Online services the user agreed to send Bit's messages to, by host name. Nothing is sent to any other.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub agreed_hosts: Vec<String>,
 }
 
 impl Default for BitConfig {
@@ -161,6 +203,7 @@ impl Default for BitConfig {
                 .map(BitProviderProfile::default_for)
                 .collect(),
             max_results: 50,
+            agreed_hosts: Vec::new(),
         }
     }
 }
@@ -168,6 +211,13 @@ impl Default for BitConfig {
 impl BitConfig {
     pub fn active_profile(&self) -> BitProviderProfile {
         self.profile_for(self.active_provider)
+    }
+
+    /// The online service that still needs the user's yes before Bit may send it anything.
+    pub fn host_to_agree(&self) -> Option<String> {
+        self.active_profile()
+            .online_host()
+            .filter(|host| !self.agreed_hosts.contains(host))
     }
 
     pub fn profile_for(&self, provider: BitProviderKind) -> BitProviderProfile {
@@ -192,10 +242,16 @@ impl BitConfig {
                     merged.base_url = defaults.base_url;
                 }
                 if merged.model.trim().is_empty() {
+                    merged.model.clone_from(&defaults.model);
+                }
+                if is_retired(kind, &merged.model) {
                     merged.model = defaults.model;
                 }
-                if merged.preset_models.is_empty() {
-                    merged.preset_models = defaults.preset_models;
+                merged.preset_models.retain(|m| !is_retired(kind, m));
+                for model in defaults.preset_models {
+                    if !merged.preset_models.contains(&model) {
+                        merged.preset_models.push(model);
+                    }
                 }
                 merged.requires_api_key = kind.requires_api_key();
                 normalized.push(merged);
@@ -1253,6 +1309,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_another_computer_needs_a_yes() {
+        let host = |provider, url: &str| {
+            let mut p = BitProviderProfile::default_for(provider);
+            p.base_url = url.into();
+            p.online_host()
+        };
+        let compatible = BitProviderKind::OpenaiCompatible;
+        assert_eq!(host(compatible, "http://localhost:1234/v1"), None);
+        assert_eq!(host(compatible, "http://127.0.0.1:8080"), None);
+        assert_eq!(host(compatible, "http://[::1]:8080/v1"), None);
+        assert_eq!(
+            host(compatible, "http://192.168.1.5:1234/v1").as_deref(),
+            Some("192.168.1.5")
+        );
+        assert_eq!(
+            host(compatible, "https://localhost@Evil.example/v1").as_deref(),
+            Some("evil.example")
+        );
+        assert_eq!(
+            host(BitProviderKind::Offline, "https://api.openai.com"),
+            None
+        );
+
+        let mut cfg = BitConfig::default();
+        assert_eq!(cfg.host_to_agree(), None, "built in, so nothing to ask");
+        cfg.active_provider = BitProviderKind::Anthropic;
+        assert_eq!(cfg.host_to_agree().as_deref(), Some("api.anthropic.com"));
+        cfg.agreed_hosts.push("api.openai.com".into());
+        assert!(
+            cfg.host_to_agree().is_some(),
+            "a yes to one service is not a yes to another"
+        );
+        cfg.agreed_hosts.push("api.anthropic.com".into());
+        assert_eq!(cfg.host_to_agree(), None);
+    }
+
+    #[test]
+    fn a_saved_retired_model_moves_to_the_current_one_and_a_custom_one_stays() {
+        let mut cfg = BitConfig::default();
+        for p in &mut cfg.profiles {
+            match p.provider {
+                BitProviderKind::Anthropic => {
+                    p.model = "claude-sonnet-4-20250514".into();
+                    p.preset_models = vec!["claude-sonnet-4-20250514".into(), "my-own".into()];
+                }
+                BitProviderKind::Openai => p.model = "my-own".into(),
+                _ => {}
+            }
+        }
+        cfg.normalize();
+        let claude = cfg.profile_for(BitProviderKind::Anthropic);
+        assert_eq!(claude.model, "claude-sonnet-5-6");
+        assert_eq!(claude.preset_models[0], "my-own");
+        assert!(
+            !claude
+                .preset_models
+                .contains(&"claude-sonnet-4-20250514".to_string())
+        );
+        assert_eq!(cfg.profile_for(BitProviderKind::Openai).model, "my-own");
+        for kind in BitProviderKind::all() {
+            assert!(!is_retired(
+                *kind,
+                &BitProviderProfile::default_for(*kind).model
+            ));
+        }
+    }
+
+    #[test]
     fn offline_intent_parses_zelda_to_analogue_pocket() {
         let intent = parse_offline_intent("search all Zelda games and add to my Analogue Pocket");
         assert_eq!(intent.kind, BitActionKind::AddToCard);
@@ -1493,6 +1617,7 @@ mod tests {
                 preset_models: vec![],
             }],
             max_results: 0,
+            agreed_hosts: vec![],
         };
         cfg.normalize();
         assert_eq!(cfg.profiles.len(), BitProviderKind::all().len());

@@ -40,10 +40,10 @@ fn endpoint() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn feedback_info() -> FeedbackInfo {
+pub fn feedback_info(app: tauri::AppHandle) -> FeedbackInfo {
     FeedbackInfo {
         enabled: endpoint().is_some(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: crate::omega_version(&app),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
     }

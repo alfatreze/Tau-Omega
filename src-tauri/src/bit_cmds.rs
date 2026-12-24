@@ -120,6 +120,30 @@ pub fn bit_config_set(state: State<'_, HostState>, config: BitConfig) -> Result<
     save_config(&state, config)
 }
 
+/// An online service Bit may not use yet, for the question the interface asks first.
+#[derive(serde::Serialize)]
+pub struct BitOnlineNotice {
+    pub service: String,
+    pub host: String,
+}
+
+#[tauri::command(async)]
+pub fn bit_online_notice(state: State<'_, HostState>) -> Result<Option<BitOnlineNotice>, TauError> {
+    let cfg = load_config(&state)?;
+    Ok(cfg.host_to_agree().map(|host| BitOnlineNotice { service: cfg.active_profile().label, host }))
+}
+
+/// The user's yes to sending Bit's messages to `host`, or taking it back.
+#[tauri::command(async)]
+pub fn bit_online_allow(state: State<'_, HostState>, host: String, allow: bool) -> Result<BitConfig, TauError> {
+    let mut cfg = load_config(&state)?;
+    cfg.agreed_hosts.retain(|h| *h != host);
+    if allow {
+        cfg.agreed_hosts.push(host);
+    }
+    save_config(&state, cfg)
+}
+
 #[tauri::command(async)]
 pub fn bit_set_api_key(
     state: State<'_, HostState>,
@@ -211,8 +235,13 @@ pub fn bit_chat(
     history: Vec<BitMessage>,
     active_card: Option<String>,
     active_device: Option<String>,
+    on_this_computer: Option<bool>,
 ) -> Result<BitChatResponse, TauError> {
-    let cfg = load_config(&state)?;
+    let mut cfg = load_config(&state)?;
+    // Without a yes nothing leaves this computer, whatever the interface asked for.
+    if on_this_computer.unwrap_or(false) || cfg.host_to_agree().is_some() {
+        cfg.active_provider = BitProviderKind::Offline;
+    }
     let last_user_text = history
         .iter()
         .rev()
@@ -1439,7 +1468,8 @@ fn summarize_targets(
     if let Some(card) = active_card.filter(|c| !c.trim().is_empty()) {
         parts.push(format!(
             "Active card={} ({})",
-            card,
+            // The name only: where it is on this computer is nobody's business.
+            Path::new(card).file_name().map_or_else(|| "card".into(), |n| n.to_string_lossy()),
             active_device.unwrap_or("pocket")
         ));
     }

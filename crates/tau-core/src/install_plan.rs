@@ -72,12 +72,13 @@ pub struct InstallPlan {
 
 /// Plans installing `zip_path` onto `card_root`. `docs` are the release manifests known to the caller (may be empty).
 /// `allow_downgrade` is the user's explicit choice to install an older build; without it a downgrade is refused.
-/// Writes nothing.
+/// `omega_version` is the running app's version, checked against what the release asks for. Writes nothing.
 pub fn plan(
     zip_path: &Path,
     card_root: &Path,
     docs: &[CompatDoc],
     allow_downgrade: bool,
+    omega_version: &str,
 ) -> Result<InstallPlan, TauError> {
     let update = update::assess_update_with(zip_path, card_root, docs)?;
     let files = update.plan.clone();
@@ -117,7 +118,7 @@ pub fn plan(
             .package_release
             .as_deref()
             .and_then(|tag| docs.iter().find(|d| d.release == tag))
-            && let Some(why) = crate::compat::requirements_unmet(doc, env!("CARGO_PKG_VERSION"))
+            && let Some(why) = crate::compat::requirements_unmet(doc, omega_version)
                 .into_iter()
                 .next()
         {
@@ -413,7 +414,7 @@ mod tests {
         }
         fs::create_dir_all(card.join("Cores/alfatreze.TAU")).unwrap();
         fs::write(card.join("Cores/alfatreze.TAU/._core.json"), b"stub").unwrap();
-        let plan = plan(&alpha4(), &card, &[], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[], false, "0.6.0").unwrap();
         assert_eq!(plan.update.cores[0].verdict, UpdateVerdict::NewInstall);
         assert!(plan.refused.is_none() && !plan.nothing_to_do);
         assert_eq!(plan.files.new_files, 15);
@@ -444,7 +445,7 @@ mod tests {
         fs::write(common.join("tau-library.tdb"), b"library").unwrap();
         fs::write(common.join("tau-assets.bin"), b"themes").unwrap();
         fs::create_dir_all(card.join("Cores/alfatreze.TAU_DEV_67")).unwrap();
-        let plan = plan(&alpha4(), &card, &[], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[], false, "0.6.0").unwrap();
         assert_eq!(plan.update.cores[0].verdict, UpdateVerdict::Update);
         let backed: Vec<_> = plan.backup.iter().map(|b| b.path.as_str()).collect();
         assert!(
@@ -472,7 +473,7 @@ mod tests {
     fn the_same_build_has_nothing_to_do() {
         let card = scratch("same");
         install(&alpha4(), &card);
-        let plan = plan(&alpha4(), &card, &[], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[], false, "0.6.0").unwrap();
         assert!(plan.nothing_to_do && plan.refused.is_none() && plan.backup.is_empty());
         fs::remove_dir_all(card).unwrap();
     }
@@ -481,7 +482,7 @@ mod tests {
     fn a_downgrade_is_refused_unless_the_user_chose_it() {
         let card = scratch("down");
         install(&alpha4(), &card);
-        let refused = plan(&alpha3(), &card, &[], false).unwrap();
+        let refused = plan(&alpha3(), &card, &[], false, "0.6.0").unwrap();
         assert!(
             refused
                 .refused
@@ -490,7 +491,7 @@ mod tests {
             "{:?}",
             refused.refused
         );
-        let allowed = plan(&alpha3(), &card, &[], true).unwrap();
+        let allowed = plan(&alpha3(), &card, &[], true, "0.6.0").unwrap();
         assert!(allowed.refused.is_none());
         assert!(allowed.cautions.iter().any(|c| c.starts_with("Downgrade")));
         assert_ne!(
@@ -514,7 +515,7 @@ mod tests {
             .as_bytes(),
         )
         .unwrap();
-        let plan = plan(&alpha4(), &card, &[doc], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[doc], false, "0.6.0").unwrap();
         assert!(
             plan.refused
                 .as_ref()
@@ -528,7 +529,7 @@ mod tests {
     #[test]
     fn a_firmware_without_a_marker_installs_with_a_caution() {
         let card = scratch("nomarker");
-        let plan = plan(&old(), &card, &[], false).unwrap();
+        let plan = plan(&old(), &card, &[], false, "0.6.0").unwrap();
         assert!(plan.refused.is_none());
         assert!(
             plan.cautions
@@ -569,7 +570,7 @@ mod tests {
             .as_bytes(),
         )
         .unwrap();
-        let plan = plan(&alpha4(), &card, &[doc], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[doc], false, "0.6.0").unwrap();
         assert_eq!(
             plan.obsolete_to_remove,
             vec!["Assets/tau/alfatreze.TAU/tau-old.bin"],
@@ -617,7 +618,7 @@ mod tests {
             .as_bytes(),
         )
         .unwrap();
-        let plan = plan(&alpha4(), &card, &[doc], false).unwrap();
+        let plan = plan(&alpha4(), &card, &[doc], false, "0.6.0").unwrap();
         assert_eq!(
             plan.superseded_candidates,
             vec!["alfatreze.TAU DEV 385", "alfatreze.TAU_DIAGNOSTIC"],
@@ -629,7 +630,7 @@ mod tests {
     #[test]
     fn the_plan_goes_stale_when_the_card_changes() {
         let card = scratch("stale");
-        let first = plan(&alpha4(), &card, &[], false).unwrap();
+        let first = plan(&alpha4(), &card, &[], false, "0.6.0").unwrap();
         assert!(still_current(&first, &alpha4(), &card).unwrap());
         install(&alpha3(), &card);
         assert!(!still_current(&first, &alpha4(), &card).unwrap());

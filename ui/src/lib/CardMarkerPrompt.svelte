@@ -17,7 +17,7 @@
     finally { busy = false; }
   }
 </script>
-{#if status && status.is_card && status.setting === 'ask'}
+{#if status && status.applies && status.is_card && status.setting === 'ask'}
   <div class="marker-bar" role="region" aria-label="Spotlight on this card">
     <span>macOS Spotlight scans Pocket cards in the background, which slows writes and can make Eject or Empty Trash report “in use”. Tau Omega can add an empty file named <code>.metadata_never_index</code> at the card’s root to stop that. It changes nothing else, the Pocket ignores it, and you can turn it off any time in Settings. Add it now, and to cards you write to later?</span>
     <span class="marker-actions"><Button variant="primary" size="sm" disabled={busy} on:click={() => answer('on')}>Yes, keep Spotlight off cards</Button><Button variant="ghost" size="sm" disabled={busy} on:click={() => answer('off')}>No thanks</Button></span>

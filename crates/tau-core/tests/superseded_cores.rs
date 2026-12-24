@@ -50,7 +50,7 @@ fn put_core(card: &Path, id: &str, version: &str) {
 }
 
 fn candidates(zip: &Path, card: &Path) -> Vec<String> {
-    install_plan::plan(zip, card, &[], true)
+    install_plan::plan(zip, card, &[], true, env!("CARGO_PKG_VERSION"))
         .unwrap()
         .superseded_candidates
 }

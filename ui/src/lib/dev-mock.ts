@@ -308,6 +308,8 @@ let cardAlbums: Album[] = ['Kind of Blue', 'Blue Train', 'Time Out', 'Maiden Voy
 });
 let mounted = true;
 let connection: 'direct_usb' | 'card_reader' | 'unknown' = 'direct_usb';
+/** `?os=windows` shows what someone without a Mac sees. */
+const markerApplies = !(typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('os') === 'windows');
 let prefs = { history_keep_last: 100, history_keep_days: 365, remove_mode: 'backup', backup_dir: null as string | null, remove_explained: false, slow_alert_suppressed: false, check_updates: true, update_notice_shown: true, card_marker: 'ask', manage_jotego_names: false, force_cue_index: false, core_disable: (() => { try { return localStorage.getItem('tau.mock.coreDisable') ?? 'never'; } catch { return 'never'; } })(), core_keep: {} as Record<string, string[]>, speeds: {} as Record<string, number>, connections: {} as Record<string, string>, omega_channel: 'auto', marketplace_default_source: 'openfpga-library', enabled_image_packs: ['spiritualized1997/openFPGA-Platform-Art-Set', 'dyreschlock/pocket-platform-images#home'], trim: { enabled: true, threshold_db10: -600, lead_margin_ms: 200, tail_margin_ms: 500, min_ms: 2000 }, convert: { enabled: true, mode: 'auto', max_rate: 48000, flac_bits: 24, reduce_playable: false, mp3: { vbr: 0 }, lame_path: null as string | null, lame_dir: null as string | null, analysis_cache: null as string | null, replaygain: 'add_missing' } };
 const mockImagePacks = [
   { id: 'spiritualized1997/openFPGA-Platform-Art-Set', owner: 'spiritualized1997', repository: 'openFPGA-Platform-Art-Set', variant: null, name: 'spiritualized1997 · openFPGA Platform Art Set', cached: true, cached_platforms: 64 },
@@ -1175,9 +1177,9 @@ const handlers: Record<string, (args: any) => unknown> = {
     renames: [{ from: 'Beyoncé', to: 'Beyonce' }], playlist_fixes: [{ file: 'All.m3u', lines: 2 }], stubs_to_remove: 3, refused: null, nothing_to_do: false }),
   execute_library_refresh: () => ({ backup_dir: '/backups/refresh-rp', renamed: 1, playlists_rewritten: 1, stubs_removed: 3, before: { present: true, valid: true, tracks: 120, root: '', root_matches: false, missing_files: 120 }, after: { present: true, valid: true, tracks: 122, root: '/Assets/tau/common/', root_matches: true, missing_files: 0 }, index_path: '/x/tau-library.tdb', nothing_to_do: false }),
   rollback_library_refresh: () => null,
-  card_marker_status: () => ({ setting: prefs.card_marker, is_card: true, present: prefs.card_marker === 'on' }),
-  set_card_marker: (a) => { prefs.card_marker = a.setting; return { setting: a.setting, is_card: true, present: a.setting === 'on' }; },
-  remove_card_marker: () => ({ setting: prefs.card_marker, is_card: true, present: false }),
+  card_marker_status: () => ({ setting: prefs.card_marker, is_card: true, present: prefs.card_marker === 'on', applies: markerApplies }),
+  set_card_marker: (a) => { prefs.card_marker = a.setting; return { setting: a.setting, is_card: true, present: a.setting === 'on', applies: markerApplies }; },
+  remove_card_marker: () => ({ setting: prefs.card_marker, is_card: true, present: false, applies: markerApplies }),
   marketplace_catalog: () => {
     // Failure modes for checking the error states by hand: set window.__mkt = 'fail' | 'offline' in the console.
     const mode = (globalThis as { __mkt?: string }).__mkt;
@@ -2934,28 +2936,6 @@ const handlers: Record<string, (args: any) => unknown> = {
       kept_items,
     };
   },
-  save_sync_plan: () => ({
-    state: 'card_newer',
-    recommended_direction: 'card_to_vault',
-    card_sha256: 'aaaa1111'.repeat(8),
-    vault_sha256: 'bbbb2222'.repeat(8),
-    base_sha256: 'bbbb2222'.repeat(8),
-    card_bytes: 524_288,
-    vault_bytes: 65_536,
-    normalized_bytes: 65_536,
-    note: 'Card changed since last sync while Vault matches baseline (normalized across formats).',
-  }),
-  save_sync_execute: () => ({
-    state: 'in_sync',
-    recommended_direction: 'noop',
-    card_sha256: 'aaaa1111'.repeat(8),
-    vault_sha256: 'aaaa1111'.repeat(8),
-    base_sha256: 'aaaa1111'.repeat(8),
-    card_bytes: 65_536,
-    vault_bytes: 65_536,
-    normalized_bytes: 65_536,
-    note: 'Card and Vault saves match byte-for-byte after format normalization.',
-  }),
   metadata_locks_list: (a) => mockMetadataLocks.filter((l) => l.item_key === String(a.itemKey)),
   metadata_lock_upsert: (a) => {
     const rec = {
@@ -3311,6 +3291,16 @@ const handlers: Record<string, (args: any) => unknown> = {
     };
     return mockBitConfig;
   },
+  bit_online_notice: () => {
+    const host = mockBitHostToAgree();
+    const service = mockBitConfig.profiles.find((p) => p.provider === mockBitConfig.active_provider)?.label;
+    return host ? { service, host } : null;
+  },
+  bit_online_allow: (a) => {
+    const others = mockBitConfig.agreed_hosts.filter((h) => h !== a.host);
+    mockBitConfig = { ...mockBitConfig, agreed_hosts: a.allow ? [...others, String(a.host)] : others };
+    return mockBitConfig;
+  },
   bit_set_api_key: (a) => {
     const provider = String(a.provider) as import('./generated').BitProviderKind;
     const key = String(a.apiKey || '').trim();
@@ -3366,12 +3356,14 @@ const handlers: Record<string, (args: any) => unknown> = {
     const history = (a.history || []) as import('./generated').BitMessage[];
     const lastUser = [...history].reverse().find((m) => m.role === 'user')?.content ?? '';
     const lower = lastUser.replace(/[\u2018\u2019]/g, "'").toLowerCase();
-    const prof = mockBitConfig.profiles.find((p) => p.provider === mockBitConfig.active_provider);
+    const here = !!a.onThisComputer || !!mockBitHostToAgree();
+    const provider = here ? 'offline' : mockBitConfig.active_provider;
+    const prof = mockBitConfig.profiles.find((p) => p.provider === provider);
 
     if (lower.includes('trash') || lower.includes('quarantine')) {
       return {
         reply: `Safe Trash Quarantine currently holds ${mockTrash.length} item(s).`,
-        used_provider: mockBitConfig.active_provider,
+        used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
@@ -3398,7 +3390,7 @@ const handlers: Record<string, (args: any) => unknown> = {
     if (lower.includes('enrich')) {
       return {
         reply: `Prepared an Auto-Enricher pass across ${mockVaultItems.length} vault item(s).`,
-        used_provider: mockBitConfig.active_provider,
+        used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
@@ -3443,7 +3435,7 @@ const handlers: Record<string, (args: any) => unknown> = {
           '',
           'Open the side-by-side comparison below to inspect BIOS, RTC, display modes, menu options, and release notes.',
         ].join('\n'),
-        used_provider: mockBitConfig.active_provider,
+        used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
@@ -3618,7 +3610,7 @@ const handlers: Record<string, (args: any) => unknown> = {
     if (lower.includes('collection')) {
       return {
         reply: `Prepared Smart Collection draft matching ${matched.length} item(s).`,
-        used_provider: mockBitConfig.active_provider,
+        used_provider: provider,
         used_model: prof?.model ?? 'built-in',
         fell_back_offline: false,
         fallback_reason: null,
@@ -3653,7 +3645,7 @@ const handlers: Record<string, (args: any) => unknown> = {
       reply: wantsCard
         ? `Found ${matched.length} matching title(s) for "${queryTerm}".${missingCores.length ? ' GBA core is missing — I preselected Spiritualized GBA and included alternatives if you want to review.' : ''}`
         : `Found ${matched.length} matching title(s) in your library for "${queryTerm}".`,
-      used_provider: mockBitConfig.active_provider,
+      used_provider: provider,
       used_model: prof?.model ?? 'built-in',
       fell_back_offline: false,
       fallback_reason: null,
@@ -3707,37 +3699,45 @@ const handlers: Record<string, (args: any) => unknown> = {
   },
 };
 
+/** The host the active service still needs a yes for (the real rule is `BitConfig::host_to_agree`). */
+function mockBitHostToAgree(): string | null {
+  const url = mockBitConfig.profiles.find((p) => p.provider === mockBitConfig.active_provider)?.base_url;
+  const host = url ? new URL(url).hostname : '';
+  return !host || host === 'localhost' || mockBitConfig.agreed_hosts.includes(host) ? null : host;
+}
+
 const mockBitKeys = new Set<import('./generated').BitProviderKind>();
 let mockBitConfig: import('./generated').BitConfig = {
   active_provider: 'offline',
   max_results: 50,
+  agreed_hosts: [],
   profiles: [
     {
       provider: 'openai',
       label: 'OpenAI',
       base_url: 'https://api.openai.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       has_api_key: false,
       requires_api_key: true,
-      preset_models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
+      preset_models: ['gpt-6-luna'],
     },
     {
       provider: 'anthropic',
       label: 'Claude (Anthropic)',
       base_url: 'https://api.anthropic.com/v1',
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-5-6',
       has_api_key: false,
       requires_api_key: true,
-      preset_models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
+      preset_models: ['claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-6'],
     },
     {
       provider: 'gemini',
       label: 'Google Gemini',
       base_url: 'https://generativelanguage.googleapis.com/v1beta',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       has_api_key: false,
       requires_api_key: true,
-      preset_models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+      preset_models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
     },
     {
       provider: 'ollama',

@@ -51,7 +51,7 @@ fn put(card: &Path, rel: &str, bytes: &[u8]) {
     fs::write(p, bytes).unwrap();
 }
 fn install(zip: &Path, card: &Path, docs: &[compat::CompatDoc]) {
-    let plan = install_plan::plan(zip, card, docs, false).unwrap();
+    let plan = install_plan::plan(zip, card, docs, false, env!("CARGO_PKG_VERSION")).unwrap();
     assert!(plan.refused.is_none(), "{:?}", plan.refused);
     let backups = card.with_extension("backups");
     let report = install_exec::execute(zip, card, &plan, &plan.id, &backups, docs).unwrap();

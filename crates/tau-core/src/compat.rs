@@ -378,11 +378,14 @@ pub const OMEGA_LIBRARY_INDEX_VERSION: u64 = 2;
 
 /// Why this Tau Omega must not install `doc`'s release: `min_omega` newer than `omega_version`, or a capability key higher than
 /// what it supports. A missing key is unknown and never blocks. Empty when nothing stands in the way.
+///
+/// `omega_version` is the running app's own version, never this crate's. A test build (`0.7.0-experimental.7`, `0.7.0-dev.3`) counts
+/// as the version it leads to: what it can really read is told by the capability keys.
 pub fn requirements_unmet(doc: &CompatDoc, omega_version: &str) -> Vec<String> {
     use crate::core_version::{Verdict, compare};
     let mut out = Vec::new();
-    if !doc.min_omega.trim().is_empty() && compare(omega_version, &doc.min_omega) == Verdict::Newer
-    {
+    let leads_to = omega_version.split('-').next().unwrap_or(omega_version);
+    if !doc.min_omega.trim().is_empty() && compare(leads_to, &doc.min_omega) == Verdict::Newer {
         out.push(format!(
             "{} needs Tau Omega {} or newer; this is {omega_version}. Update Tau Omega first.",
             doc.release, doc.min_omega
@@ -1234,6 +1237,12 @@ mod tests {
         assert!(
             newer.len() == 1 && newer[0].contains("needs Tau Omega 0.6.0 or newer"),
             "{newer:?}"
+        );
+        let wants = doc_with_requirements("0.7.0", None, None);
+        assert!(requirements_unmet(&wants, "0.7.0-experimental.7").is_empty());
+        assert!(
+            requirements_unmet(&wants, "0.6.8-dev.2")[0].contains("this is 0.6.8-dev.2"),
+            "a test build of an older version is still too old"
         );
         let layout = ok(&doc_with_requirements("0.3.0", Some(3), None));
         assert!(

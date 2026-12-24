@@ -33,7 +33,7 @@ use tau_engine::{
     trash::{self, TrashPurgeReport, TrashQuarantineRecord, TrashRestoreResult},
 };
 use tau_net::libretro_thumbs;
-use tau_providers::{LocalVaultAdapter, VAULT_SCAN_CANCELLED, VaultScanControl};
+use tau_providers::{LocalVaultAdapter, VAULT_SCAN_CANCELLED, VaultScanControl, transfer};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct VaultScanProgress {
@@ -721,6 +721,29 @@ fn stage_verified_patch_bytes(
     Ok((out_id, stage, staged_file))
 }
 
+/// Puts a finished patched file in `folder` without ever replacing another one: a taken name gets a number. Returns the
+/// name it ended up with. Refuses the original's own name, also when only the capitals differ.
+fn place_patched(staged: &Path, folder: &Path, name: &str, original: &Path) -> Result<String, TauError> {
+    if transfer::same_file(&folder.join(name), original) {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "That is the name of the original game. Choose another name for the patched one.".into(),
+        });
+    }
+    let placed = transfer::copy_into(staged, folder, name)?;
+    if transfer::same_file(&folder.join(&placed.name), original) {
+        return Err(TauError {
+            code: ErrorCode::InvalidPathReference,
+            message: "This patch changes nothing in the game, so no new file was made.".into(),
+        });
+    }
+    Ok(placed.name)
+}
+
+fn already_exists(rel: &str) -> TauError {
+    TauError { code: ErrorCode::Io, message: format!("Destination already exists: {rel}") }
+}
+
 fn apply_and_stage_patch(
     base_bytes: &[u8],
     base_name: &str,
@@ -799,7 +822,7 @@ pub fn vault_apply_patch(
             message: "could not resolve output directory for patched ROM".into(),
         })?;
 
-    let staged = apply_and_stage_patch(
+    let mut staged = apply_and_stage_patch(
         &base_bytes,
         &base_name,
         &patch_bytes,
@@ -808,17 +831,9 @@ pub fn vault_apply_patch(
         header_mode.unwrap_or_default(),
     )?;
 
-    let final_path = dest_dir.join(&staged.out_file_name);
-    if final_path == base_p {
-        return Err(TauError {
-            code: ErrorCode::InvalidPathReference,
-            message: "non-destructive patcher refuses to overwrite the base ROM file".into(),
-        });
-    }
-
     let _card_lock = crate::begin_card_write(&app, &dest_dir.to_string_lossy())?;
-    fs::create_dir_all(&dest_dir)?;
-    fs::copy(&staged.staged_file, &final_path)?;
+    staged.out_file_name = place_patched(&staged.staged_file, &dest_dir, &staged.out_file_name, base_p)?;
+    let final_path = dest_dir.join(&staged.out_file_name);
     drop(staged.stage);
 
     let now = unix_now();
@@ -1079,18 +1094,10 @@ pub fn vault_apply_patch_chain(
             message: "could not resolve output directory for patched ROM".into(),
         })?;
 
-    let final_path = dest_dir.join(&out_file_name);
-    if final_path == base_p {
-        return Err(TauError {
-            code: ErrorCode::InvalidPathReference,
-            message: "non-destructive patcher refuses to overwrite the base ROM file".into(),
-        });
-    }
-
     let (out_id, stage, staged_file) = stage_verified_patch_bytes(&patched_bytes, &out_file_name)?;
     let _card_lock = crate::begin_card_write(&app, &dest_dir.to_string_lossy())?;
-    fs::create_dir_all(&dest_dir)?;
-    fs::copy(&staged_file, &final_path)?;
+    let out_file_name = place_patched(&staged_file, &dest_dir, &out_file_name, base_p)?;
+    let final_path = dest_dir.join(&out_file_name);
     drop(stage);
 
     let now = unix_now();
@@ -1665,7 +1672,7 @@ pub fn vault_update_mod_patch(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.to_path_buf());
     let dest_abs = dest_dir.join(&staged.out_file_name);
-    if dest_abs == parent_abs {
+    if dest_abs == parent_abs || transfer::same_file(&dest_abs, &parent_abs) {
         return Err(TauError {
             code: ErrorCode::InvalidPathReference,
             message: "Refusing to overwrite the clean base ROM file.".into(),
@@ -1684,35 +1691,21 @@ pub fn vault_update_mod_patch(
     let now = unix_now();
     let mut archived_backup_path: Option<String> = None;
 
-    if replace_existing {
-        if mod_abs.is_file() {
-            let prev_dir = dest_dir.join(".tau-previous");
-            fs::create_dir_all(&prev_dir)?;
-            let old_fname = mod_abs
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "previous-mod.bin".into());
-            let backup_abs = prev_dir.join(format!("{now}-{old_fname}"));
-            fs::rename(&mod_abs, &backup_abs)?;
-            archived_backup_path = Some(backup_abs.to_string_lossy().into_owned());
-        }
-        if dest_abs.exists() && dest_abs != mod_abs {
-            return Err(TauError {
-                code: ErrorCode::Io,
-                message: format!("Destination already exists: {new_rel}"),
-            });
-        }
-        fs::create_dir_all(&dest_dir)?;
-        fs::copy(&staged.staged_file, &dest_abs)?;
+    let replaces = replace_existing && mod_abs.is_file();
+    if fs::symlink_metadata(&dest_abs).is_ok() && !(replaces && transfer::same_file(&mod_abs, &dest_abs)) {
+        return Err(already_exists(&new_rel));
+    }
+    if replaces {
+        let old_fname = mod_abs
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "previous-mod.bin".into());
+        let backup_abs = dest_dir.join(".tau-previous").join(format!("{now}-{old_fname}"));
+        // The new version is complete before the old one moves.
+        transfer::replace_keeping(&staged.staged_file, &mod_abs, &dest_abs, &backup_abs)?;
+        archived_backup_path = Some(backup_abs.to_string_lossy().into_owned());
     } else {
-        if dest_abs.exists() {
-            return Err(TauError {
-                code: ErrorCode::Io,
-                message: format!("Destination already exists: {new_rel}"),
-            });
-        }
-        fs::create_dir_all(&dest_dir)?;
-        fs::copy(&staged.staged_file, &dest_abs)?;
+        transfer::copy_into(&staged.staged_file, &dest_dir, &staged.out_file_name)?;
     }
     drop(staged.stage);
 
@@ -1946,7 +1939,7 @@ pub fn vault_revert_ppf_mod(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.to_path_buf());
     let final_path = dest_dir.join(&out_file_name);
-    if final_path == mod_abs {
+    if final_path == mod_abs || transfer::same_file(&final_path, &mod_abs) {
         return Err(TauError {
             code: ErrorCode::InvalidPathReference,
             message: "Refusing to overwrite the modded source file during PPF revert.".into(),
@@ -1961,8 +1954,7 @@ pub fn vault_revert_ppf_mod(
 
     let (out_id, stage, staged_file) = stage_verified_patch_bytes(&reverted_bytes, &out_file_name)?;
     let _card_lock = crate::begin_card_write(&app, &dest_dir.to_string_lossy())?;
-    fs::create_dir_all(&dest_dir)?;
-    fs::copy(&staged_file, &final_path)?;
+    transfer::copy_into(&staged_file, &dest_dir, &out_file_name)?;
     drop(stage);
 
     let out_rel = final_path

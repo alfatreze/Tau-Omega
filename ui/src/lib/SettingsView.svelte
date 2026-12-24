@@ -56,10 +56,14 @@
           </div>
           <div>
             <div class="safety-row">
-              <strong>Local-only storage</strong>
-              <Badge tone="accent">Local only</Badge>
+              <strong>What leaves this computer</strong>
+              <Badge tone="accent">Never your files</Badge>
             </div>
-            <p>Paths, reports, and job journals stay on this computer. Tau Omega never uploads your media or metadata.</p>
+            <p>
+              Your games, saves and music are never uploaded, and reports and history stay here. Features that go online, such as covers, game
+              details and updates, send only what they need, like a game’s name. Bit answers on this computer unless you connect an online
+              service, and asks before sending it anything.
+            </p>
           </div>
         </div>
       </section>

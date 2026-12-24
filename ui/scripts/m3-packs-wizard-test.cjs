@@ -251,15 +251,11 @@ const ok = (msg) => {
   await openGame(p, 'nds', 'Pokemon HeartGold Version');
   ok('Settings -> Library validates empty RomM URL, syncs RomM source, and populates Library');
 
-  // 3-Way Save Sync card (Save data tab)
-  await p.getByRole('tablist', { name: 'Library game sections' }).getByRole('tab', { name: /Save data/ }).click();
-  const saveCard = p.locator('[data-testid="save-sync-card"]');
-  await saveCard.waitFor({ state: 'visible' });
-  await saveCard.getByRole('button', { name: 'Preview save sync' }).click();
-  await saveCard.getByText('card_newer').waitFor({ state: 'visible' });
-  await saveCard.getByRole('button', { name: 'Copy Card → Vault' }).click();
-  await saveCard.getByText('in_sync').waitFor({ state: 'visible' });
-  ok('3-way save sync previews card_newer and transitions to in_sync on Copy Card -> Vault');
+  // Copying saves stays out of the Library until it backs up first.
+  const sections = p.getByRole('tablist', { name: 'Library game sections' });
+  await sections.waitFor({ state: 'visible' });
+  assert.equal(await sections.getByRole('tab', { name: /Save/ }).count(), 0);
+  ok('The Library offers no save copying');
 
   assert.deepEqual(errors, [], `No console/page/unmocked errors expected, got: ${errors.join('; ')}`);
   console.log(`\n${passed} checks passed`);

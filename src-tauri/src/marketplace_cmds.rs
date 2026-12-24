@@ -638,7 +638,10 @@ pub fn marketplace_compare_summarize(
         .join("compare-summaries")
         .join(format!("{}.json", &cache_key[..24]));
 
-    let bit_cfg = load_bit_config(&state);
+    let mut bit_cfg = load_bit_config(&state);
+    if bit_cfg.host_to_agree().is_some() {
+        bit_cfg.active_provider = BitProviderKind::Offline;
+    }
     let active_profile = bit_cfg.active_profile();
     let target_provider = if bit_cfg.active_provider == BitProviderKind::Offline {
         "offline".to_string()

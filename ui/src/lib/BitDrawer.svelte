@@ -14,6 +14,8 @@
   import type { DeviceKind } from './types';
   import {
     bitChat,
+    bitOnlineAllow,
+    bitOnlineNotice,
     bitConfigGet,
     bitQueueToCard,
     errorMessage,
@@ -336,7 +338,31 @@
     }
   }
 
+  /** A message waiting for the user's yes to use an online service. */
+  let waiting: { text: string; service: string; host: string } | null = null;
+  let waitingEl: HTMLElement | null = null;
+  /** The user chose the built-in assistant for this visit. */
+  let answerHere = false;
+
+  async function answerWaiting(online: boolean) {
+    if (!waiting) return;
+    const { text, host } = waiting;
+    if (online) {
+      try {
+        config = await bitOnlineAllow(host, true);
+      } catch (e) {
+        showToast(`Could not save that: ${errorMessage(e)}`, 'error');
+        return;
+      }
+    } else {
+      answerHere = true;
+    }
+    waiting = null;
+    await sendPrompt(text);
+  }
+
   async function refreshConfigAndHistory() {
+    answerHere = false;
     try {
       config = await bitConfigGet();
     } catch {
@@ -388,7 +414,17 @@
 
   async function sendPrompt(overrideText?: string) {
     const text = (overrideText ?? promptInput).trim();
-    if (!text || sending) return;
+    if (!text || sending || waiting) return;
+    if (!answerHere) {
+      const ask = await bitOnlineNotice().catch(() => null);
+      if (ask) {
+        waiting = { text, ...ask };
+        if (!overrideText) promptInput = '';
+        await tick();
+        waitingEl?.focus();
+        return;
+      }
+    }
     if (!overrideText) promptInput = '';
     historyOpen = false;
 
@@ -415,6 +451,7 @@
         history,
         activeCard: activeCard || null,
         activeDevice: $activeSystem === 'game_bub' ? 'gamebub' : 'pocket',
+        onThisComputer: answerHere,
       });
       const assistantTurn: TurnItem = {
         id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1450,6 +1487,20 @@
       {/if}
     </div>
 
+    {#if waiting}
+      <div class="bd-consent" role="group" aria-labelledby="bd-consent-title" tabindex="-1" bind:this={waitingEl} data-testid="bit-consent">
+        <strong id="bd-consent-title">Send this to {waiting.service}?</strong>
+        <p>
+          To answer, Bit sends {waiting.host} the latest messages in this chat, how many games you have for each system, and the names of your
+          cards. It never sends your games, saves or music.
+        </p>
+        <div class="bd-consent-actions">
+          <Button variant="secondary" size="sm" on:click={() => answerWaiting(false)}>Answer on this computer</Button>
+          <Button variant="primary" size="sm" on:click={() => answerWaiting(true)}>Send and don’t ask again</Button>
+        </div>
+      </div>
+    {/if}
+
     <form
       class="bd-compose"
       on:focusin={() => (inputFocused = true)}
@@ -1461,7 +1512,7 @@
           type="text"
           size="md"
           placeholder="Ask Bit (e.g. search all Zelda games and add to my Pocket)..."
-          disabled={sending}
+          disabled={sending || !!waiting}
           bind:value={promptInput}
         />
       </div>
@@ -1469,7 +1520,7 @@
         type="submit"
         variant="primary"
         size="md"
-        disabled={sending || !promptInput.trim()}
+        disabled={sending || !!waiting || !promptInput.trim()}
       >
         <Icon name="sparkle" size={14} />
         {sending ? 'Thinking...' : 'Ask'}
@@ -1735,6 +1786,12 @@
     border-color: var(--accent); color: var(--accent-soft-text); background: var(--accent-soft-bg);
   }
 
+  .bd-consent {
+    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.5;
+    border-top: 1px solid var(--border-strong); background: var(--info-bg); color: var(--text); flex-shrink: 0;
+  }
+  .bd-consent p { margin: 0; }
+  .bd-consent-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .bd-compose {
     display: flex; align-items: center; gap: 8px; padding: 11px 14px;
     border-top: 1px solid var(--border); background: var(--bg-card); flex-shrink: 0;

@@ -14,9 +14,6 @@
     OfflineIntentRecord,
     PatchChainPreview,
     PatchPreview,
-    SaveFormat,
-    SaveSyncDirection,
-    SaveSyncPlan,
     SyncPatchRecipe,
     TrashQuarantineRecord,
     VaultItemRecord,
@@ -26,8 +23,6 @@
     gameDetailsRead,
     offlineIntentDismiss,
     offlineIntentQueue,
-    saveSyncExecute,
-    saveSyncPlan,
     vaultApplyPatch,
     vaultApplyPatchChain,
     vaultCollectionSetMembers,
@@ -120,8 +115,8 @@
 
   const GAMES_VIEW_MODE_KEY = 'tau.library.gamesViewMode';
 
-  type PlatTabId = 'games' | 'files' | 'saves' | 'patcher' | 'details';
-  type GameDetailTabId = 'overview' | 'variants' | 'mods' | 'media' | 'notes' | 'saves' | 'patcher';
+  type PlatTabId = 'games' | 'files' | 'patcher' | 'details';
+  type GameDetailTabId = 'overview' | 'variants' | 'mods' | 'media' | 'notes' | 'patcher';
 
   let platTab: PlatTabId = 'games';
   let lastPlatformId = '';
@@ -200,14 +195,6 @@
   let patchNotice = '';
   let dropHoverZone = '';
 
-  let saveRomKey = '';
-  let saveCardPath = '/Volumes/Pocket';
-  let saveCardFormat: SaveFormat = 'raw_sav';
-  let saveVaultFormat: SaveFormat = 'srm';
-  let savePlanResult: SaveSyncPlan | null = null;
-  let saveBusy = false;
-  let saveNotice = '';
-
   let selectedBindingKey = '';
   let intentDestRel = '';
   let lastIntentDefaultKey = '';
@@ -270,8 +257,6 @@
     patchPreview = null;
     chainPreview = null;
     patchNotice = '';
-    savePlanResult = null;
-    saveNotice = '';
   }
 
   $: if (initialGroupKey && initialGroupKey !== lastInitGroupKey) {
@@ -520,13 +505,9 @@
       .filter((x): x is VaultItemRecord => !!x),
   );
 
-  $: if (platformRomItems.length && !platformRomItems.some((it) => `${it.source_id}:${it.rel_path}` === saveRomKey)) {
-    saveRomKey = `${platformRomItems[0].source_id}:${platformRomItems[0].rel_path}`;
-  }
   $: if (platformRomItems.length && !platformRomItems.some((it) => `${it.source_id}:${it.rel_path}` === patchRomKey)) {
     patchRomKey = `${platformRomItems[0].source_id}:${platformRomItems[0].rel_path}`;
   }
-  $: activePlatSaveItem = vaultByKey.get(saveRomKey) ?? platformRomItems[0] ?? null;
   $: activePlatPatchItem = vaultByKey.get(patchRomKey) ?? platformRomItems[0] ?? null;
 
   $: platformDerivations = derivations.filter((d) => {
@@ -569,8 +550,6 @@
     patchPreview = null;
     chainPreview = null;
     patchNotice = '';
-    savePlanResult = null;
-    saveNotice = '';
   }
 
   $: if (initialGroupKey && initialGroupKey !== lastInitGroupKey) {
@@ -772,59 +751,6 @@
       })),
     );
     if (modGroups.length) sendModalGroups = modGroups;
-  }
-
-  function saveStemFor(item: VaultItemRecord): string {
-    const file = item.rel_path.split('/').pop() ?? item.title;
-    return file.replace(/\.[^.]+$/, '');
-  }
-
-  async function runSaveSyncPreview(item: VaultItemRecord) {
-    saveBusy = true;
-    saveNotice = '';
-    try {
-      const stem = saveStemFor(item);
-      const ext = saveCardFormat === 'srm' ? 'srm' : saveCardFormat === 'm3_fixed512_k' ? '0' : 'sav';
-      const vext = saveVaultFormat === 'srm' ? 'srm' : saveVaultFormat === 'm3_fixed512_k' ? '0' : 'sav';
-      savePlanResult = await saveSyncPlan({
-        gameKey: `${item.platform_id ?? 'rom'}:${stem}`,
-        targetId: 'active_card',
-        cardPath: saveCardPath,
-        cardSavePath: `${saveCardPath.replace(/\/+$/, '')}/saves/${stem}.${ext}`,
-        vaultSavePath: `~/ROMs/saves/${stem}.${vext}`,
-        cardFormat: saveCardFormat,
-        vaultFormat: saveVaultFormat,
-      });
-    } catch (err) {
-      saveNotice = `Could not inspect saves: ${errorMessage(err)}`;
-    } finally {
-      saveBusy = false;
-    }
-  }
-
-  async function runSaveSync(item: VaultItemRecord, direction: SaveSyncDirection) {
-    saveBusy = true;
-    saveNotice = '';
-    try {
-      const stem = saveStemFor(item);
-      const ext = saveCardFormat === 'srm' ? 'srm' : saveCardFormat === 'm3_fixed512_k' ? '0' : 'sav';
-      const vext = saveVaultFormat === 'srm' ? 'srm' : saveVaultFormat === 'm3_fixed512_k' ? '0' : 'sav';
-      savePlanResult = await saveSyncExecute({
-        gameKey: `${item.platform_id ?? 'rom'}:${stem}`,
-        targetId: 'active_card',
-        cardPath: saveCardPath,
-        cardSavePath: `${saveCardPath.replace(/\/+$/, '')}/saves/${stem}.${ext}`,
-        vaultSavePath: `~/ROMs/saves/${stem}.${vext}`,
-        cardFormat: saveCardFormat,
-        vaultFormat: saveVaultFormat,
-        direction,
-      });
-      saveNotice = savePlanResult.note;
-    } catch (err) {
-      saveNotice = `Save sync failed: ${errorMessage(err)}`;
-    } finally {
-      saveBusy = false;
-    }
   }
 
   function allPatchSteps(): Array<{ path: string; headerMode: HeaderMode }> {
@@ -1375,7 +1301,6 @@
           { id: 'mods', label: 'Mods', count: (activeMods.length + activeSyncRecipes.length) || undefined },
           { id: 'media', label: 'Media', count: activeDetails?.images.length || undefined },
           { id: 'notes', label: 'Notes', count: activeNotes.length || undefined },
-          { id: 'saves', label: 'Save data' },
           { id: 'patcher', label: 'Patcher' },
         ]}
         value={gameDetailTab}
@@ -1854,49 +1779,6 @@
               </ul>
             {/if}
           </div>
-        {:else if gameDetailTab === 'saves'}
-          <div class="libv-card" data-testid="save-sync-card">
-            <div class="libv-card-head">
-              <h3>3-Way Cross-Device Save Sync</h3>
-              {#if savePlanResult}
-                <Badge tone={savePlanResult.state === 'in_sync' ? 'accent' : savePlanResult.state === 'conflict' ? 'warn' : 'info'} size="sm">
-                  {savePlanResult.state}
-                </Badge>
-              {/if}
-            </div>
-            <div class="save-sync-row">
-              <label>
-                <span>Card save format</span>
-                <Select bind:value={saveCardFormat} ariaLabel="Card save format">
-                  <option value="raw_sav">Raw .sav</option>
-                  <option value="srm">EverDrive / RetroArch .srm</option>
-                  <option value="m3_fixed512_k">M3 Sakura 512 KiB (.0)</option>
-                </Select>
-              </label>
-              <label>
-                <span>Vault save format</span>
-                <Select bind:value={saveVaultFormat} ariaLabel="Vault save format">
-                  <option value="srm">.srm</option>
-                  <option value="raw_sav">.sav</option>
-                </Select>
-              </label>
-              <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSyncPreview(activeItem)}>
-                Preview save sync
-              </Button>
-            </div>
-            {#if savePlanResult}
-              <p class="patch-preview">{savePlanResult.note}</p>
-              <div class="romm-actions">
-                <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activeItem, 'card_to_vault')}>
-                  Copy Card → Vault
-                </Button>
-                <Button variant="primary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activeItem, 'vault_to_card')}>
-                  Deploy Vault → Card
-                </Button>
-              </div>
-            {/if}
-            {#if saveNotice}<p class="libv-notice" role="status">{saveNotice}</p>{/if}
-          </div>
         {:else if gameDetailTab === 'patcher'}
           {@const showSmcControl = platform.id === 'snes' || patchPreview?.base_has_smc_header || chainPreview?.base_has_smc_header || (patchPreview && patchPreview.applied_header_mode !== 'none') || patchHeaderMode !== 'auto'}
           <div class="libv-tab-stack">
@@ -2097,7 +1979,6 @@
       items={[
         { id: 'games', label: 'Games', count: groups.length },
         { id: 'files', label: 'Files', count: platformItems.length },
-        { id: 'saves', label: 'Saves' },
         { id: 'patcher', label: 'Patcher', count: platformDerivations.length || undefined },
         { id: 'details', label: 'Details' },
       ]}
@@ -2395,61 +2276,6 @@
           {onChanged}
           {onNotice}
         />
-      {:else if platTab === 'saves'}
-        <div class="libv-card" data-testid="plat-save-sync-card">
-          <div class="libv-card-head">
-            <h3>{platform.name} Save Sync</h3>
-            {#if savePlanResult}
-              <Badge tone={savePlanResult.state === 'in_sync' ? 'accent' : savePlanResult.state === 'conflict' ? 'warn' : 'info'} size="sm">
-                {savePlanResult.state}
-              </Badge>
-            {/if}
-          </div>
-          {#if !activePlatSaveItem}
-            <p class="libv-notice">No {platform.name} ROMs indexed yet to match save files against.</p>
-          {:else}
-            <div class="save-sync-row">
-              <label>
-                <span>Game ROM</span>
-                <Select bind:value={saveRomKey} ariaLabel="Platform save game">
-                  {#each platformRomItems as it (`${it.source_id}:${it.rel_path}`)}
-                    <option value={`${it.source_id}:${it.rel_path}`}>{fileNameOnly(it.rel_path)}</option>
-                  {/each}
-                </Select>
-              </label>
-              <label>
-                <span>Card save format</span>
-                <Select bind:value={saveCardFormat} ariaLabel="Card save format">
-                  <option value="raw_sav">Raw .sav</option>
-                  <option value="srm">EverDrive / RetroArch .srm</option>
-                  <option value="m3_fixed512_k">M3 Sakura 512 KiB (.0)</option>
-                </Select>
-              </label>
-              <label>
-                <span>Vault save format</span>
-                <Select bind:value={saveVaultFormat} ariaLabel="Vault save format">
-                  <option value="srm">.srm</option>
-                  <option value="raw_sav">.sav</option>
-                </Select>
-              </label>
-              <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSyncPreview(activePlatSaveItem)}>
-                Preview save sync
-              </Button>
-            </div>
-            {#if savePlanResult}
-              <p class="patch-preview">{savePlanResult.note}</p>
-              <div class="romm-actions">
-                <Button variant="secondary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activePlatSaveItem, 'card_to_vault')}>
-                  Copy Card → Vault
-                </Button>
-                <Button variant="primary" size="sm" disabled={saveBusy} on:click={() => runSaveSync(activePlatSaveItem, 'vault_to_card')}>
-                  Deploy Vault → Card
-                </Button>
-              </div>
-            {/if}
-            {#if saveNotice}<p class="libv-notice" role="status">{saveNotice}</p>{/if}
-          {/if}
-        </div>
       {:else if platTab === 'patcher'}
         {@const showPlatSmc = platform.id === 'snes' || patchPreview?.base_has_smc_header || chainPreview?.base_has_smc_header || (patchPreview && patchPreview.applied_header_mode !== 'none') || patchHeaderMode !== 'auto'}
         <div class="libv-tab-stack">

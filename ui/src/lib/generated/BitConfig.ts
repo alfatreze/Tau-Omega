@@ -2,4 +2,8 @@
 import type { BitProviderKind } from "./BitProviderKind";
 import type { BitProviderProfile } from "./BitProviderProfile";
 
-export type BitConfig = { active_provider: BitProviderKind, profiles: Array<BitProviderProfile>, max_results: number, };
+export type BitConfig = { active_provider: BitProviderKind, profiles: Array<BitProviderProfile>, max_results: number, 
+/**
+ * Online services the user agreed to send Bit's messages to, by host name. Nothing is sent to any other.
+ */
+agreed_hosts: Array<string>, };
