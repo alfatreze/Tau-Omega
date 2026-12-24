@@ -90,6 +90,20 @@ const ok = (msg) => { passed++; console.log('ok - ' + msg); };
   await p.getByRole('button', { name: 'Add gba_bios.bin…' }).waitFor();
   ok('the BIOS checklist names what is missing and opens the core that adds it');
 
+  // Files moved outside Omega
+  await p.goto(`${url}/?moved=1`, { waitUntil: 'networkidle' });
+  await nav('Library');
+  await button('Rescan').click();
+  const movedNote = p.getByTestId('library-moved');
+  await movedNote.getByText('2 moved files recognised. What you added to them is kept.').waitFor();
+  await movedNote.getByRole('button', { name: 'Show the list' }).click();
+  const movedList = p.getByRole('dialog', { name: 'Moved files' });
+  assert.match(await movedList.innerText(), /msx\/tape\.bin\s+was loose\/tape\.bin/);
+  await shot('moved');
+  await movedList.getByRole('button', { name: 'Done' }).click();
+  await movedNote.waitFor({ state: 'detached' });
+  ok('a scan says which moved files it recognised');
+
   // A drive that is not connected
   await p.goto(`${url}/?shrunk=1`, { waitUntil: 'networkidle' });
   await nav('Library');

@@ -423,7 +423,7 @@ export type VaultScanOptions = {
   acceptFewer?: boolean;
 };
 export const vaultScanSource = (sourceId: string, options: VaultScanOptions = {}, scanId?: string) =>
-  invoke<import('./generated').VaultItemRecord[]>('vault_scan_source', {
+  invoke<{ items: import('./generated').VaultItemRecord[]; moved: import('./generated').MovedFile[] }>('vault_scan_source', {
     sourceId,
     computeHashes: !!options.fingerprints,
     scanId: scanId ?? null,

@@ -1,7 +1,7 @@
 //! Tauri commands for M2 Local Vault scanning, Layer-2 headerless hashing, bound-artifact move
 //! planning, and non-destructive IPS/BPS/UPS ROM patching (`D-027`, `D-030`).
 
-use crate::{filetype_cmds, game_art_cmds, host_cmds::HostState, library_scan::{self, Stage}, TauError};
+use crate::{filetype_cmds, game_art_cmds, host_cmds::HostState, library_scan::{self, Scanned, Stage}, TauError};
 use std::{
     collections::HashMap,
     fs,
@@ -213,7 +213,7 @@ pub fn vault_scan_source(
     scan_id: Option<String>,
     fresh: Option<bool>,
     accept_fewer: Option<bool>,
-) -> Result<Vec<VaultItemRecord>, TauError> {
+) -> Result<Scanned, TauError> {
     let source = state
         .store
         .library_source_list()

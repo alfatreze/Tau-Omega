@@ -21,6 +21,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
 ## Changed
+- Games you move or rename outside Tau Omega keep their mods, patches and system. A rescan recognises them and lists them.
 - Rescanning the Library is much faster: only new and changed files are read, and fingerprints are kept. The first scan after updating still reads everything once.
 - If a folder suddenly shows far fewer games, for example because a drive is not connected, you are asked before the list changes.
 - Plainer words everywhere, and a new Help page with short answers to common tasks.

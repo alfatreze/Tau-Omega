@@ -18,7 +18,7 @@ use tau_engine::{
     durability::{
         ActivityKind, ActivityRecord, ActivityStatus, DurabilityEvidence, DurabilityStage,
     },
-    file_facts::{FileFacts, READER},
+    file_facts::{FileFacts, MovedFile, READER},
     gamedb::Recorded,
     identity::{ContentIdentity, DatMatch, HashMethod},
     library_source::{
@@ -146,6 +146,38 @@ fn migrate_mod_meta_rel(
         )?;
     }
     Ok(())
+}
+
+/// Everything kept about a file under its path goes to its new path.
+fn carry_path(
+    tx: &rusqlite::Transaction<'_>,
+    source_id: &str,
+    old_rel: &str,
+    new_rel: &str,
+    now: i64,
+) -> Result<(), HostError> {
+    if old_rel == new_rel {
+        return Ok(());
+    }
+    for sql in [
+        "UPDATE OR REPLACE vault_items SET rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND rel_path = ?2",
+        "UPDATE vault_items SET parent_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND parent_rel_path = ?2",
+        "UPDATE sync_patch_recipes SET base_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND base_rel_path = ?2",
+    ] {
+        tx.execute(sql, params![source_id, old_rel, new_rel, now])?;
+    }
+    for table in [
+        "file_system_choices",
+        "database_matches",
+        "kept_out",
+        "file_facts",
+    ] {
+        tx.execute(
+            &format!("UPDATE OR REPLACE {table} SET path = ?3 WHERE source_id = ?1 AND path = ?2"),
+            params![source_id, old_rel, new_rel],
+        )?;
+    }
+    migrate_mod_meta_rel(tx, source_id, old_rel, new_rel, now)
 }
 
 /// Current SQLite schema migration version in this binary.
@@ -1959,29 +1991,11 @@ impl HostStore {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
         let now = unix_now();
+        carry_path(&tx, source_id, old_rel, new_rel, now)?;
         tx.execute(
-            "UPDATE vault_items SET rel_path = ?3, title = ?4, updated_at = ?5 WHERE source_id = ?1 AND rel_path = ?2",
-            params![source_id, old_rel, new_rel, new_title, now],
+            "UPDATE vault_items SET title = ?3, updated_at = ?4 WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, new_rel, new_title, now],
         )?;
-        tx.execute(
-            "UPDATE vault_items SET parent_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND parent_rel_path = ?2",
-            params![source_id, old_rel, new_rel, now],
-        )?;
-        tx.execute(
-            "UPDATE sync_patch_recipes SET base_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND base_rel_path = ?2",
-            params![source_id, old_rel, new_rel, now],
-        )?;
-        migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
-        if old_rel != new_rel {
-            tx.execute(
-                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
-                params![source_id, old_rel, new_rel],
-            )?;
-            tx.execute(
-                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
-                params![source_id, old_rel, new_rel],
-            )?;
-        }
         tx.commit()?;
         Ok(())
     }
@@ -1997,35 +2011,26 @@ impl HostStore {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
         let now = unix_now();
+        carry_path(&tx, source_id, old_rel, new_rel, now)?;
         tx.execute(
-            "UPDATE vault_items SET rel_path = ?3, platform_id = ?4, is_recognized = ?5, updated_at = ?6 WHERE source_id = ?1 AND rel_path = ?2",
-            params![
-                source_id,
-                old_rel,
-                new_rel,
-                new_platform_id,
-                i64::from(is_recognized),
-                now
-            ],
+            "UPDATE vault_items SET platform_id = ?3, is_recognized = ?4, updated_at = ?5 WHERE source_id = ?1 AND rel_path = ?2",
+            params![source_id, new_rel, new_platform_id, i64::from(is_recognized), now],
         )?;
         tx.execute(
-            "UPDATE vault_items SET parent_rel_path = ?3, updated_at = ?4 WHERE source_id = ?1 AND parent_rel_path = ?2",
-            params![source_id, old_rel, new_rel, now],
+            "UPDATE sync_patch_recipes SET platform_id = COALESCE(?3, platform_id) WHERE source_id = ?1 AND base_rel_path = ?2",
+            params![source_id, new_rel, new_platform_id],
         )?;
-        tx.execute(
-            "UPDATE sync_patch_recipes SET base_rel_path = ?3, platform_id = COALESCE(?4, platform_id), updated_at = ?5 WHERE source_id = ?1 AND base_rel_path = ?2",
-            params![source_id, old_rel, new_rel, new_platform_id, now],
-        )?;
-        migrate_mod_meta_rel(&tx, source_id, old_rel, new_rel, now)?;
-        if old_rel != new_rel {
-            tx.execute(
-                "UPDATE OR REPLACE file_system_choices SET path = ?3 WHERE source_id = ?1 AND path = ?2",
-                params![source_id, old_rel, new_rel],
-            )?;
-            tx.execute(
-                "UPDATE OR REPLACE database_matches SET path = ?3 WHERE source_id = ?1 AND path = ?2",
-                params![source_id, old_rel, new_rel],
-            )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Files a scan found somewhere else than before: what was kept about them goes along.
+    pub fn vault_files_moved(&self, source_id: &str, moves: &[MovedFile]) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_now();
+        for m in moves {
+            carry_path(&tx, source_id, &m.from, &m.to, now)?;
         }
         tx.commit()?;
         Ok(())

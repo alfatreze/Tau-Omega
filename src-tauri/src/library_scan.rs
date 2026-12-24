@@ -3,7 +3,7 @@
 
 use crate::{TauError, filetype_cmds, host_cmds::HostState, vault_cmds};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::Path,
@@ -16,7 +16,8 @@ use std::{
 };
 use tau_core::ErrorCode;
 use tau_engine::{
-    file_facts::{ChecksumRead, FileFacts},
+    file_facts::{self, ChecksumRead, FileFacts, MovedFile},
+    filetypes::Choices,
     identity::{self, ContentIdentity},
     library_source::{LibraryItemSummary, LibrarySourceConfig, VaultItemRecord},
     mod_detect::{self, ModConfidence, ModDetectOptions},
@@ -63,10 +64,26 @@ pub struct Found {
     pub bytes: u64,
 }
 
+/// What a scan leaves the library with.
+#[derive(Debug, serde::Serialize)]
+pub struct Scanned {
+    pub items: Vec<VaultItemRecord>,
+    /// Files known from before that are now somewhere else in the folder.
+    pub moved: Vec<MovedFile>,
+}
+
 fn io(e: impl ToString) -> TauError {
     TauError {
         code: ErrorCode::Io,
         message: e.to_string(),
+    }
+}
+
+fn stopped(message: String) -> TauError {
+    if message == VAULT_SCAN_CANCELLED {
+        cancelled()
+    } else {
+        io(message)
     }
 }
 
@@ -84,29 +101,38 @@ pub fn run(
     options: ScanOptions,
     control: &VaultScanControl,
     mut on: impl FnMut(Stage<'_>),
-) -> Result<Vec<VaultItemRecord>, TauError> {
+) -> Result<Scanned, TauError> {
     let root = Path::new(&source.location);
     let mut rules = filetype_cmds::rules(state, &source.id)?;
+    let before = state.store.file_facts(&source.id).map_err(io)?;
     if !options.fresh {
-        rules.facts = state.store.file_facts(&source.id).map_err(io)?;
+        rules.facts = before.clone();
     }
 
     let mut found = Found::default();
-    let walked = LocalVaultAdapter
+    let mut walked = LocalVaultAdapter
         .walk_source(source, Some(control), &rules, |progress| {
             found.walk = progress.clone();
             on(Stage::Looking(progress));
         })
-        .map_err(|message| match message == VAULT_SCAN_CANCELLED {
-            true => cancelled(),
-            false => io(message),
-        })?;
-    let mut facts = walked.facts;
-    found.items = walked.items.len() as u64;
-    found.bytes = walked.items.iter().map(|i| i.bytes).sum();
+        .map_err(stopped)?;
     if !options.accept_fewer {
         refuse_a_folder_that_emptied(state, source, walked.items.len())?;
     }
+    let moved = moved_files(root, &before, &mut walked.facts);
+    if !moved.is_empty() {
+        carry(state, source, &rules.choices, &moved)?;
+        // What the user said about a file counts at its new place too, so the folder is judged again; nothing is read
+        // a second time.
+        rules = filetype_cmds::rules(state, &source.id)?;
+        rules.facts = walked.facts;
+        walked = LocalVaultAdapter
+            .walk_source(source, Some(control), &rules, |_| {})
+            .map_err(stopped)?;
+    }
+    let mut facts = walked.facts;
+    found.items = walked.items.len() as u64;
+    found.bytes = walked.items.iter().map(|i| i.bytes).sum();
 
     // An identity taken for another system may still hold: only a header in front of the game makes a difference.
     for item in &walked.items {
@@ -201,7 +227,75 @@ pub fn run(
         .store
         .file_facts_save(&source.id, &facts, true)
         .map_err(io)?;
-    listed(state, &source.id)
+    Ok(Scanned {
+        items: listed(state, &source.id)?,
+        moved,
+    })
+}
+
+/// Files that are gone from where they were and turn up somewhere else. A new file that could be one of them by size
+/// and date has its fingerprint taken, to be sure.
+fn moved_files(
+    root: &Path,
+    before: &BTreeMap<String, FileFacts>,
+    now: &mut BTreeMap<String, FileFacts>,
+) -> Vec<MovedFile> {
+    let gone: BTreeMap<&str, &FileFacts> = before
+        .iter()
+        .filter(|(rel, _)| !now.contains_key(*rel) && !root.join(rel).exists())
+        .map(|(rel, f)| (rel.as_str(), f))
+        .collect();
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let looks: BTreeSet<(u64, i64)> = gone
+        .values()
+        .filter(|f| f.identity.is_some())
+        .map(|f| (f.bytes, f.modified))
+        .collect();
+    for (rel, facts) in now.iter_mut() {
+        if facts.identity.is_none()
+            && looks.contains(&(facts.bytes, facts.modified))
+            && !before.contains_key(rel)
+        {
+            facts.identity = fingerprint(&root.join(rel), None).map(|(id, ..)| id);
+        }
+    }
+    let new = now
+        .iter()
+        .filter(|(rel, _)| !before.contains_key(*rel))
+        .map(|(rel, f)| (rel.as_str(), f))
+        .collect();
+    file_facts::moved(&gone, &new)
+}
+
+/// Takes what was kept about moved files along, and what the user said about a folder that moved as a whole.
+fn carry(
+    state: &HostState,
+    source: &LibrarySourceConfig,
+    choices: &Choices,
+    moved: &[MovedFile],
+) -> Result<(), TauError> {
+    state
+        .store
+        .vault_files_moved(&source.id, moved)
+        .map_err(io)?;
+    for (folder, system) in choices.0.iter().filter(|(path, _)| path.ends_with('/')) {
+        if !Path::new(&source.location).join(folder).exists()
+            && let Some(to) = file_facts::moved_folder(folder, moved)
+            && !choices.0.contains_key(&to)
+        {
+            let set = |path: &str, system| {
+                state
+                    .store
+                    .file_system_choice_set(&source.id, path, system)
+                    .map_err(io)
+            };
+            set(&to, Some(system))?;
+            set(folder, None)?;
+        }
+    }
+    Ok(())
 }
 
 fn listed(state: &HostState, source_id: &str) -> Result<Vec<VaultItemRecord>, TauError> {

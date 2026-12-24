@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LibraryMovedFiles from './LibraryMovedFiles.svelte';
   // Settings -> Library: manage configured local folders, remote RomM server, and future providers.
   import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -298,6 +299,7 @@
     {#if notice}
       <p class="lps-notice" role="status">{notice}</p>
     {/if}
+    <LibraryMovedFiles />
   </section>
 
   <section class="lps-card" aria-labelledby="lps-import-title" data-testid="lps-import">

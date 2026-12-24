@@ -17,6 +17,7 @@
       'If a file you know is a game does not show up, choose Show why under Files & Imports and say which system it is for.' ] },
     { title: 'Keep the library up to date', text: [
       'Press Rescan in the Library after you add, change or remove files. Only new and changed files are read, so it is quick.',
+      'You can move and rename games in Finder or Explorer. After a rescan they keep their mods, patches and system, as long as they stay in the same library folder.',
       'If your games are on a drive that is not connected, Tau Omega keeps the list and asks you first. If something looks wrong, turn on Read every file again in Settings, Library, and rescan.' ] },
     { title: 'Send games to a card', text: [
       'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',

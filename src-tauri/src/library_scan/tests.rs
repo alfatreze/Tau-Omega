@@ -54,6 +54,28 @@ impl Folder {
             &VaultScanControl::new(),
             |_| {},
         )
+        .map(|scanned| scanned.items)
+    }
+
+    fn moved(&self, options: ScanOptions) -> Vec<(String, String)> {
+        run(
+            &self.state,
+            &self.source,
+            options,
+            &VaultScanControl::new(),
+            |_| {},
+        )
+        .unwrap()
+        .moved
+        .into_iter()
+        .map(|m| (m.from, m.to))
+        .collect()
+    }
+
+    fn rename(&self, from: &str, to: &str) {
+        let to = self.root.path().join(to);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::rename(self.root.path().join(from), to).unwrap();
     }
 
     /// Scans and gives how many files had their fingerprints taken.
@@ -234,4 +256,78 @@ fn a_cancelled_scan_changes_no_list_and_keeps_the_fingerprints_it_took() {
     let kept = folder.state.store.file_facts("s").unwrap();
     assert!(kept.len() >= 3);
     assert!(kept.values().all(|f| f.identity.is_some()));
+}
+
+#[test]
+fn a_file_moved_outside_the_app_keeps_what_was_said_about_it() {
+    let folder = Folder::new("scan-moved");
+    let store = &folder.state.store;
+    folder.put("gb/Game.gb", b"the game", 100);
+    folder.put("gb/Hack.gb", b"the hack", 90);
+    folder.put("loose/tape.bin", b"tape", 80);
+    folder.put("gb/Left.gb", b"left", 70);
+    folder.scan(FINGERPRINTS).unwrap();
+    store
+        .vault_link_mods_batch(
+            "s",
+            &[("gb/Hack.gb".into(), "gb/Game.gb".into(), Some("Hack".into()))],
+        )
+        .unwrap();
+    store
+        .file_system_choice_set("s", "loose/tape.bin", Some("msx"))
+        .unwrap();
+    store.kept_out_set("s", "gb/Left.gb", true).unwrap();
+    folder.scan(ScanOptions::default()).unwrap();
+
+    // Renamed, moved, moved without its contents being known, and moved while kept out.
+    folder.rename("gb/Game.gb", "Game Boy/The Game (World).gb");
+    folder.rename("gb/Hack.gb", "Game Boy/Hack.gb");
+    folder.rename("loose/tape.bin", "other/tape.bin");
+    folder.rename("gb/Left.gb", "Game Boy/Left.gb");
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        folder.moved(ScanOptions::default()),
+        [
+            pair("gb/Game.gb", "Game Boy/The Game (World).gb"),
+            pair("gb/Hack.gb", "Game Boy/Hack.gb"),
+            pair("gb/Left.gb", "Game Boy/Left.gb"),
+            pair("loose/tape.bin", "other/tape.bin"),
+        ]
+    );
+    let items = listed(&folder.state, "s").unwrap();
+    let at = |rel: &str| items.iter().find(|i| i.rel_path == rel).unwrap();
+    assert_eq!(items.len(), 3, "the file kept out stays out");
+    let hack = at("Game Boy/Hack.gb");
+    assert_eq!(
+        hack.parent_rel_path.as_deref(),
+        Some("Game Boy/The Game (World).gb")
+    );
+    assert_eq!(hack.mod_label.as_deref(), Some("Hack"));
+    assert_eq!(at("other/tape.bin").platform_id.as_deref(), Some("msx"));
+    assert!(items.iter().all(|i| i.raw_sha256.is_some()));
+    assert!(folder.moved(ScanOptions::default()).is_empty());
+}
+
+#[test]
+fn a_renamed_folder_keeps_its_system_and_a_copy_is_no_move() {
+    let folder = Folder::new("scan-folder");
+    for n in 0..3u8 {
+        folder.put(&format!("misc/{n}.bin"), &[n; 9], 100 + u64::from(n));
+    }
+    let store = &folder.state.store;
+    store
+        .file_system_choice_set("s", "misc/", Some("msx"))
+        .unwrap();
+    folder.scan(ScanOptions::default()).unwrap();
+    folder.put("copy/0.bin", &[0; 9], 100);
+    assert!(folder.moved(ScanOptions::default()).is_empty());
+
+    fs::remove_dir_all(folder.root.path().join("copy")).unwrap();
+    folder.scan(ScanOptions::default()).unwrap();
+    folder.rename("misc", "tapes");
+    assert_eq!(folder.moved(ScanOptions::default()).len(), 3);
+    let items = listed(&folder.state, "s").unwrap();
+    assert!(items.iter().all(|i| i.platform_id.as_deref() == Some("msx")));
+    let choices = store.file_system_choices("s").unwrap();
+    assert_eq!(choices.keys().collect::<Vec<_>>(), ["tapes/"]);
 }

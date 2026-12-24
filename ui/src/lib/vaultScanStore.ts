@@ -3,7 +3,7 @@
 import { get, writable } from 'svelte/store';
 import { newJobId, onVaultScanProgress } from './backend';
 import { vaultScanCancel, vaultScanPause, vaultScanResume, vaultScanSource, type VaultScanOptions } from './tau-api';
-import type { LibrarySourceConfig, VaultItemRecord } from './generated';
+import type { LibrarySourceConfig, MovedFile, VaultItemRecord } from './generated';
 import type { VaultScanProgress } from './types';
 
 export type ActiveVaultScanState = {
@@ -28,6 +28,9 @@ export const activeVaultScan = writable<ActiveVaultScanState>(INITIAL);
 const LIBRARY_SHRANK = 57;
 /** A scan that stopped to ask whether a much shorter list is right. */
 export const shrunkScan = writable<{ source: LibrarySourceConfig; message: string; accept: () => Promise<VaultItemRecord[] | null> } | null>(null);
+
+/** Files the last scan of each folder found somewhere else than before, by folder id. */
+export const movedFiles = writable<Record<string, { name: string; moves: MovedFile[] }>>({});
 
 let listenerReady = false;
 let elapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -108,9 +111,10 @@ export async function startVaultScan(
   startElapsedTicker();
 
   try {
-    const items = await vaultScanSource(source.id, options, scanId);
+    const { items, moved } = await vaultScanSource(source.id, options, scanId);
     stopElapsedTicker();
     activeVaultScan.set(INITIAL);
+    movedFiles.update(({ [source.id]: _, ...rest }) => (moved.length ? { ...rest, [source.id]: { name: source.name, moves: moved } } : rest));
     if (onComplete) await onComplete(items);
     return items;
   } catch (err) {

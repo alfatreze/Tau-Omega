@@ -31,6 +31,7 @@
   } from './tau-api';
   import { groupGameEntries } from './gameVariants';
   import LibraryPlatformsView, { type LibraryPlatformSummary } from './LibraryPlatformsView.svelte';
+  import LibraryMovedFiles from './LibraryMovedFiles.svelte';
   import LibraryPlatformDetail from './LibraryPlatformDetail.svelte';
   import LibraryCollectionsView from './LibraryCollectionsView.svelte';
   import LibraryFilesView from './LibraryFilesView.svelte';
@@ -763,6 +764,7 @@
       </div>
     {/if}
 
+    <LibraryMovedFiles />
     {#if postScanDuplicateBanner && postScanDuplicateBanner.groupCount > 0}
       <div class="libv-card scan-dup-banner" role="status" data-testid="scan-duplicates-banner">
         <div class="scan-bar-meta">
@@ -923,6 +925,7 @@
       </div>
     {/if}
 
+    <LibraryMovedFiles />
     {#if postScanDuplicateBanner && postScanDuplicateBanner.groupCount > 0}
       <div class="libv-card scan-dup-banner" role="status" data-testid="scan-duplicates-banner">
         <div class="scan-bar-meta">

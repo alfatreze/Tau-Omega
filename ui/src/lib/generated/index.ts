@@ -81,6 +81,7 @@ export type { LibraryView } from './LibraryView';
 export type { LookupReport } from './LookupReport';
 export type { MatchClause } from './MatchClause';
 export type { MatchRule } from './MatchRule';
+export type { MovedFile } from './MovedFile';
 export type { ObservedCardFile } from './ObservedCardFile';
 export type { ObservedHostFile } from './ObservedHostFile';
 export type { OfflineIntentRecord } from './OfflineIntentRecord';

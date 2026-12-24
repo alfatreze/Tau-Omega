@@ -460,6 +460,18 @@ impl<'a, F: FnMut(&LocalVaultWalkProgress)> WalkState<'a, F> {
             .to_string_lossy()
             .replace('\\', "/");
         if self.rules.kept_out.contains(&rel) {
+            // Enough to know it again when it moves; nothing is read.
+            let known = self
+                .rules
+                .facts
+                .get(&rel)
+                .filter(|f| f.holds(len, modified));
+            let facts = known.cloned().unwrap_or(FileFacts {
+                bytes: len,
+                modified,
+                ..FileFacts::default()
+            });
+            self.facts.insert(rel.clone(), facts);
             self.leave(rel, None);
             return Ok(());
         }

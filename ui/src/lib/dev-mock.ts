@@ -2257,7 +2257,14 @@ const handlers: Record<string, (args: any) => unknown> = {
 
       ctrl.lastSnap = { ...ctrl.lastSnap, phase: 'done', current_path: '' };
       await emit('tau://vault-scan-progress', ctrl.lastSnap);
-      return mockVaultItems.filter((it) => it.source_id === id);
+      // ?moved=1: files that were moved outside Omega are recognised.
+      const moved = new URLSearchParams(window.location.search).get('moved')
+        ? [
+            { from: 'gba/Metroid Fusion (USA).gba', to: 'Game Boy Advance/Metroid Fusion (USA).gba' },
+            { from: 'loose/tape.bin', to: 'msx/tape.bin' },
+          ]
+        : [];
+      return { items: mockVaultItems.filter((it) => it.source_id === id), moved };
     } finally {
       mockVaultScans.delete(scanId);
     }
