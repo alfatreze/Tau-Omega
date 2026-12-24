@@ -1,9 +1,8 @@
 //! Tauri commands for modular Hardware + Software Stack packs and Card Setup Wizard (`D-029`).
 
-use crate::{begin_card_write, host_cmds::HostState, TauError};
+use crate::{begin_card_write, cards, host_cmds::HostState, TauError};
 use std::{
     collections::BTreeMap,
-    fs,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -37,25 +36,6 @@ fn map_host_err(err: tau_host::HostError) -> TauError {
         code: ErrorCode::Io,
         message: err.to_string(),
     }
-}
-
-fn canonical_card_key(card: &str) -> String {
-    let trimmed = card.trim().trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    fs::canonicalize(trimmed)
-        .unwrap_or_else(|_| Path::new(trimmed).to_path_buf())
-        .to_string_lossy()
-        .into_owned()
-}
-
-fn card_label_for(card: &str) -> String {
-    Path::new(card)
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| card.to_string())
 }
 
 fn persist_pack_state(
@@ -201,14 +181,9 @@ pub fn card_detect_candidates(
     state: tauri::State<'_, HostState>,
     card: String,
 ) -> Result<CardDetectionResult, TauError> {
-    let key = canonical_card_key(&card);
-    if key.is_empty() {
-        return Err(TauError {
-            code: ErrorCode::InvalidPathReference,
-            message: "Card path cannot be empty.".into(),
-        });
-    }
-    let mut binding = state.store.get_card_binding(&key).map_err(map_host_err)?;
+    let known = cards::connected(&state, &card)?;
+    let key = known.path.clone();
+    let mut binding = known.binding.clone();
     let hws = builtin_hardware_packs();
     let stacks = builtin_stack_packs();
     let candidates = rank_card_candidates(Path::new(&card), &hws, &stacks);
@@ -223,14 +198,14 @@ pub fn card_detect_candidates(
         let now = unix_now();
         let rec = CardBindingRecord {
             card_key: key.clone(),
-            card_label: card_label_for(&card),
+            card_label: cards::label_for(&card),
             hardware_id: auto.hardware_id.clone(),
             revision_id,
             stack_id: auto.stack_id.clone(),
             layout_mode: CardLayoutMode::KeepExisting,
             confirmed_at: now,
         };
-        state.store.upsert_card_binding(&rec).map_err(map_host_err)?;
+        cards::bind(&state, &known, &rec)?;
         let _ = persist_pack_state(&state, &rec.hardware_id, true, now);
         if let Some(st_id) = rec.stack_id.as_deref() {
             let _ = persist_pack_state(&state, st_id, true, now);
@@ -294,8 +269,9 @@ pub fn card_confirm_binding(
         persist_pack_state(&state, &st.id, true, now)?;
     }
 
-    let card_key = canonical_card_key(&card);
-    let card_label = card_label_for(&card);
+    let known = cards::connected(&state, &card)?;
+    let card_key = known.path.clone();
+    let card_label = cards::label_for(&card);
 
     let mut created_dirs = Vec::new();
     if layout_mode == CardLayoutMode::PreparedBlank {
@@ -316,10 +292,7 @@ pub fn card_confirm_binding(
         layout_mode,
         confirmed_at: now,
     };
-    state
-        .store
-        .upsert_card_binding(&binding)
-        .map_err(map_host_err)?;
+    cards::bind(&state, &known, &binding)?;
 
     let _ = state.store.activity_upsert(&ActivityRecord {
         id: format!("bind-{}-{now}", hw.id),
@@ -368,8 +341,7 @@ pub fn card_inspect_target(
     state: tauri::State<'_, HostState>,
     card: String,
 ) -> Result<TargetCardInspect, TauError> {
-    let key = canonical_card_key(&card);
-    let binding = state.store.get_card_binding(&key).map_err(map_host_err)?;
+    let binding = cards::connected(&state, &card)?.binding;
     let hws = builtin_hardware_packs();
     let stacks = builtin_stack_packs();
 

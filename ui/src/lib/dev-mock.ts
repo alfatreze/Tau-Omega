@@ -846,7 +846,10 @@ function buildMockReconcilePlan(card: string): import('./generated').ReconcilePl
   const binding = mockCardBindings.get(key) ?? null;
   const cardLabel = binding?.card_label ?? (key.split('/').pop() || key);
   const hardwareId = binding?.hardware_id ?? (/dspico/i.test(key) ? 'dspico' : 'analogue_pocket');
-  const queued = mockOfflineIntents.filter((i) => i.card_key === key && i.status === 'queued');
+  // Changes without a card are from an older version: it is asked which card they are for.
+  const here = mockOfflineIntents.filter((i) => i.card_key === key && i.status === 'queued');
+  const queued = here.filter((i) => i.card_id === 'mock-card');
+  const unsure = here.filter((i) => i.card_id === null);
   const items: import('./generated').ReconcileItem[] = queued.map((intent) => {
     const title = intent.title;
     let verdict: import('./generated').ReconcileVerdict = 'ready';
@@ -901,6 +904,7 @@ function buildMockReconcilePlan(card: string): import('./generated').ReconcilePl
     warnings.push(`${blocked_count} queued item(s) are blocked because host source files are missing.`);
   }
   return {
+    unsure,
     plan_id: `mock-reconcile-${key}-${items.map((i) => `${i.intent.id}:${i.verdict}`).join('|')}`,
     card_key: key,
     card_label: cardLabel,
@@ -2867,6 +2871,7 @@ const handlers: Record<string, (args: any) => unknown> = {
       status: 'queued',
       created_at: now,
       updated_at: now,
+      card_id: /\[older\]/.test(String(a.title)) ? null : 'mock-card',
     };
     mockOfflineIntents.push(rec);
     return rec;
@@ -2882,6 +2887,9 @@ const handlers: Record<string, (args: any) => unknown> = {
     row.status = 'dismissed';
     row.updated_at = nowSecs();
     return true;
+  },
+  offline_intent_same_card: (a) => {
+    for (const i of mockOfflineIntents) if ((a.ids as string[]).includes(i.id)) i.card_id = a.same ? 'mock-card' : 'another-card';
   },
   offline_intent_reconcile: (a) => buildMockReconcilePlan(String(a.card || CARD)),
   offline_intent_execute: (a) => {
@@ -3768,6 +3776,7 @@ const handlers: Record<string, (args: any) => unknown> = {
         status: 'queued',
         created_at: now,
         updated_at: now,
+        card_id: 'mock-card',
       });
     }
     return count;

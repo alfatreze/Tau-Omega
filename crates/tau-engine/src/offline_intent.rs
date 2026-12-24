@@ -133,6 +133,43 @@ pub struct OfflineIntentRecord {
     pub created_at: i64,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub updated_at: i64,
+    /// The card it is meant for, by its volume (D-046). `None` when that was not known, as in older entries.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub card_id: Option<String>,
+}
+
+/// The connected card, as far as waiting changes are concerned.
+#[derive(Debug, Clone, Default)]
+pub struct CardSeen<'a> {
+    pub id: &'a str,
+    /// Where it is mounted now.
+    pub key: &'a str,
+    /// When Omega first saw it.
+    pub first_seen: i64,
+    /// When the user last said that changes waiting for a card of this name were not for this one.
+    pub declined_at: i64,
+}
+
+/// The waiting changes meant for the connected card, and those that may be: for a card in the same place, but Omega
+/// cannot tell whether it is this one. The second kind is never sent before the user says so.
+pub fn meant_for(
+    card: &CardSeen<'_>,
+    queued: Vec<OfflineIntentRecord>,
+) -> (Vec<OfflineIntentRecord>, Vec<OfflineIntentRecord>) {
+    let (mut mine, mut unsure) = (Vec::new(), Vec::new());
+    for mut intent in queued {
+        if intent.card_id.as_deref() == Some(card.id) {
+            intent.card_key = card.key.to_string();
+            mine.push(intent);
+        } else if intent.card_key == card.key
+            && intent.created_at > card.declined_at
+            // For another card. Only one that was formatted since can be this one, and this one is then newer.
+            && (intent.card_id.is_none() || intent.created_at <= card.first_seen)
+        {
+            unsure.push(intent);
+        }
+    }
+    (mine, unsure)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -202,6 +239,9 @@ pub struct ReconcilePlan {
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes_to_write: u64,
     pub warnings: Vec<String>,
+    /// Changes that may be for this card. Omega cannot tell, so they are not part of the plan.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unsure: Vec<OfflineIntentRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -572,5 +612,6 @@ pub fn reconcile_offline_intents(
         blocked_count,
         bytes_to_write,
         warnings,
+        unsure: Vec::new(),
     }
 }

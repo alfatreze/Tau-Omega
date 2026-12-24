@@ -137,7 +137,7 @@ export async function refreshOfflineReconcile(card: string): Promise<ReconcilePl
   }
   try {
     const plan = await offlineIntentReconcile(card);
-    offlineReconcilePlanStore.set(plan.items.length ? plan : null);
+    offlineReconcilePlanStore.set(plan.items.length || plan.unsure.length ? plan : null);
     return plan;
   } catch {
     return null;

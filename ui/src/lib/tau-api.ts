@@ -885,6 +885,9 @@ export const offlineIntentList = (cardKey: string | null = null, includeHistory 
 export const offlineIntentDismiss = (id: string) =>
   invoke<boolean>('offline_intent_dismiss', { id });
 
+/** The answer to "Is this the same card?" for changes Omega could not place. */
+export const offlineIntentSameCard = (card: string, ids: string[], same: boolean) =>
+  invoke<void>('offline_intent_same_card', { card, ids, same });
 export const offlineIntentReconcile = (card: string) =>
   invoke<import('./generated').ReconcilePlan>('offline_intent_reconcile', { card });
 

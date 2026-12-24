@@ -148,6 +148,25 @@ fn migrate_mod_meta_rel(
     Ok(())
 }
 
+/// A memory card, known by its volume (D-046).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CardRecord {
+    pub id: String,
+    pub label: String,
+    /// Where it was last mounted.
+    pub path: String,
+    /// What the user said it is for.
+    pub binding: Option<CardBindingRecord>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub declined_at: i64,
+}
+
+pub enum CardQuery<'a> {
+    Id(&'a str),
+    Path(&'a str),
+}
+
 /// Everything kept about a file under its path goes to its new path.
 fn carry_path(
     tx: &rusqlite::Transaction<'_>,
@@ -181,7 +200,7 @@ fn carry_path(
 }
 
 /// Current SQLite schema migration version in this binary.
-const LATEST_SCHEMA_VERSION: i64 = 14;
+const LATEST_SCHEMA_VERSION: i64 = 15;
 /// Maximum number of pre-migration snapshots retained alongside the database.
 const MAX_MIGRATION_SNAPSHOTS: usize = 5;
 
@@ -889,6 +908,36 @@ impl HostStore {
             )?;
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (14, ?1)",
+                params![unix_now()],
+            )?;
+            tx.commit()?;
+        }
+
+        if current.unwrap_or(0) < 15 {
+            // Cards by their volume instead of where they are mounted (D-046). `card_bindings` and
+            // `offline_intents.card_key` are still written: Stable reads them.
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS cards (
+                    card_id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    binding_json TEXT,
+                    first_seen INTEGER NOT NULL,
+                    last_seen INTEGER NOT NULL,
+                    declined_at INTEGER NOT NULL DEFAULT 0
+                )",
+            )?;
+            let has_card_id: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('offline_intents') WHERE name = 'card_id')",
+                [],
+                |r| r.get(0),
+            )?;
+            if !has_card_id {
+                tx.execute_batch("ALTER TABLE offline_intents ADD COLUMN card_id TEXT")?;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (15, ?1)",
                 params![unix_now()],
             )?;
             tx.commit()?;
@@ -3222,8 +3271,8 @@ impl HostStore {
             INSERT INTO offline_intents (
                 id, card_key, card_label, target_id, op_kind, title, source_path,
                 dest_rel_path, expected_source_sha256, expected_card_sha256, patch_spec_json,
-                status, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                status, created_at, updated_at, card_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
             ON CONFLICT(id) DO UPDATE SET
                 card_key = excluded.card_key,
                 card_label = excluded.card_label,
@@ -3236,7 +3285,8 @@ impl HostStore {
                 expected_card_sha256 = excluded.expected_card_sha256,
                 patch_spec_json = excluded.patch_spec_json,
                 status = excluded.status,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                card_id = excluded.card_id
             "#,
             params![
                 intent.id,
@@ -3253,6 +3303,7 @@ impl HostStore {
                 status_s,
                 intent.created_at,
                 intent.updated_at,
+                intent.card_id,
             ],
         )?;
         Ok(())
@@ -3273,7 +3324,7 @@ impl HostStore {
             r#"
             SELECT id, card_key, card_label, target_id, op_kind, title, source_path,
                    dest_rel_path, expected_source_sha256, expected_card_sha256,
-                   patch_spec_json, status, created_at, updated_at
+                   patch_spec_json, status, created_at, updated_at, card_id
             FROM offline_intents
             WHERE (?1 IS NULL OR card_key = ?1)
               AND (?2 IS NULL OR status = ?2)
@@ -3298,6 +3349,7 @@ impl HostStore {
                 status_s,
                 r.get::<_, i64>(12)?,
                 r.get::<_, i64>(13)?,
+                r.get::<_, Option<String>>(14)?,
             ))
         })?;
 
@@ -3318,6 +3370,7 @@ impl HostStore {
                 status_s,
                 created_at,
                 updated_at,
+                card_id,
             ) = row?;
             let patch_spec: Option<SyncPatchSpec> = patch_spec_json
                 .as_deref()
@@ -3338,9 +3391,93 @@ impl HostStore {
                 status: parse_intent_status(&status_s)?,
                 created_at,
                 updated_at,
+                card_id,
             });
         }
         Ok(out)
+    }
+
+    /// The user said that the connected card is the one these changes were meant for.
+    pub fn offline_intents_are_for(
+        &self,
+        ids: &[String],
+        card_id: &str,
+        card_key: &str,
+    ) -> Result<(), HostError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for id in ids {
+            // Formatted since: the card it was before is no more.
+            tx.execute(
+                "UPDATE cards SET path = '' WHERE card_id <> ?2
+                 AND card_id = (SELECT card_id FROM offline_intents WHERE id = ?1)",
+                params![id, card_id],
+            )?;
+            tx.execute(
+                "UPDATE offline_intents SET card_id = ?2, card_key = ?3 WHERE id = ?1",
+                params![id, card_id, card_key],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The cards last seen at a path, or the one with this id.
+    pub fn cards(&self, find: CardQuery<'_>) -> Result<Vec<CardRecord>, HostError> {
+        let conn = self.lock_conn()?;
+        let (column, value) = match find {
+            CardQuery::Id(id) => ("card_id", id),
+            CardQuery::Path(path) => ("path", path),
+        };
+        let mut stmt = conn.prepare(&format!(
+            "SELECT card_id, label, path, binding_json, first_seen, last_seen, declined_at
+             FROM cards WHERE {column} = ?1 ORDER BY last_seen DESC, card_id"
+        ))?;
+        let rows = stmt.query_map(params![value], |r| {
+            Ok((
+                r.get::<_, Option<String>>(3)?,
+                CardRecord {
+                    id: r.get(0)?,
+                    label: r.get(1)?,
+                    path: r.get(2)?,
+                    binding: None,
+                    first_seen: r.get(4)?,
+                    last_seen: r.get(5)?,
+                    declined_at: r.get(6)?,
+                },
+            ))
+        })?;
+        rows.map(|row| {
+            let (binding, mut card) = row?;
+            card.binding = binding.map(|b| serde_json::from_str(&b)).transpose()?;
+            Ok(card)
+        })
+        .collect()
+    }
+
+    pub fn card_save(&self, card: &CardRecord) -> Result<(), HostError> {
+        let binding = card
+            .binding
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        self.lock_conn()?.execute(
+            "INSERT INTO cards (card_id, label, path, binding_json, first_seen, last_seen, declined_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(card_id) DO UPDATE SET label = excluded.label, path = excluded.path,
+                binding_json = excluded.binding_json, last_seen = excluded.last_seen,
+                declined_at = excluded.declined_at",
+            params![
+                card.id,
+                card.label,
+                card.path,
+                binding,
+                card.first_seen,
+                card.last_seen,
+                card.declined_at
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn set_offline_intent_status(
@@ -3823,7 +3960,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let db = root.join("tau-omega.sqlite");
 
-        // Create a DB, put data in it, and roll back schema_migrations to v13 so the next open migrates to v14.
+        // Create a DB, put data in it, and roll back schema_migrations to v14 so the next open migrates to v15.
         {
             let store = HostStore::open(&db).unwrap();
             store.kv_set("prefs", "theme", "crimson").unwrap();
@@ -3831,7 +3968,7 @@ mod tests {
                 .lock_conn()
                 .unwrap()
                 .execute_batch(
-                    "DROP TABLE file_facts; DELETE FROM schema_migrations WHERE version > 13;",
+                    "DROP TABLE cards; ALTER TABLE offline_intents DROP COLUMN card_id; DELETE FROM schema_migrations WHERE version > 14;",
                 )
                 .unwrap();
         }
@@ -3841,7 +3978,7 @@ mod tests {
             "fresh DB creation must not write a pre-migration snapshot"
         );
 
-        // Opening the v13 DB creates a v013 snapshot before upgrading to v14.
+        // Opening the v14 DB creates a v014 snapshot before upgrading to v15.
         {
             let upgraded = HostStore::open(&db).unwrap();
             assert_eq!(
@@ -3865,17 +4002,17 @@ mod tests {
             .collect();
         assert_eq!(snapshots.len(), 1);
         let snap_name = snapshots[0].file_name().unwrap().to_str().unwrap();
-        assert!(snap_name.starts_with("tau-omega.v013-"));
+        assert!(snap_name.starts_with("tau-omega.v014-"));
         assert!(snap_name.ends_with(".sqlite"));
 
-        // Verify the snapshot itself is a valid SQLite DB at schema v13 holding our KV row.
+        // Verify the snapshot itself is a valid SQLite DB at schema v14 holding our KV row.
         let snap_conn = Connection::open(&snapshots[0]).unwrap();
         let snap_ver: i64 = snap_conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(snap_ver, 13);
+        assert_eq!(snap_ver, 14);
         let snap_val: String = snap_conn
             .query_row(
                 "SELECT value_json FROM kv_state WHERE namespace = 'prefs' AND key = 'theme'",

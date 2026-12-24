@@ -35,6 +35,7 @@ fn intent(
         status: IntentStatus::Queued,
         created_at: 1_760_000_000,
         updated_at: 1_760_000_000,
+        card_id: None,
     }
 }
 

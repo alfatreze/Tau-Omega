@@ -40,6 +40,7 @@ fn sample_intent(
         status,
         created_at,
         updated_at: created_at,
+        card_id: None,
     }
 }
 

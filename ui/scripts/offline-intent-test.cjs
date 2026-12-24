@@ -145,6 +145,29 @@ const ok = (msg) => {
   await alertBar.waitFor({ state: 'hidden' });
   ok('dismissing remaining blocked item closes modal and clears offline_intent alert');
 
+  // f) Changes from an older version do not say which card they are for: nothing is offered before the answer
+  const older = (title) => p.evaluate((t) => window.__TAURI_INTERNALS__.invoke('offline_intent_queue', {
+    cardKey: '/Volumes/Pocket', cardLabel: 'Pocket', targetId: 'analogue_pocket', opKind: 'copy_to_card',
+    title: t, sourcePath: '/Users/me/Vault/gba/Older.gba', destRelPath: 'Assets/gba/common/Older.gba',
+  }), title);
+  const reconnect = () => p.locator('.known-card', { hasText: 'Pocket' }).first().click();
+  const question = p.getByTestId('same-card-question');
+  await older('Older [older]');
+  await reconnect();
+  await question.waitFor({ state: 'visible' });
+  assert.match(await question.innerText(), /1 change is waiting for a card called Pocket: Older/);
+  if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/same-card.png` });
+  assert.equal(await alertBar.count(), 0);
+  await question.getByRole('button', { name: 'No, another card' }).click();
+  await question.waitFor({ state: 'detached' });
+  assert.equal(await alertBar.count(), 0);
+  await older('Second [older]');
+  await reconnect();
+  await question.getByRole('button', { name: 'Yes, it is this card' }).click();
+  await alertBar.waitFor({ state: 'visible' });
+  assert.match(await alertBar.innerText(), /1 file is waiting for Pocket: 1 ready/);
+  ok('a change that may be for another card is asked about, and sent only after a yes');
+
   assert.deepEqual(errors, [], `No console/page/unmocked errors expected, got: ${errors.join('; ')}`);
   ok('no page errors and no unmocked commands');
 

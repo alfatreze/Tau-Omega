@@ -21,6 +21,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
 ## Changed
+- Two cards with the same name are no longer mixed up. Games waiting for one are not sent to the other, and Tau Omega asks when it cannot tell.
 - Games you move or rename outside Tau Omega keep their mods, patches and system. A rescan recognises them and lists them.
 - Rescanning the Library is much faster: only new and changed files are read, and fingerprints are kept. The first scan after updating still reads everything once.
 - If a folder suddenly shows far fewer games, for example because a drive is not connected, you are asked before the list changes.
@@ -37,6 +38,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Text and menus that were cut off in the Library, the music page and Settings.
 
 ## Known problems
+- On Windows, telling two cards of the same name apart has not been tried on a real computer yet.
 - Backing up and putting back saves has not been tried on a real card yet.
 - Saves cannot be moved between a Pocket and another handheld.
 - The installers are not code-signed, so macOS and Windows warn when you first open the app.

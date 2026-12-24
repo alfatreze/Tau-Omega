@@ -21,7 +21,8 @@
       'If your games are on a drive that is not connected, Tau Omega keeps the list and asks you first. If something looks wrong, turn on Read every file again in Settings, Library, and rescan.' ] },
     { title: 'Send games to a card', text: [
       'Open a game in the Library and choose Send to card, or tick several first. A game on several discs goes with all its discs.',
-      'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.' ] },
+      'Under Send later you can choose games while the card is not plugged in. Tau Omega asks before it sends them when the card is back.',
+      'Two cards with the same name are kept apart. If Tau Omega cannot tell whether a card is the one you chose games for, for example after you formatted it, it asks first.' ] },
     { title: 'Patch a game', text: [
       'Open a game and choose Patcher. The patch makes a new file, and your original stays as it is.' ] },
     { title: 'Make a collection', text: [

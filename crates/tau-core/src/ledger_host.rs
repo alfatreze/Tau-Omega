@@ -126,8 +126,41 @@ fn volume_uuid(root: &Path) -> Option<String> {
         })
 }
 
+/// The serial number in what `vol E:` prints. The words around it depend on the language of the system, so only the
+/// shape counts: the last word, four hex digits, a dash and four more.
+#[allow(dead_code)] // only called on Windows; unit-tested everywhere
+pub fn parse_volume_serial(text: &str) -> Option<String> {
+    let word = text.split_whitespace().last()?.trim_end_matches('.');
+    let (a, b) = word.split_once('-')?;
+    let hex = |s: &str| s.len() == 4 && s.chars().all(|c| c.is_ascii_hexdigit());
+    (hex(a) && hex(b) && word != "0000-0000").then(|| word.to_ascii_uppercase())
+}
+
+/// Windows: the volume's serial number, written when the card was formatted. (The volume's GUID belongs to the card
+/// reader's slot, not to the card.)
+#[cfg(target_os = "windows")]
+fn volume_uuid(root: &Path) -> Option<String> {
+    use std::{os::windows::process::CommandExt, path::Prefix};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Some(Component::Prefix(prefix)) = root.components().next() else {
+        return None;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return None;
+    };
+    let out = std::process::Command::new("cmd")
+        .args(["/C", "vol", &format!("{}:", char::from(letter))])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| parse_volume_serial(&String::from_utf8_lossy(&out.stdout)))
+        .flatten()
+}
+
 /// Other systems: no way to identify a volume here yet, so no ledger.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn volume_uuid(_root: &Path) -> Option<String> {
     None
 }
@@ -162,6 +195,26 @@ pub fn card_key(root: &Path) -> Option<String> {
     volume_key(root)
 }
 
+/// A name for a mounted card whose volume cannot be named: good only while it stays connected and Omega runs, so an
+/// answer about it is never used for the next card.
+pub fn passing_card_key(root: &Path) -> String {
+    let mount = mount_point(root);
+    let size = crate::storage::volume_space(root).map_or(0, |s| s.total_bytes);
+    format!(
+        "{PASSING}{}-{}-{size}-{}",
+        std::process::id(),
+        device_id(&mount),
+        library_key(&mount)
+    )
+}
+
+const PASSING: &str = "passing-";
+
+/// Whether a card's name came from [`passing_card_key`].
+pub fn is_passing(card_id: &str) -> bool {
+    card_id.starts_with(PASSING)
+}
+
 fn volume_key(root: &Path) -> Option<String> {
     let mount = mount_point(root);
     let id = (mount.clone(), device_id(&mount));
@@ -175,7 +228,10 @@ fn volume_key(root: &Path) -> Option<String> {
         Some(known) => known,
         None => {
             let found = volume_uuid(&mount);
-            if let Ok(mut map) = VOLUMES.lock() {
+            // Without a device id nothing says that a card was swapped, so nothing is remembered.
+            if cfg!(unix)
+                && let Ok(mut map) = VOLUMES.lock()
+            {
                 map.get_or_insert_with(HashMap::new)
                     .insert(id, found.clone());
             }
@@ -190,6 +246,10 @@ fn volume_key(root: &Path) -> Option<String> {
 fn locate(root: &Path) -> Option<PathBuf> {
     let dir = CACHE_DIR.get()?;
     if let Some(tail) = media_root_tail(root) {
+        // Not on Windows yet: the ledger has never been tried there.
+        if cfg!(windows) {
+            return None;
+        }
         return Some(dir.join(format!("{}-{}.tauledger", volume_key(root)?, tail)));
     }
     // A music folder (on this computer or a network share) is remembered by where it is: what was read from each file
@@ -225,6 +285,19 @@ mod tests {
             "a local library is not a card media root"
         );
         assert_eq!(media_root_tail(Path::new("/Volumes/Pock/Assets")), None);
+    }
+
+    #[test]
+    fn the_serial_is_found_in_any_language() {
+        for text in [
+            " Volume in drive E is POCKET\r\n Volume Serial Number is 1a2b-3C4D\r\n",
+            " O volume na unidade E n\u{fffd}o tem nome.\r\n O N\u{fffd}mero de S\u{fffd}rie do Volume \u{fffd} 1A2B-3C4D\r\n",
+        ] {
+            assert_eq!(parse_volume_serial(text).as_deref(), Some("1A2B-3C4D"));
+        }
+        assert_eq!(parse_volume_serial("The device is not ready."), None);
+        assert_eq!(parse_volume_serial("is 0000-0000"), None);
+        assert_eq!(parse_volume_serial(""), None);
     }
 
     #[test]

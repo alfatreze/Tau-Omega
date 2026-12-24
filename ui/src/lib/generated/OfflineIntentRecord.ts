@@ -3,4 +3,8 @@ import type { IntentOpKind } from "./IntentOpKind";
 import type { IntentStatus } from "./IntentStatus";
 import type { SyncPatchSpec } from "./SyncPatchSpec";
 
-export type OfflineIntentRecord = { id: string, card_key: string, card_label: string, target_id: string, op_kind: IntentOpKind, title: string, source_path: string | null, dest_rel_path: string, expected_source_sha256: string | null, expected_card_sha256: string | null, patch_spec: SyncPatchSpec | null, status: IntentStatus, created_at: number, updated_at: number, };
+export type OfflineIntentRecord = { id: string, card_key: string, card_label: string, target_id: string, op_kind: IntentOpKind, title: string, source_path: string | null, dest_rel_path: string, expected_source_sha256: string | null, expected_card_sha256: string | null, patch_spec: SyncPatchSpec | null, status: IntentStatus, created_at: number, updated_at: number, 
+/**
+ * The card it is meant for, by its volume (D-046). `None` when that was not known, as in older entries.
+ */
+card_id: string | null, };

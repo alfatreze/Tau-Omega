@@ -418,6 +418,7 @@ pub fn bit_queue_to_card(
         .map(|it| (format!("{}:{}", it.source_id, it.rel_path), it))
         .collect();
 
+    let card_id = crate::cards::intended(&state, &canon_card)?;
     let now = unix_now();
     let mut queued = 0u32;
     let target_id = normalize_target_id(&target_device);
@@ -462,6 +463,7 @@ pub fn bit_queue_to_card(
             status: IntentStatus::Queued,
             created_at: now,
             updated_at: now,
+            card_id: card_id.clone(),
         };
         state
             .store

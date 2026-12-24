@@ -5,7 +5,7 @@
 //! Every mutation executes under the single W1 `begin_card_write` lock using
 //! `ApprovedTempRoot`, SHA-256 verification, outside-card backups, and `ActivityRecord`.
 
-use crate::{TauError, begin_card_write, host_cmds::HostState, install_backup_root};
+use crate::{TauError, begin_card_write, cards, host_cmds::HostState, install_backup_root};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -20,7 +20,7 @@ use tau_engine::{
     offline_intent::{
         IntentOpKind, IntentStatus, ObservedCardFile, ObservedHostFile, OfflineIntentRecord,
         ReconcileExecuteReport, ReconcileItem, ReconcilePlan, ReconcileVerdict, SyncPatchSpec,
-        reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
+        meant_for, reconcile_offline_intents, sha256_file_if_exists, validate_intent_dest_rel,
     },
     patch,
     staging::ApprovedTempRoot,
@@ -50,25 +50,6 @@ fn err(code: ErrorCode, msg: impl Into<String>) -> TauError {
         code,
         message: msg.into(),
     }
-}
-
-fn canonical_card_key(card: &str) -> String {
-    let trimmed = card.trim().trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    fs::canonicalize(trimmed)
-        .unwrap_or_else(|_| Path::new(trimmed).to_path_buf())
-        .to_string_lossy()
-        .into_owned()
-}
-
-fn card_label_for(card: &str) -> String {
-    Path::new(card)
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| card.to_string())
 }
 
 /// The most free space a run needs at any moment: each new file lies beside the one it replaces until it is complete.
@@ -213,26 +194,17 @@ fn stopped_message(title: &str, why: &str, applied: usize, backup: Option<&str>)
     format!("Stopped at {title}: {why} {done}. The rest is still waiting, so you can try again.{kept}")
 }
 
-fn resolve_card_context(
-    state: &HostState,
-    card: &str,
-) -> Result<(String, String, String), TauError> {
-    let key = canonical_card_key(card);
-    if key.is_empty() {
-        return Err(err(ErrorCode::InvalidPathReference, "Empty card path."));
-    }
-    if let Some(b) = state.store.get_card_binding(&key).map_err(map_host_err)? {
-        return Ok((b.card_key, b.card_label, b.hardware_id));
-    }
-    Ok((key, card_label_for(card), "analogue_pocket".into()))
-}
-
 fn build_reconcile_plan(state: &HostState, card: &str) -> Result<ReconcilePlan, TauError> {
-    let (card_key, card_label, hardware_id) = resolve_card_context(state, card)?;
+    let known = cards::connected(state, card)?;
     let queued = state
         .store
-        .list_offline_intents(Some(&card_key), Some(IntentStatus::Queued))
+        .list_offline_intents(None, Some(IntentStatus::Queued))
         .map_err(map_host_err)?;
+    let (queued, unsure) = meant_for(&cards::seen(&known), queued);
+    let hardware_id = known
+        .binding
+        .as_ref()
+        .map_or("analogue_pocket", |b| b.hardware_id.as_str());
 
     let card_root = Path::new(card);
     let mut observed_card: BTreeMap<String, ObservedCardFile> = BTreeMap::new();
@@ -285,14 +257,17 @@ fn build_reconcile_plan(state: &HostState, card: &str) -> Result<ReconcilePlan, 
         }
     }
 
-    Ok(reconcile_offline_intents(
-        &card_key,
-        &card_label,
-        &hardware_id,
-        &queued,
-        &observed_card,
-        &observed_host,
-    ))
+    Ok(ReconcilePlan {
+        unsure,
+        ..reconcile_offline_intents(
+            &known.path,
+            &known.label,
+            hardware_id,
+            &queued,
+            &observed_card,
+            &observed_host,
+        )
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -310,7 +285,7 @@ pub fn offline_intent_queue(
 ) -> Result<OfflineIntentRecord, TauError> {
     let clean_dest =
         validate_intent_dest_rel(&dest_rel_path).map_err(|m| err(ErrorCode::InvalidPathReference, m))?;
-    let canon_card = canonical_card_key(&card_key);
+    let canon_card = cards::canonical_path(&card_key);
     if canon_card.is_empty() {
         return Err(err(
             ErrorCode::InvalidPathReference,
@@ -415,13 +390,14 @@ pub fn offline_intent_queue(
         None
     };
 
+    let card_id = cards::intended(&state, &canon_card)?;
     let now = unix_now();
     let seq = INTENT_SEQ.fetch_add(1, Ordering::Relaxed);
     let rec = OfflineIntentRecord {
         id: format!("intent-{now}-{seq}"),
         card_key: canon_card,
         card_label: if card_label.trim().is_empty() {
-            card_label_for(&card_key)
+            cards::label_for(&card_key)
         } else {
             card_label.trim().to_string()
         },
@@ -444,6 +420,7 @@ pub fn offline_intent_queue(
         status: IntentStatus::Queued,
         created_at: now,
         updated_at: now,
+        card_id,
     };
 
     state
@@ -464,7 +441,7 @@ pub fn offline_intent_list(
 ) -> Result<Vec<OfflineIntentRecord>, TauError> {
     let key_owned = card_key
         .as_deref()
-        .map(canonical_card_key)
+        .map(cards::canonical_path)
         .filter(|s| !s.is_empty());
     let status_filter = if include_history.unwrap_or(false) {
         None
@@ -505,6 +482,25 @@ pub fn offline_intent_reconcile(
     card: String,
 ) -> Result<ReconcilePlan, TauError> {
     build_reconcile_plan(&state, &card)
+}
+
+/// The answer to "Is this the same card?" for changes Omega could not place: they are for the connected card, or they go
+/// on waiting for another one.
+#[tauri::command(async)]
+pub fn offline_intent_same_card(
+    state: tauri::State<'_, HostState>,
+    card: String,
+    ids: Vec<String>,
+    same: bool,
+) -> Result<(), TauError> {
+    let known = cards::connected(&state, &card)?;
+    if same {
+        return state
+            .store
+            .offline_intents_are_for(&ids, &known.id, &known.path)
+            .map_err(map_host_err);
+    }
+    cards::declined(&state, &known)
 }
 
 #[tauri::command(async)]
@@ -693,6 +689,7 @@ mod tests {
                     status: IntentStatus::Queued,
                     created_at: 0,
                     updated_at: 0,
+                    card_id: None,
                 },
                 verdict: ReconcileVerdict::Ready,
                 reason: String::new(),

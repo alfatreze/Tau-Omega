@@ -7,7 +7,7 @@ Experimental channel.
 
 1. **Rescans reuse what is known** (D-045). Built 2026-12-24: 50,000 unchanged files in 0.6 s on the owner's Mac, 6 to 8 s before.
 2. **Moved files keep their information.** Built 2026-12-24.
-3. **Tell cards apart** by their volume, not by where they are mounted.
+3. **Tell cards apart** by their volume, not by where they are mounted (D-046). Built 2026-12-24; the Windows part needs a try on a real computer.
 4. **Large sends:** queue in one go, progress, stop.
 5. **Card profiles:** what a card should hold, and a review of what to add or remove.
 

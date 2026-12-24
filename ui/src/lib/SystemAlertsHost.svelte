@@ -9,6 +9,7 @@
   import UpdateBanner from './UpdateBanner.svelte';
   import OmegaUpdate from './OmegaUpdate.svelte';
   import OfflineReconcileModal from './OfflineReconcileModal.svelte';
+  import SameCardQuestion from './SameCardQuestion.svelte';
   import ScanShrunkModal from './ScanShrunkModal.svelte';
   import { firmwareStatus } from './tau-api';
   import { cardDevice, cardTargetInspectStore, offlineReconcilePlanStore } from './systemStore';
@@ -53,6 +54,9 @@
   $: reconcilePlan = $offlineReconcilePlanStore;
 </script>
 
+{#if reconcilePlan?.unsure.length}
+  <SameCardQuestion card={path} label={reconcilePlan.card_label} unsure={reconcilePlan.unsure} />
+{/if}
 {#if reconcilePlan && reconcilePlan.items.length > 0}
   <div class="sys-alert-bar" role="status" data-system-alert="offline_intent">
     <span>
