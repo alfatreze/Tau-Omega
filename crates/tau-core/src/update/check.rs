@@ -123,6 +123,7 @@ pub fn post_install_check_with(
             .entries
             .iter()
             .filter(|e| belongs_to_core(&e.path, core_id, &platform))
+            .filter(|e| !package::is_users_own(&e.path))
         {
             checked += 1;
             match fs::read(card_root.join(&entry.path)) {

@@ -619,3 +619,51 @@ fn real_card_install_run() {
         other => panic!("unknown mode {other}"),
     }
 }
+
+/// TAU's test packages carry a blank `tau-user.bin` (and a careless one could carry an index): created when missing, never put over
+/// what the player has, not even by undoing the install.
+#[test]
+fn a_package_never_replaces_or_removes_the_players_own_files() {
+    use std::io::Write as _;
+    let zip_path = scratch("seeded").join("seeded.zip");
+    let mut out = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+    let mut real = zip::ZipArchive::new(fs::File::open(alpha4()).unwrap()).unwrap();
+    for i in 0..real.len() {
+        out.raw_copy_file(real.by_index(i).unwrap()).unwrap();
+    }
+    let user = "Saves/tau/alfatreze.TAU/tau-user.bin";
+    let index = "Assets/tau/common/tau-library.tdb";
+    for (name, data) in [(user, vec![0u8; 131_072]), (index, b"theirs".to_vec())] {
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap();
+
+    // Missing: created. The player then saves into it, and the install is undone.
+    let card = card("seeded-new");
+    let p = install_plan::plan(&zip_path, &card, &[], false).unwrap();
+    let report = execute(&zip_path, &card, &p, &p.id, &backups(&card), &[]).unwrap();
+    assert_eq!(fs::read(card.join(user)).unwrap().len(), 131_072);
+    fs::write(card.join(user), b"favorites").unwrap();
+    rollback(&card, &report.backup_dir).unwrap();
+    assert!(!card.join("Cores/alfatreze.TAU").exists());
+    assert_eq!(fs::read(card.join(user)).unwrap(), b"favorites");
+
+    // There already: left alone, said, and not a failed check.
+    let card = lived_in_card("seeded-update");
+    let library = fs::read(card.join(index)).unwrap();
+    fs::create_dir_all(card.join(user).parent().unwrap()).unwrap();
+    fs::write(card.join(user), b"favorites").unwrap();
+    let p = install_plan::plan(&zip_path, &card, &[], false).unwrap();
+    assert!(p.cautions.iter().any(|c| c.contains("2 save or library")));
+    let report = execute(&zip_path, &card, &p, &p.id, &backups(&card), &[]).unwrap();
+    assert_eq!(fs::read(card.join(user)).unwrap(), b"favorites");
+    assert_eq!(fs::read(card.join(index)).unwrap(), library);
+    let check = &report.checks[0].items;
+    let files = check
+        .iter()
+        .find(|i| i.name == "files match package")
+        .unwrap();
+    assert_eq!(files.status, crate::update::CheckStatus::Pass);
+}

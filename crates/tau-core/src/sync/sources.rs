@@ -103,6 +103,7 @@ pub(crate) fn rebuild_index(
     }
     parse(&reparse)?;
     swap_in_index(&temp, &media_root.join("tau-library.tdb"))?;
+    crate::user_state::card::settle(media_root);
     crate::name_sidecar::write_after_build(
         media_root,
         &index,

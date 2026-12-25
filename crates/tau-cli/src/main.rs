@@ -62,6 +62,10 @@ fn main() -> ExitCode {
     if let Some(dir) = tau_core::ledger_host::default_cache_dir() {
         tau_core::ledger_host::init(dir);
     }
+    // The same copies of favorites and play counts the app keeps, so either one can finish what the other could not.
+    if let Some(dir) = tau_core::user_state::card::default_data_dir() {
+        tau_core::user_state::card::register_store(&dir);
+    }
     let json = flag(&mut args, "--json");
     // Test option: write the cue index even where a core on the card cannot read it (its library then shows empty).
     if flag(&mut args, "--force-cue-index") {
@@ -134,6 +138,13 @@ fn main() -> ExitCode {
         "sync" => sync_execute(&args, json),
         _ => Err(CliError::Usage(format!("unknown command: {command}"))),
     };
+    let notices = tau_core::user_state::card::take_notices();
+    if json && !notices.is_empty() {
+        let list: Vec<String> = notices.iter().map(|n| q(n)).collect();
+        eprintln!(r#"{{"notices":[{}]}}"#, list.join(","));
+    } else {
+        notices.iter().for_each(|n| eprintln!("note: {n}"));
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(CliError::Usage(message)) => {
@@ -321,6 +332,16 @@ fn scan(a: &[String], j: bool) -> Result<(), CliError> {
     }
     Ok(())
 }
+/// Writes an index file. Straight onto a card it replaces the library that the favorites and play counts belong to, so they are
+/// copied first and moved after.
+fn write_index(out: &Path, data: &[u8]) -> Result<(), TauError> {
+    match out.parent() {
+        Some(media_root) if tau_core::user_state::card::is_live_index(out) => {
+            tau_core::user_state::card::replace_index(media_root, data)
+        }
+        _ => Ok(fs::write(out, data)?),
+    }
+}
 fn index(a: &[String], j: bool) -> Result<(), CliError> {
     yes(a)?;
     let common = PathBuf::from(a.first().ok_or("index needs a media root")?);
@@ -334,7 +355,7 @@ fn index(a: &[String], j: bool) -> Result<(), CliError> {
         &mut warns,
     )?;
     parse(&data)?;
-    fs::write(&out, &data).map_err(TauError::from)?;
+    write_index(&out, &data)?;
     if j {
         println!(
             r#"{{"written":{},"bytes":{},"warnings":{}}}"#,
@@ -461,7 +482,7 @@ fn synthetic(a: &[String], j: bool) -> Result<(), CliError> {
         &mut warns,
     )?;
     parse(&data)?;
-    fs::write(&out, &data).map_err(TauError::from)?;
+    write_index(&out, &data)?;
     if j {
         println!(r#"{{"tracks":{tracks},"bytes":{}}}"#, data.len());
     } else {

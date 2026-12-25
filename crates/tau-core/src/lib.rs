@@ -108,6 +108,7 @@ pub mod trim;
 use tags::{mp3_seconds, read_flac, read_id3v1, read_id3v2};
 pub mod tpg;
 pub mod update;
+pub mod user_state;
 pub mod workbench;
 
 use crc32fast::hash as crc32;

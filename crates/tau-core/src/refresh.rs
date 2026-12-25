@@ -16,7 +16,7 @@
 
 use crate::{
     ErrorCode, MAX_ALBUMS, MAX_ARTISTS, MAX_TRACKS, TauError, WarningCode, ascii_text, build_index,
-    parse, root_prefix, scan_dir, string_at, sync, verify,
+    parse, root_prefix, scan_dir, string_at, sync, user_state::card, verify,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -143,6 +143,12 @@ pub struct RefreshPlan {
     /// before the play order used NFC names): a refresh rebuilds it and the name sidecar.
     #[cfg_attr(feature = "serde", serde(default))]
     pub index_stale: bool,
+    /// Cores whose favorites and play counts still belong to an earlier library and will be moved to this one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub favorites_to_move: usize,
+    /// Why some favorites and play counts will be left as they are (plain sentences).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub favorites_notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -757,6 +763,7 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         .sort_by(|a, b| (a.rel.as_str(), a.reason as u8).cmp(&(b.rel.as_str(), b.reason as u8)));
     // A cue image is several entries of one file: say each thing once.
     findings.dedup_by(|a, b| a.rel == b.rel && a.reason == b.reason);
+    let favorites = card::check(media_root);
     let nothing_to_do = refused.is_none()
         && renames.is_empty()
         && playlist_fixes.is_empty()
@@ -766,6 +773,7 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         && before.missing_files == 0
         && before.tracks == Some(would_index as u16)
         && !index_stale
+        && favorites.moved() == 0
         && !findings
             .iter()
             .any(|f| f.skipped && f.reason == Reason::OverCapacity);
@@ -795,6 +803,8 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         refused,
         nothing_to_do,
         index_stale,
+        favorites_to_move: favorites.moved(),
+        favorites_notes: favorites.messages(),
     };
     Ok(Analysis {
         plan,
@@ -876,7 +886,7 @@ pub fn execute_refresh(
             "backup folder must be outside the card",
         ));
     }
-    sync::recover_index(media_root)?;
+    card::begin(media_root)?;
     let analysis = analyse(media_root)?;
     if analysis.plan.id != plan.id {
         return Err(TauError::e(
@@ -1032,7 +1042,8 @@ pub fn execute_refresh(
     let (renamed, playlists_rewritten, stubs_removed) = match run() {
         Ok(done) => done,
         Err(error) => {
-            return Err(match rollback_refresh(media_root, &backup_dir) {
+            // No favorites were moved yet: they still belong to the library that is put back.
+            return Err(match put_back(media_root, &backup_dir) {
                 Ok(()) => TauError::e(
                     error.code(),
                     format!("{} Everything was put back as it was.", error.message),
@@ -1049,6 +1060,7 @@ pub fn execute_refresh(
             });
         }
     };
+    card::settle(media_root);
     let after = index_state(media_root);
     let mut journal = read_journal(&backup_dir)?;
     journal["state"] = json!("done");
@@ -1084,8 +1096,15 @@ fn read_journal(dir: &Path) -> Result<Value, TauError> {
 }
 
 /// Undoes a refresh from its backup folder alone: puts back the old index and playlists (hash-checked) and renames
-/// everything back. Safe to run twice.
+/// everything back. The favorites and play counts follow the library that comes back. Safe to run twice.
 pub fn rollback_refresh(media_root: &Path, backup_dir: &Path) -> Result<(), TauError> {
+    card::protect(media_root)?;
+    put_back(media_root, backup_dir)?;
+    card::settle(media_root);
+    Ok(())
+}
+
+fn put_back(media_root: &Path, backup_dir: &Path) -> Result<(), TauError> {
     let journal = read_journal(backup_dir)?;
     if journal.get("version").and_then(Value::as_u64) != Some(1)
         || journal.get("media_root").and_then(Value::as_str) != Some(&media_root.to_string_lossy())

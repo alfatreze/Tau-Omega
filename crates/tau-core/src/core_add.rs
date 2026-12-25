@@ -13,6 +13,7 @@ use crate::{
     corehub,
     storage::check_capacity,
     sync::{evict_cache, sha256_file},
+    user_state,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -454,6 +455,16 @@ pub fn execute_add(
     } else {
         None
     };
+    // A library index put here by hand replaces the one the favorites belong to.
+    let mut libraries = Vec::new();
+    for item in &plan.items {
+        if item.state == AddState::New || (item.state == AddState::Different && replace) {
+            libraries.extend(user_state::card::media_roots_under(card, &item.dest_rel));
+        }
+    }
+    for media_root in &libraries {
+        user_state::card::begin(media_root)?;
+    }
     let mut report = AddReport {
         written: 0,
         replaced: 0,
@@ -533,6 +544,9 @@ pub fn execute_add(
     // macOS leaves `._` companions beside files it writes on exFAT; remove the ones this run could have made.
     let folder = card.join(&plan.folder_rel);
     crate::sync::sweep_appledouble(&folder);
+    for media_root in &libraries {
+        user_state::card::settle(media_root);
+    }
     Ok(report)
 }
 

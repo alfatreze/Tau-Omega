@@ -164,14 +164,30 @@ pub(crate) fn card_write_guard() -> Result<std::sync::MutexGuard<'static, ()>, T
     }
 }
 
+/// Held while a command writes to a card. When it ends, what the user should know about their favorites and play counts (they could
+/// not follow the new library, and why) is sent to the window, whichever command it was.
+pub(crate) struct CardWrite {
+    app: tauri::AppHandle,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for CardWrite {
+    fn drop(&mut self) {
+        let notices = tau_core::user_state::card::take_notices();
+        if !notices.is_empty() {
+            let _ = self.app.emit("tau://card-notices", notices);
+        }
+    }
+}
+
 /// Takes the card write lock and, if the user chose to keep Spotlight off Pocket cards, makes sure the card holding
 /// `path` carries the `.metadata_never_index` marker (best effort: a failure here never blocks the write itself).
-pub(crate) fn begin_card_write(app: &tauri::AppHandle, path: &str) -> Result<std::sync::MutexGuard<'static, ()>, TauError> {
+pub(crate) fn begin_card_write(app: &tauri::AppHandle, path: &str) -> Result<CardWrite, TauError> {
     let guard = card_write_guard()?;
     if read_prefs(app).map(|p| p.card_marker == "on").unwrap_or(false) {
         let _ = tau_core::marker::ensure(Path::new(path));
     }
-    Ok(guard)
+    Ok(CardWrite { app: app.clone(), _guard: guard })
 }
 
 #[derive(Serialize)]
@@ -992,6 +1008,10 @@ fn main() {
             // What the app remembers about each card lives in its own cache folder, never on the card.
             if let Ok(dir) = app.path().app_cache_dir() {
                 tau_core::ledger_host::init(dir);
+            }
+            // Copies of the player's favorites and play counts, and of the libraries they belong to.
+            if let Ok(dir) = app.path().app_data_dir() {
+                tau_core::user_state::card::register_store(&dir);
             }
             Ok(())
         })

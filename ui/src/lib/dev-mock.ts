@@ -310,6 +310,8 @@ const mpPlan = (a: any) => {
   }
   return { id: `mock-presets-${JSON.stringify([writes, removals])}`, media_root: a.mediaRoot, meters: (a.sets as any[]).map((x) => x.meter_id), writes, removals, backup, unchanged, interrupted: false, warnings: [] };
 };
+/** What the engine says of favorites it must not touch. */
+const FAVORITES_NOTE = 'The favorites and play counts of alfatreze.TAU Preview were made by a newer TAU, so they were not moved to this library. Update Tau Omega.';
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
   get_recent_cards: () => [CARD],
@@ -468,8 +470,8 @@ const handlers: Record<string, (args: any) => unknown> = {
   execute_cover_files: () => 3,
   plan_library_refresh: () => ({ id: 'rp', media_root: '/x', root_prefix: '/Assets/tau/common/', before: { present: true, valid: true, tracks: 120, root: '/Assets/tau_dev_42/common/', root_matches: false, missing_files: 120 }, media_files: 124, would_index: 122,
     findings: [{ rel: 'Beyoncé/Lemonade/01 Formation.mp3', reason: 'non_ascii_name', message: 'The Pocket cannot open names with accents or other non-ASCII characters; this is renamed to its plain form.', fix: 'Beyonce/Lemonade/01 Formation.mp3', skipped: false }, { rel: 'Misc/voice memo.m4a', reason: 'unsupported_format', message: 'The Pocket plays MP3 and FLAC only, not .m4a; this file is not in the library.', fix: null, skipped: true }],
-    renames: [{ from: 'Beyoncé', to: 'Beyonce' }], playlist_fixes: [{ file: 'All.m3u', lines: 2 }], stubs_to_remove: 3, refused: null, nothing_to_do: false }),
-  execute_library_refresh: () => ({ backup_dir: '/backups/refresh-rp', renamed: 1, playlists_rewritten: 1, stubs_removed: 3, before: { present: true, valid: true, tracks: 120, root: '', root_matches: false, missing_files: 120 }, after: { present: true, valid: true, tracks: 122, root: '/Assets/tau/common/', root_matches: true, missing_files: 0 }, index_path: '/x/tau-library.tdb', nothing_to_do: false }),
+    renames: [{ from: 'Beyoncé', to: 'Beyonce' }], playlist_fixes: [{ file: 'All.m3u', lines: 2 }], stubs_to_remove: 3, refused: null, nothing_to_do: false, favorites_to_move: 1, favorites_notes: [FAVORITES_NOTE] }),
+  execute_library_refresh: () => { void emit('tau://card-notices', [FAVORITES_NOTE]); return { backup_dir: '/backups/refresh-rp', renamed: 1, playlists_rewritten: 1, stubs_removed: 3, before: { present: true, valid: true, tracks: 120, root: '', root_matches: false, missing_files: 120 }, after: { present: true, valid: true, tracks: 122, root: '/Assets/tau/common/', root_matches: true, missing_files: 0 }, index_path: '/x/tau-library.tdb', nothing_to_do: false }; },
   rollback_library_refresh: () => null,
   card_marker_status: () => ({ setting: prefs.card_marker, is_card: true, present: prefs.card_marker === 'on' }),
   set_card_marker: (a) => { prefs.card_marker = a.setting; return { setting: a.setting, is_card: true, present: a.setting === 'on' }; },

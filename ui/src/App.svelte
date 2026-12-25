@@ -40,6 +40,7 @@
   import UpdatePlanView from './lib/UpdatePlanView.svelte';
   import SettingsFileWarning from './lib/SettingsFileWarning.svelte';
   import OmegaUpdate from './lib/OmegaUpdate.svelte';
+  import CardNotices from './lib/CardNotices.svelte';
   import CardMarkerPrompt from './lib/CardMarkerPrompt.svelte';
   import DisableCoresDialog from './lib/DisableCoresDialog.svelte';
   import { loadDeveloperTools, developerTools } from './lib/devStore';
@@ -470,6 +471,7 @@
   <DisableCoresDialog card={path} ready={cores.length > 0} changed={() => { void openFolder(); }} />
   <UpdateBanner card={path} openPackage={(zip) => { tauUpdateZip = zip; }} />
   <OmegaUpdate />
+  <CardNotices />
   {#if page === 'cards'}
     <CardsView {cardMounted} {ejectedSafely} {path} {knownCards} {notice} {cores} {mountedCards} {cardName} {chooseFolder} {openFolder} {openKnownCard} {openCoreLibrary} {openCore} {browseCores} {openUpdates} bind:tab={cardTab}>
       <HistoryView entries={historyEntries} loading={historyLoading} notice={historyNotice} select={historySelect} canSync={$musicFeatures.music} refresh={loadHistory} openSettings={() => { moreOpen = true; settingsTab = $musicFeatures.music ? 'sync' : 'general'; page = 'settings'; }} startSync={() => { const target = activeCore ?? audioCores[0]; if (target) openCoreLibrary(target); else if ($musicFeatures.music) page = 'workbench'; }} />

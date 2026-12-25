@@ -91,6 +91,8 @@
       {:else if plan.nothing_to_do}
         <p class="rl-ok">The library already matches the music: nothing to do.</p>
       {/if}
+      {#if plan.favorites_to_move && !plan.refused}<p class="rl-ok">Favorites and play counts from {plan.favorites_to_move === 1 ? 'one TAU core' : `${plan.favorites_to_move} TAU cores`} still belong to an earlier library. They will be moved to this one.</p>{/if}
+      {#each plan.favorites_notes ?? [] as note}<p class="rl-warn">{note}</p>{/each}
       {#if plan.findings.length}
         <h3>{plan.findings.length} file{plan.findings.length === 1 ? '' : 's'} need attention</h3>
         <ul class="rl-list">

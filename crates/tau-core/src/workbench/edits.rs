@@ -185,6 +185,7 @@ pub fn execute_removal(
             "backup folder must be outside the card media root",
         ));
     }
+    crate::user_state::card::begin(&plan.destination)?;
     let total = plan.items.len() as u64;
     // Phase 0: a backup that cannot fit must stop the run before anything is
     // touched (a full host disk used to be discovered halfway through an album).
