@@ -71,6 +71,10 @@ pub fn rollback(card_root: &Path, backup_dir: &Path) -> Result<RollbackReport, T
         .map(str::to_string)
         .collect();
     for path in &created {
+        // A blank save the package brought may hold the player's data by now.
+        if crate::package::is_users_own(path) {
+            continue;
+        }
         if path.split('/').any(|c| c == ".." || c.is_empty()) || path.starts_with('/') {
             return Err(refuse(format!(
                 "the install journal names an unsafe path ({path})"

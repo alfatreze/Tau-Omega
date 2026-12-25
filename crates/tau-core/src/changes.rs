@@ -364,6 +364,10 @@ fn execute_changes_inner(
     report.plan_id = plan.id.clone();
     report.index_path = plan.destination.join("tau-library.tdb");
     report.phase = "start".into();
+    // A playlist-only core has no library index.
+    if plan.playlist.is_none() {
+        crate::user_state::card::begin(&plan.destination)?;
+    }
     if let Some(sync_plan) = &plan.sync {
         report.phase = "copy".into();
         let done = sync::execute(sync_plan, &sync_plan.id, progress)?;

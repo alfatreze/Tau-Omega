@@ -74,6 +74,11 @@ export function onVaultEnrichProgress(
   );
 }
 
+/** What the user should know after a card was written: favorites and play counts that could not follow the new library, and why. */
+export function onCardNotices(handler: (notices: string[]) => void) {
+  return listen<string[]>('tau://card-notices', (event) => handler(event.payload));
+}
+
 /** Asks a running job to stop. It is cooperative: the engine checks between
  * units of work, so it may finish the current file before stopping. */
 export function cancelJob(jobId: string): Promise<void> {

@@ -52,8 +52,8 @@ pub(crate) fn write_durable(path: &Path, data: &[u8]) -> Result<(), TauError> {
     file.sync_all()?;
     Ok(())
 }
-pub(super) const LIVE_INDEX: &str = "tau-library.tdb";
-pub(super) const PREVIOUS_INDEX: &str = ".tau-library.tdb.prev";
+pub(crate) const LIVE_INDEX: &str = "tau-library.tdb";
+pub(crate) const PREVIOUS_INDEX: &str = ".tau-library.tdb.prev";
 /// A temp file this old cannot belong to a run that is still going.
 pub(super) const STALE_TEMP_AGE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
@@ -62,7 +62,16 @@ pub(super) const STALE_TEMP_AGE: std::time::Duration = std::time::Duration::from
 /// rename over an existing file atomically: a card pulled mid-swap used to be
 /// able to end with **no** index (and the Pocket trusts the index). Now an
 /// interrupted swap always leaves a complete index to recover (`recover_index`).
+///
+/// The favorites and play counts on the card belong to the old index, so it is copied to this computer first, and nothing is swapped
+/// when that fails. The caller moves them with [`crate::user_state::card::settle`] once the new index is final.
 pub(crate) fn swap_in_index(temp: &Path, live: &Path) -> Result<(), TauError> {
+    if let Some(media_root) = live.parent()
+        && let Err(error) = crate::user_state::card::protect(media_root)
+    {
+        let _ = fs::remove_file(temp);
+        return Err(error);
+    }
     swap_in_file(temp, live, PREVIOUS_INDEX)
 }
 
@@ -100,6 +109,8 @@ pub fn recover_index(media_root: &Path) -> Result<IndexRecovery, TauError> {
     if !previous.is_file() {
         return Ok(IndexRecovery::Clean);
     }
+    // One of the two goes: neither before the favorites that may belong to it are safe.
+    crate::user_state::card::protect(media_root)?;
     let live_ok = fs::read(&live).ok().is_some_and(|b| parse(&b).is_ok());
     if live_ok {
         // The swap finished; only the cleanup was missed.

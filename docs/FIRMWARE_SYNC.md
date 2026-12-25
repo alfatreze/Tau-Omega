@@ -12,6 +12,13 @@ Last checked **2026-10-02** against tau-alpha **v0.6.0-alpha.1** (see the sectio
 (a `tau-assets.bin`, a `SR_T_METERCFG` record, a fresh `.timg`); until then the items below marked *re-verify* are
 docs-level only.
 
+## The player's own data, `tau-user.bin` v1 (2026-12-25)
+
+Read from Tau Alpha branch `rtl-0.9`, commit `3b1f174b` (TAU 0.9, not released): `USER_STATE_FILE_SPEC.md` sections 6, 9, 10, 11 and `TRACK_KEY.md`. Omega assumes:
+131,072 bytes in two halves of 65,536, `TUSR` version 1, sections `FAVS`, `STAT`, `SOVF`, `PLST` (unknown ones are copied), at most 300 overflow records after a
+move, and the 48-bit track key. Checked by `testdata/user_state` (their example files and vectors). **Look again when 0.9 is released**, and when the version goes up:
+Omega then leaves the file alone and says so.
+
 ## Re-check against v0.6.0-alpha.1 (2026-10-02)
 
 Checked tau-alpha tag `v0.6.0-alpha.1` (`273b67b`) and its `main`. **Docs and shipped files only; nothing yet re-verified against a file captured from a card.**

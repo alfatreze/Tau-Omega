@@ -112,6 +112,7 @@ pub fn execute_cover_files(
             "the media changed since the plan was reviewed",
         ));
     }
+    crate::user_state::card::begin(media_root)?;
     for item in &plan.items {
         write_art_sidecar(item)?;
     }

@@ -10,6 +10,7 @@ use crate::{
     core_files::{self, FolderRole},
     corehub, gamebub_files, meter_settings, storage,
     sync::{backup_is_inside, sha256_file},
+    user_state::card,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -22,6 +23,8 @@ use std::{
 
 const MANIFEST: &str = "copy.json";
 const FILES: &str = "files";
+/// The music library index a copied `tau-user.bin` was saved for, when it is known.
+const LIBRARY: &str = "library.tdb";
 const VERSION: u64 = 1;
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -398,6 +401,10 @@ fn make_copy(
                 sha256,
                 modified: modified(&meta),
             });
+            // Favorites and play counts mean nothing without the music library they were saved for.
+            if let Some(index) = card::index_for_copy(card, rel) {
+                crate::sync::write_durable(&part.join(LIBRARY), &index)?;
+            }
         }
         let copy = SaveCopy {
             id: id.clone(),
@@ -726,6 +733,8 @@ pub fn execute_restore(
             report.replaced += 1;
         }
         report.bytes_written += item.bytes;
+        let library = fs::read(copy.folder.join(LIBRARY)).ok();
+        card::after_restore(card, &item.rel_path, library.as_deref());
     }
     Ok(report)
 }

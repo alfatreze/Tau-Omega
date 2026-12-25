@@ -270,6 +270,13 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   const insText = await panel().innerText();
   assert.match(insText, /music library[\s\S]*Library ready[\s\S]*Tracks\s*7180[\s\S]*requirements/i); assert.equal(await panel().getByRole('button', { name: 'Open library' }).count(), 1); ok('a library core shows its tracks and Open library in the Core tab');
   assert.match(insText, /Refresh|library/i); ok('the library can be refreshed from there too');
+  await panel().getByRole('button', { name: 'Refresh library…' }).click();
+  const refresh = p.getByRole('dialog', { name: /Refresh library/ }); await refresh.getByRole('button', { name: 'Confirm and refresh' }).waitFor();
+  assert.match(await refresh.innerText(), /Favorites and play counts from one TAU core still belong to an earlier library\. They will be moved to this one\.[\s\S]*made by a newer TAU/); ok('the refresh review says whose favorites will move and whose cannot');
+  assert.equal(await p.locator('.cn-bar').count(), 0);
+  await refresh.getByRole('button', { name: 'Confirm and refresh' }).click(); await refresh.getByText('Library refreshed').waitFor(); await p.keyboard.press('Escape');
+  await p.locator('.cn-bar').waitFor(); assert.match(await p.locator('.cn-bar').innerText(), /made by a newer TAU/); ok('after the write a notice says what could not be moved');
+  await p.locator('.cn-bar').getByRole('button', { name: 'Dismiss' }).click(); assert.equal(await p.locator('.cn-bar').count(), 0); ok('and it can be dismissed');
 
   // ---- the Card page: overview and history, no core lists
   await p.getByRole('button', { name: 'Card', exact: true }).click(); await p.waitForTimeout(500);

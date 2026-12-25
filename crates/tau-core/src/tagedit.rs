@@ -193,6 +193,7 @@ pub fn execute_edit(
         ));
     }
     sync::validate_media_root(&plan.destination)?;
+    crate::user_state::card::begin(&plan.destination)?;
     let total = plan.items.len() as u64;
     for (done, item) in plan.items.iter().enumerate() {
         tick(

@@ -224,6 +224,11 @@ pub fn execute_remove_files(
             "The backup folder must be outside the card.",
         ));
     }
+    for item in &plan.items {
+        for media_root in crate::user_state::card::media_roots_under(card, &item.rel_path) {
+            crate::user_state::card::protect(&media_root)?;
+        }
+    }
     let backup_dir = backup_root.join(&plan.id[..16]);
     let mut report = RemoveFilesReport {
         removed: 0,

@@ -52,7 +52,7 @@ pub(super) fn execute_with_mirror_inner(
     validate_media_root(&plan.destination)?;
     preflight_space(plan)?;
     // Repair what an earlier interrupted run left behind before adding to it.
-    recover_index(&plan.destination)?;
+    crate::user_state::card::begin(&plan.destination)?;
     sweep_stale_temps(
         &plan.destination,
         plan.items.iter().map(|i| i.destination.as_path()),
@@ -236,6 +236,7 @@ pub(super) fn execute_with_mirror_inner(
         ));
     }
     swap_in_index(&temp, &index_path)?;
+    crate::user_state::card::settle(&plan.destination);
     // The name sidecar, bound to the index just written (a failure is a warning, not a failed sync).
     crate::name_sidecar::write_after_build(
         &plan.destination,
@@ -332,6 +333,8 @@ pub(super) fn execute_core_move_inner(
             "move plan contains a source outside the chosen source media root",
         ));
     }
+    // The source core loses its tracks, so its library is rebuilt too.
+    crate::user_state::card::begin(&source_common)?;
     let mut report = execute(plan, confirmation, progress)?;
     let mut deleted = 0;
     let total = plan.items.len() as u64;

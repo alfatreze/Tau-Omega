@@ -8,6 +8,7 @@
   import DisableCoresDialog from './DisableCoresDialog.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
   import OmegaUpdate from './OmegaUpdate.svelte';
+  import CardNotices from './CardNotices.svelte';
   import OfflineReconcileModal from './OfflineReconcileModal.svelte';
   import SameCardQuestion from './SameCardQuestion.svelte';
   import ScanShrunkModal from './ScanShrunkModal.svelte';
@@ -137,6 +138,7 @@
 {/if}
 
 <OmegaUpdate />
+<CardNotices />
 
 <style>
   .sys-alert-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:12px 16px 14px;padding:12px 16px;border:1px solid var(--border-strong);border-radius:10px;background:var(--info-bg);color:var(--text);font-size:13px;line-height:1.5}

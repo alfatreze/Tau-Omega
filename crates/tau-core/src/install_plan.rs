@@ -133,10 +133,20 @@ pub fn plan(
         && files.new_files == 0
         && files.updated_files == 0;
 
-    if files.kept_files > 0 {
+    let own = files
+        .items
+        .iter()
+        .filter(|i| package::is_users_own(&i.path) && package::kept_for_user(card_root, &i.path))
+        .count();
+    if own > 0 {
+        cautions.push(format!(
+            "The package also has {own} save or library file(s) that this card already has: yours were left alone."
+        ));
+    }
+    if files.kept_files > own {
         cautions.push(format!(
             "{} factory meter preset file(s) were left alone: the card already has presets for those meters, and they stay yours.",
-            files.kept_files
+            files.kept_files - own
         ));
     }
 

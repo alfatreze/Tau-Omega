@@ -10,7 +10,7 @@
 //! Follows the same plan -> review -> confirm -> execute shape as
 //! [`crate::package`]/[`crate::playlist`].
 
-use crate::{Card, ErrorCode, TauError, cardlayout, compat};
+use crate::{Card, ErrorCode, TauError, cardlayout, compat, user_state};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -209,6 +209,12 @@ pub fn execute_remove(plan: &RemovePlan, confirmation: &str) -> Result<RemoveRep
             ErrorCode::ConfirmationMismatch,
             "confirmation token does not match the current plan",
         ));
+    }
+    // The favorites stay in Saves, but they can only be matched again with the library that goes now.
+    for relative in &plan.paths {
+        for media_root in user_state::card::media_roots_under(&plan.card_root, relative) {
+            user_state::card::protect(&media_root)?;
+        }
     }
     let mut removed_files = 0usize;
     let mut bytes_removed = 0u64;

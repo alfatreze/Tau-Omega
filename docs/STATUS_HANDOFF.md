@@ -1,6 +1,28 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-24): a library that remembers, and card profiles
+## LATEST (2026-12-25): favorites and play counts follow a rebuilt library (Tau Alpha 038)
+**State.** Built for both channels, committed and **not pushed**: on `main`, and as **0.6.9** on the local branch `release/v0.6.9` (from tag `v0.6.8`,
+worktree `../tau-omega-0.6.9`), with only this change, the version and `docs/RELEASE_NOTES_0.6.9.md`. Not tagged, not published.
+
+- `tau-core/src/user_state.rs` (pure) and `user_state/card.rs` (copies, moving, notices); D-049. `user_state` is the same on both branches,
+  except that `main` also has the part for dated save copies.
+- App: `register_store` at start-up, `CardWrite` sends `tau://card-notices`, `CardNotices.svelte`; the Refresh review says what will move.
+- Fixtures: `testdata/user_state` (byte copies, README).
+
+**Checked:** Tau Alpha's example byte for byte and all track-key vectors; a stop at every write; every path. 108 refreshes over the owner's real earlier
+library (272 songs, stand-in music) gave byte for byte what Tau Alpha's own `tools/user_state.py` gives. TAU 0.9 package (a stand-in made from the real
+0.8.0): installs, updates, goes back and is removed in both versions, and `tau-user.bin` is never touched.
+
+**Not checked:** a moved file on a Pocket, a real card, the real 0.9 package, Windows. Eight browser suites of the 0.6.9 branch fail, and fail the same way
+on the untouched `v0.6.8`: they look for the menu entries Music and Meter Lab that release had moved.
+
+**Hazard:** older Omega versions (0.6.8, and Experimental before this) lose the favorites when they change the library of a card with TAU 0.9.
+
+**Next (each needs the owner):** push `main`; push and release 0.6.9 (`docs/RELEASING.md`); then tell Tau Alpha the published version (their R-6). Tau Alpha
+039 (playlist names) is unread.
+
+
+## 2026-12-24: a library that remembers, and card profiles
 **State.** The five steps the owner approved (`ROADMAP.md`, top) are on `main`, committed and not pushed, on top of the six-step plan below.
 
 - **Rescans (D-045):** `file_facts` table, `src-tauri/src/library_scan.rs`; the system is still decided afresh each time. A folder that suddenly

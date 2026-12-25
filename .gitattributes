@@ -7,3 +7,4 @@ testdata/meter_bin/** -text
 testdata/meter_settings/** -text
 testdata/persist_layout/** -text
 testdata/spectrumdeck/** -text
+testdata/user_state/** -text

@@ -4,6 +4,7 @@ What the Experimental builds have that the newest Stable release (0.6.8) does no
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
+- Favorites and play counts from TAU 0.9 stay with your music when Tau Omega changes the library on your card. A copy is kept on this computer first. Not tried on a Pocket yet.
 - **What belongs on a card:** a new tab on the Card page where you choose the collections, systems and games a card should hold. Tau Omega shows what to add, replace or remove, and changes nothing until you agree. Removals are never ticked for you, and only files Tau Omega sent itself are offered.
 - "Add to a card…" on games, systems and collections in the Library. You can also keep a game off a card for good.
 - Several cards can share one profile, and you can edit it while a card is away. When the card is back, a notice says how many changes there are to review.
@@ -36,6 +37,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit asks before it sends anything to an online service, and tells you what it sends.
 
 ## Fixed
+- Installing a TAU package, or undoing one, never replaces your saves or your music library.
 - An Experimental build no longer offers an older Stable release as an update when it starts. You can still switch to Stable in Settings.
 - Tau 0.8.0 installs again. Earlier Experimental builds refused it.
 - Patching a game never takes the place of another file, and updating a mod keeps the old one safe until the new one is ready.

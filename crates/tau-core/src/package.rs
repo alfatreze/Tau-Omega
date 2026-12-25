@@ -104,7 +104,13 @@ pub fn inspect(zip_path: &Path) -> Result<PackageManifest, TauError> {
 /// `shared` in `tau-compat.json`: "seeded when missing"). A meter folder that already has an `index.tpi` is the owner's (Omega
 /// or the factory set from an earlier install): the update must not overwrite it, rename its ids or bring back a preset the
 /// owner deleted, so every file of that meter folder stays as it is. A meter with no `index.tpi` is seeded whole.
+///
+/// The same goes for what only the user and the Pocket write: any file under `Saves/` (a package may carry a blank one, to be
+/// created when missing) and the library index.
 pub fn kept_for_user(card_root: &Path, path: &str) -> bool {
+    if is_users_own(path) {
+        return card_root.join(path).is_file();
+    }
     let parts: Vec<&str> = path.split('/').collect();
     let [assets, _platform, common, dir, meter, _file] = parts[..] else {
         return false;
@@ -118,6 +124,16 @@ pub fn kept_for_user(card_root: &Path, path: &str) -> bool {
             .join(parts[..5].join("/"))
             .join(crate::preset_files::INDEX_NAME)
             .is_file()
+}
+
+/// A save, or a library index: never a package's to replace.
+pub(crate) fn is_users_own(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    parts[0].eq_ignore_ascii_case("Saves")
+        || (parts.len() == 4
+            && parts[0].eq_ignore_ascii_case("Assets")
+            && parts[2].eq_ignore_ascii_case("common")
+            && parts[3].eq_ignore_ascii_case(crate::sync::LIVE_INDEX))
 }
 
 pub fn plan_install(zip_path: &Path, card_root: &Path) -> Result<PackagePlan, TauError> {
