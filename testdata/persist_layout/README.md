@@ -6,6 +6,7 @@ Used by `crates/tau-core/src/persist_layout.rs` (the Rust port is checked agains
 | File | What it is |
 |---|---|
 | `golden_vectors.json` | Tau's golden vectors: 37 legacy register files and the words their migration writes, 32 interrupted-migration cases, the field table. |
+| `golden_vectors_0_9.json` | The same vectors for TAU 0.9 (their message 040, branch `rtl-0.9`, commit `77e7e9a7`, pinned 2026-12-25, SHA-256 `de1d6e3f7852eb55555d14c2dc34414c39185068c1524ad78d9a6309a87d601e`): theme and accent moved, crossfeed and menu language added, LYRICS is the eighth meter. The layout number is still 2. |
 | `dev181_interact_persist.json` | A real **legacy-layout** file (TAU DEV 181: volume 73, colour 7, meter 6, Space Grotesk, presets, last played). |
 | `dev182_...`, `dev184_...` | Real **new-layout** files (they started from empty settings, so they are not migrations). |
 | `dev213_interact_persist.json` | A real new-layout file from TAU DEV 213 (copied 2026-11-07 from the owner's `Pock`): volume 94 (the default: the saved word is 0), METER 3, no preset file chosen (MPID bits all 0), so it does **not** exercise the preset-id fields. |

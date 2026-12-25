@@ -58,6 +58,9 @@ pub struct ContrastCheck {
     pub worst: f64,
     pub needed: f64,
     pub ok: bool,
+    /// The player this holds for: `0.8` (and earlier) or `0.9`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub player: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -69,6 +72,11 @@ pub struct ThemeReport {
     /// Every colour as the device will show it after RGB565 snapping (`#RRGGBB`), for `dark` then `light`.
     pub dark_snapped: BTreeMap<String, String>,
     pub light_snapped: BTreeMap<String, String>,
+    /// The one accent TAU 0.9 gives the theme (`#RRGGBB`), per version.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub dark_accent: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub light_accent: String,
 }
 
 pub(super) fn invalid(msg: impl Into<String>) -> TauError {
@@ -176,6 +184,79 @@ pub(super) const RULES: [(&str, &[&str], f64); 3] = [
     ("text_secondary", &["ramp"], 2.6),
 ];
 
+/// The accent TAU 0.9 gives a theme from the card (`THEME_FILE_FORMAT.md`): its `splash_bar`, moved towards white or black (whichever
+/// stands out more from the background) in steps of 1/64 until it reads on the background.
+pub fn accent_09(splash_bar: u16, bg_bottom: u16) -> u16 {
+    let end: u16 = if contrast(0xFFFF, bg_bottom) > contrast(0, bg_bottom) {
+        0xFFFF
+    } else {
+        0
+    };
+    let parts = |c: u16| {
+        [
+            u32::from(c >> 11),
+            u32::from((c >> 5) & 63),
+            u32::from(c & 31),
+        ]
+    };
+    let (from, to) = (parts(splash_bar), parts(end));
+    (0..=64)
+        .map(|i| {
+            let [r, g, b] = [0, 1, 2].map(|k| (from[k] * (64 - i) + to[k] * i + 32) / 64);
+            (r << 11 | g << 5 | b) as u16
+        })
+        .find(|c| contrast(*c, bg_bottom) >= 4.5)
+        .unwrap_or(end)
+}
+
+/// What TAU 0.9 needs of a theme from the card: the background is flat, the footer is `surface`, and there is one accent.
+/// Returns that accent.
+fn check_09(label: &str, c: &BTreeMap<&'static str, u16>, report: &mut ThemeReport) -> u16 {
+    let accent = accent_09(c["splash_bar"], c["bg_bottom"]);
+    let rules = [
+        (
+            "text_primary",
+            c["text_primary"],
+            "background",
+            c["bg_bottom"],
+            4.5,
+        ),
+        (
+            "text_secondary",
+            c["text_secondary"],
+            "background",
+            c["bg_bottom"],
+            2.6,
+        ),
+        ("on_accent", c["on_accent"], "accent", accent, 4.5),
+        ("accent", accent, "surface", c["surface"], 3.0),
+    ];
+    for (text, front, against, back, needed) in rules {
+        let worst = contrast(front, back);
+        let ok = worst >= needed;
+        if !ok {
+            let text = match text {
+                "on_accent" => "text on accent".to_string(),
+                "accent" => "the accent (made from the splash bar)".to_string(),
+                t => t.replace('_', " "),
+            };
+            report.problems.push(format!(
+                "{label}, TAU 0.9: {text} on the {against} is too faint ({worst:.2}, needs {needed})."
+            ));
+        }
+        report.checks.push(ContrastCheck {
+            polarity: label.to_lowercase(),
+            text: text.into(),
+            against: against.into(),
+            worst,
+            needed,
+            ok,
+            player: "0.9".into(),
+        });
+    }
+    accent
+}
+
 pub(super) fn read_polarity(
     label: &str,
     p: &PolarityInput,
@@ -199,7 +280,8 @@ pub(super) fn read_polarity(
     (out.len() == ROLES.len()).then_some(out)
 }
 
-/// Checks one theme: names, ranges and the contrast rules. Never writes anything.
+/// Checks one theme: names, ranges and the contrast rules of TAU 0.8 and of TAU 0.9, which draw it differently (the same file is read
+/// by both). Never writes anything.
 pub fn check_theme(t: &ThemeInput) -> ThemeReport {
     let mut report = ThemeReport::default();
     let name_ok = !t.name.is_empty()
@@ -226,6 +308,12 @@ pub fn check_theme(t: &ThemeInput) -> ThemeReport {
             report.light_snapped = snapped
         } else {
             report.dark_snapped = snapped
+        }
+        let accent = to_hex(check_09(label, &c, &mut report));
+        if light {
+            report.light_accent = accent;
+        } else {
+            report.dark_accent = accent;
         }
         if !(20..=235).contains(&p.bg_luma) {
             continue;
@@ -260,6 +348,7 @@ pub fn check_theme(t: &ThemeInput) -> ThemeReport {
                 worst,
                 needed: need,
                 ok,
+                player: "0.8".into(),
             });
         }
         if light {
@@ -279,6 +368,7 @@ pub fn check_theme(t: &ThemeInput) -> ThemeReport {
                 worst,
                 needed: 3.0,
                 ok,
+                player: "0.8".into(),
             });
         }
     }

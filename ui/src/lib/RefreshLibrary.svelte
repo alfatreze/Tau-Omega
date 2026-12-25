@@ -103,7 +103,7 @@
       {/if}
       {#if !plan.refused && !plan.nothing_to_do}
         <div class="rl-safety">
-          <p>{plan.renames.length ? `${plan.renames.length} name${plan.renames.length === 1 ? '' : 's'} will be changed to plain letters. ` : ''}{plan.playlist_fixes.length ? `${plan.playlist_fixes.length} playlist${plan.playlist_fixes.length === 1 ? '' : 's'} will be updated to follow. ` : ''}{plan.stubs_to_remove ? `${plan.stubs_to_remove} leftover ._ files are removed. ` : ''}The old library file and any playlist that changes are copied to a backup folder on this computer first, and the new library is checked against the files on the card. If anything goes wrong it all goes back by itself.</p>
+          <p>{plan.renames.length ? `${plan.renames.length} name${plan.renames.length === 1 ? '' : 's'} will be changed to plain letters. ` : ''}{plan.playlist_fixes.length ? `${plan.playlist_fixes.length} playlist${plan.playlist_fixes.length === 1 ? '' : 's'} will be updated to follow. ` : ''}{plan.lyrics_to_write ? 'The words of your songs are added, for the LYRICS meter. ' : ''}{plan.stubs_to_remove ? `${plan.stubs_to_remove} leftover ._ files are removed. ` : ''}The old library file and any playlist that changes are copied to a backup folder on this computer first, and the new library is checked against the files on the card. If anything goes wrong it all goes back by itself.</p>
           <Button variant="danger-solid" size="md" disabled={busy} on:click={run}>{busy ? 'Refreshing…' : 'Confirm and refresh'}</Button>
         </div>
       {/if}

@@ -10,6 +10,8 @@
 //! The copies live in `<data folder>/user-state` (never on the card): `indexes/<build>-<sha>.tdb` and
 //! `files/<core>/<time>-<build>-<sha>.bin`.
 
+pub mod mine;
+
 use super::{
     BANK, FILE_NAME, FILE_SIZE, Moved, Parsed, Rebase, Refusal, holds_something, index_keys,
     parse_file, rebase,
@@ -344,18 +346,24 @@ pub fn protect(media_root: &Path) -> Result<(), TauError> {
     if sync::backup_is_inside(&store, &card) {
         return Err(cannot_copy("The folder for the copies is on the card."));
     }
+    let _lock = lock(&store).map_err(|e| cannot_copy(e.message))?;
+    copy_all(&store, media_root, &files)
+}
+
+/// The copies themselves, for a caller that has the lock.
+fn copy_all(store: &Path, media_root: &Path, files: &[Found]) -> Result<(), TauError> {
     let keep = || -> Result<(), TauError> {
-        let _lock = lock(&store)?;
         for (data, ix) in indexes_on_card(media_root) {
-            keep_index(&store, &data, ix.build_id)?;
+            keep_index(store, &data, ix.build_id)?;
         }
-        for file in &files {
-            keep_file(&store, file)?;
+        for file in files {
+            keep_file(store, file)?;
         }
-        prune(&store, &files);
         Ok(())
     };
-    keep().map_err(|e| cannot_copy(e.message))
+    keep().map_err(|e| cannot_copy(e.message))?;
+    prune(store, files);
+    Ok(())
 }
 
 /// Before a run that will replace the index writes anything: repairs an interrupted swap, copies what must not be lost, and finishes
@@ -443,20 +451,30 @@ impl Settled {
 
 /// Moves every file that belongs to this folder's library to the index that is there now, and queues what the user should know
 /// ([`take_notices`]). Never fails the run that replaced the index.
+///
+/// Every path that writes the index ends here, so the lyrics of that index are written here too.
 pub fn settle(media_root: &Path) -> Settled {
-    tell(work(media_root, Pass::Settle))
+    let settled = tell(work(media_root, Pass::Settle));
+    let lyrics = crate::lyrics::write_for_library(media_root);
+    notify(lyrics.failed);
+    notify(lyrics.left_out.filter(|note| first_time(note)));
+    settled
+}
+
+fn notify(messages: impl IntoIterator<Item = String>) {
+    let mut notices = NOTICES.lock().unwrap_or_else(PoisonError::into_inner);
+    for m in messages {
+        if !notices.contains(&m) {
+            notices.push(m);
+        }
+    }
 }
 
 fn tell((settled, seen): (Settled, String)) -> Settled {
     let messages = settled.messages();
     let failed = |(_, o): &(String, Outcome)| matches!(o, Outcome::Failed(_));
     if !messages.is_empty() && (settled.cores.iter().any(failed) || first_time(&seen)) {
-        let mut notices = NOTICES.lock().unwrap_or_else(PoisonError::into_inner);
-        for m in messages {
-            if !notices.contains(&m) {
-                notices.push(m);
-            }
-        }
+        notify(messages);
     }
     settled
 }

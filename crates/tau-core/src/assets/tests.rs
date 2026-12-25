@@ -663,3 +663,89 @@ fn preset_install_on_a_card_verifies_and_keeps_the_themes() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// `splash_bar`, `bg_bottom` and the accent, from Tau Alpha's `tools/tau_assets.py` (`card_accent`, commit `77e7e9a7`).
+#[test]
+fn the_accent_of_tau_0_9_is_the_references() {
+    for (bar, background, accent) in [
+        (0xedf1, 0x4ae0, 0xee32),
+        (0xaf65, 0xa8b8, 0xcf8e),
+        (0x573a, 0x52af, 0x573a),
+        (0x19c8, 0x2606, 0x19c8),
+        (0x934e, 0xd171, 0xffff),
+        (0x6e51, 0xa8ac, 0xa6f6),
+        (0x0683, 0xbfc9, 0x03c2),
+        (0x0bda, 0x3808, 0x245b),
+        (0x6335, 0x0148, 0x8457),
+        (0x097f, 0x66a4, 0x095c),
+        (0xcb06, 0x4ac3, 0xedf5),
+        (0x1c49, 0x8888, 0x8613),
+        (0xcbca, 0x1dc5, 0x4964),
+        (0xb1d7, 0xe359, 0x50ca),
+        (0x6058, 0xa01b, 0xeefe),
+        (0x3b6e, 0xe454, 0x2208),
+        (0x2cf2, 0x30e2, 0x2cf2),
+        (0xc6df, 0xb3e4, 0x2105),
+        (0xd3a6, 0xcdf7, 0x7a03),
+        (0x4cab, 0x8083, 0x85d2),
+        (0x5c2a, 0x3a61, 0xa5d3),
+        (0x191c, 0x6e32, 0x191a),
+        (0x0db2, 0x4fb1, 0x0b4a),
+        (0x4972, 0x391a, 0xbdbb),
+    ] {
+        assert_eq!(
+            accent_09(bar, background),
+            accent,
+            "{bar:04x} on {background:04x}"
+        );
+    }
+    // Any number of them, made by the same tool: TAU_ACCENTS=<file of twelve hex digits each>.
+    if let Ok(file) = std::env::var("TAU_ACCENTS") {
+        for v in fs::read_to_string(file).unwrap().split_whitespace() {
+            let n = |i: usize| u16::from_str_radix(&v[i..i + 4], 16).unwrap();
+            assert_eq!(accent_09(n(0), n(4)), n(8), "{v}");
+        }
+    }
+}
+
+#[test]
+fn a_theme_must_read_in_tau_0_8_and_in_tau_0_9() {
+    let good = check_theme(&sunset());
+    for player in ["0.8", "0.9"] {
+        for pol in ["dark", "light"] {
+            assert!(
+                good.checks
+                    .iter()
+                    .any(|c| c.player == player && c.polarity == pol)
+            );
+        }
+    }
+    assert!(good.dark_accent.starts_with('#') && good.light_accent.starts_with('#'));
+    // 0.8 never checks the text on an accent of the theme's own, so only 0.9 refuses this one.
+    let mut t = sunset();
+    let bar = t.dark.colors["splash_bar"].clone();
+    t.dark.colors.insert("on_accent".into(), bar);
+    let r = check_theme(&t);
+    assert!(!r.problems.is_empty());
+    assert!(
+        r.problems.iter().all(|p| p.contains("TAU 0.9")),
+        "{:?}",
+        r.problems
+    );
+    assert!(r.checks.iter().filter(|c| c.player == "0.8").all(|c| c.ok));
+    assert!(pack_assets(&[t]).is_err());
+}
+
+#[test]
+fn the_built_in_names_of_both_players_are_taken() {
+    for name in ["OCEAN", "GREEN", "CLASSIC GB", "SUPREME"] {
+        let mut t = sunset();
+        t.name = name.into();
+        assert!(
+            check_theme(&t)
+                .problems
+                .iter()
+                .any(|p| p.contains("built-in"))
+        );
+    }
+}

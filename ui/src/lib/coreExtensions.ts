@@ -8,6 +8,7 @@ import type { ComponentType } from 'svelte';
 import AppearanceView from './AppearanceView.svelte';
 import CoreMusicPlugin from './CoreMusicPlugin.svelte';
 import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
+import FavoritesView from './FavoritesView.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
@@ -96,6 +97,14 @@ export const CORE_EXTENSIONS: CoreExtension[] = [
       (isHarpMuddCoreContext(ctx) && (ctx.musicFeatures?.harpmudd ?? true)),
     component: CoreMusicPlugin,
     props: (ctx) => ({ ctx }),
+  },
+  {
+    id: 'favorites',
+    label: 'Favorites',
+    scope: 'core',
+    match: (ctx) => isTauCoreContext(ctx) && (ctx.musicFeatures?.playlists ?? true),
+    component: FavoritesView,
+    props: (ctx) => ({ card: ctx.card, coreId: ctx.coreId }),
   },
   {
     id: 'playlists',

@@ -1,4 +1,4 @@
-//! Putting meter preset sets on a card (`<media root>/tau-presets/<meter id>/`): the reviewed plan, the write and the undo.
+//! Putting meter preset sets on a card (`<media root>/tau-presets/<folder of the meter>/`): the reviewed plan, the write and the undo.
 //! The files themselves are `preset_files`. Same shape as every other card write (plan -> review -> confirm -> verify):
 //! the plan lists what is new, changed, unchanged and removed and carries a token; the write refuses a token that is not the
 //! plan's, takes a backup **outside the card**, writes each file next to its place, reads it back, swaps it in keeping the old
@@ -83,14 +83,42 @@ fn presets_dir(media_root: &Path) -> PathBuf {
     media_root.join(DIR)
 }
 
-fn meter_dir(media_root: &Path, meter_id: u16) -> PathBuf {
-    presets_dir(media_root).join(meter_id.to_string())
+/// The folder the Pocket reads for a meter: since TAU 0.7.5 it is named by the first eight digits of the meter's id; before that by the
+/// meter's number, which newer players still read when the other folder is not there. A meter newer than that only has the first.
+fn folder_name(media_root: &Path, meter_id: u16) -> String {
+    let number = meter_id.to_string();
+    let Some(hash) = crate::persist_layout::id_hash_of_number(meter_id) else {
+        return number;
+    };
+    let name = format!("{hash:08x}");
+    let dir = presets_dir(media_root);
+    if dir.join(&name).is_dir() || meter_id > LAST_NUMBERED && !dir.join(&number).is_dir() {
+        name
+    } else {
+        number
+    }
 }
 
-/// The managed files of one meter folder on the card (empty when the folder is not there).
+/// What the files in the meter's folder call the meter: its number, or in the newer folders the low half of its id.
+fn id_in_files(media_root: &Path, meter_id: u16) -> u16 {
+    match crate::persist_layout::id_hash_of_number(meter_id) {
+        Some(hash) if folder_name(media_root, meter_id).len() == 8 => (hash & 0xFFFF) as u16,
+        _ => meter_id,
+    }
+}
+
+/// The last meter that older players read from a numbered folder (SOUND MAP).
+const LAST_NUMBERED: u16 = 18;
+
+fn meter_dir(media_root: &Path, meter_id: u16) -> PathBuf {
+    presets_dir(media_root).join(folder_name(media_root, meter_id))
+}
+
+/// The managed files of one meter folder on the card (empty when the folder is not there), carrying the meter's number.
 pub fn read_folder(media_root: &Path, meter_id: u16) -> Folder {
     let mut out = Folder::new();
     let mut old = Folder::new();
+    let in_files = id_in_files(media_root, meter_id);
     if let Ok(entries) = fs::read_dir(meter_dir(media_root, meter_id)) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -104,7 +132,7 @@ pub fn read_folder(media_root: &Path, meter_id: u16) -> Folder {
                 _ => continue,
             };
             if let Ok(bytes) = sync::read_back_bytes(&e.path()) {
-                target.insert(key, bytes);
+                target.insert(key, preset_files::renumbered(&bytes, in_files, meter_id));
             }
         }
     }
@@ -114,17 +142,16 @@ pub fn read_folder(media_root: &Path, meter_id: u16) -> Folder {
     out
 }
 
-/// The meter ids that have a folder on the card.
-pub fn meters_on_card(media_root: &Path) -> Vec<u16> {
-    let mut v: Vec<u16> = fs::read_dir(presets_dir(media_root))
+/// The folders of meters on the card, whichever way they are named.
+fn meter_folders(media_root: &Path) -> Vec<PathBuf> {
+    fs::read_dir(presets_dir(media_root))
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| e.file_name().to_string_lossy().parse().ok())
-        .collect();
-    v.sort_unstable();
-    v
+        .filter(|e| preset_files::is_meter_folder(&e.file_name().to_string_lossy()))
+        .map(|e| e.path())
+        .collect()
 }
 
 /// Refuses a folder the firmware would refuse: no index, an unreadable index, a listed preset with no file, a file that is not
@@ -190,8 +217,7 @@ fn previous_name(name: &str) -> String {
 
 /// Puts back what an interrupted write left: a `.old` whose file is gone is the file; a `.part` is a half write.
 fn recover(media_root: &Path) -> Result<(), TauError> {
-    for meter in meters_on_card(media_root) {
-        let dir = meter_dir(media_root, meter);
+    for dir in meter_folders(media_root) {
         for e in fs::read_dir(&dir)?.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if let Some(base) = name.strip_suffix(".old") {
@@ -210,15 +236,11 @@ fn recover(media_root: &Path) -> Result<(), TauError> {
 }
 
 fn leftovers(media_root: &Path) -> bool {
-    meters_on_card(media_root).into_iter().any(|m| {
-        fs::read_dir(meter_dir(media_root, m))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|e| {
-                let n = e.file_name().to_string_lossy().into_owned();
-                n.ends_with(".old") || n.ends_with(".part")
-            })
+    meter_folders(media_root).into_iter().any(|dir| {
+        fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.ends_with(".old") || n.ends_with(".part")
+        })
     })
 }
 
@@ -359,7 +381,7 @@ pub fn execute(
         let base = root.join(&fresh.id).join(DIR);
         for (meter, name) in &fresh.backup {
             let old = fs::read(meter_dir(media_root, *meter).join(name))?;
-            let dest = base.join(meter.to_string()).join(name);
+            let dest = base.join(folder_name(media_root, *meter)).join(name);
             fs::create_dir_all(dest.parent().unwrap_or(&base))?;
             sync::write_durable(&dest, &old)?;
             if sync::sha256_bytes(&fs::read(&dest)?) != sync::sha256_bytes(&old) {
@@ -378,16 +400,18 @@ pub fn execute(
         for (&meter, files) in desired {
             let dir = meter_dir(media_root, meter);
             fs::create_dir_all(&dir)?;
+            let in_files = id_in_files(media_root, meter);
+            let raw = |bytes: &[u8]| preset_files::renumbered(bytes, meter, in_files);
             let current = read_folder(media_root, meter);
             // Preset files first, the index last.
             let mut order: Vec<&String> =
                 files.keys().filter(|n| n.as_str() != INDEX_NAME).collect();
             order.extend(files.keys().filter(|n| n.as_str() == INDEX_NAME));
             for name in order {
-                let bytes = &files[name];
-                if current.get(name) == Some(bytes) {
+                if current.get(name) == files.get(name) {
                     continue;
                 }
+                let bytes = &raw(&files[name]);
                 let live = dir.join(name);
                 let temp = dir.join(temp_name(name));
                 sync::write_durable(&temp, bytes)?;
@@ -399,7 +423,7 @@ pub fn execute(
                     ));
                 }
                 match current.get(name) {
-                    Some(old) => undo_steps.push(Undo::Restore(live.clone(), old.clone())),
+                    Some(old) => undo_steps.push(Undo::Restore(live.clone(), raw(old))),
                     None => undo_steps.push(Undo::Remove(live.clone())),
                 }
                 sync::swap_in_file(&temp, &live, &previous_name(name))?;
@@ -413,7 +437,7 @@ pub fn execute(
             }
             for (name, old) in &current {
                 if !files.contains_key(name) {
-                    undo_steps.push(Undo::Restore(dir.join(name), old.clone()));
+                    undo_steps.push(Undo::Restore(dir.join(name), raw(old)));
                     fs::remove_file(dir.join(name))?;
                     removed += 1;
                 }
@@ -438,7 +462,8 @@ pub fn execute(
                 let _ = fs::remove_file(dir.join(format!("._{n}")));
             }
         }
-        let _ = fs::remove_file(presets_dir(media_root).join(format!("._{meter}")));
+        let folder = folder_name(media_root, meter);
+        let _ = fs::remove_file(presets_dir(media_root).join(format!("._{folder}")));
     }
     if let Err(e) = result {
         undo(undo_steps);

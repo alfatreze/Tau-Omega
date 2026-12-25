@@ -15,6 +15,17 @@
 
 use crate::diag::PersistedSetting;
 
+/// Which player reads the words. The layout number did not change with TAU 0.9, but the theme and the accent moved and two settings were
+/// added, so only the core on the card tells the two apart, never the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Player {
+    /// TAU 0.7.5 to 0.8.
+    #[default]
+    Tau08,
+    /// TAU 0.9 and later.
+    Tau09,
+}
+
 pub const WORDS: usize = 32;
 /// Bit 30 of words 1 and 2 marks a word already converted from the legacy layout; no field reaches it, so every reader masks it.
 pub const NEW_MARK: u32 = 1 << 30;
@@ -59,9 +70,11 @@ pub fn word_of(id: u64) -> Option<usize> {
     ID_TO_WORD.iter().find(|(i, _)| *i == id).map(|(_, w)| *w)
 }
 
-/// The seven shipped meters, in table order: the first 32 bits of each id (`id_hash`) and its `params_rev`. Tau Alpha's
+/// Layouts 0 and 1 knew the first seven shipped meters by number; a later one has no number there.
+pub const V1_METERS: usize = 7;
+/// The shipped meters, in table order (the eighth, LYRICS, since TAU 0.9): the first 32 bits of each id (`id_hash`) and its `params_rev`. Tau Alpha's
 /// `fw2/cores/shipped_meter_ids.h`; checked against their golden vectors and against `testdata/meter_bin/v2_seven.bin`.
-pub const SHIPPED_METERS: [(u32, u16); 7] = [
+pub const SHIPPED_METERS: [(u32, u16); 8] = [
     (2_111_700_579, 1),
     (339_397_504, 1),
     (1_953_614_881, 1),
@@ -69,9 +82,10 @@ pub const SHIPPED_METERS: [(u32, u16); 7] = [
     (227_279_827, 1),
     (400_951_158, 1),
     (209_902_064, 1),
+    (1_006_726_837, 1),
 ];
 /// What a person calls the shipped meters, in the same order.
-pub const SHIPPED_NAMES: [&str; 7] = [
+pub const SHIPPED_NAMES: [&str; 8] = [
     "Winamp Bars",
     "Winamp Scope",
     "Chladni",
@@ -79,12 +93,24 @@ pub const SHIPPED_NAMES: [&str; 7] = [
     "VU Master",
     "Waterfall",
     "Sound Map",
+    "Lyrics",
 ];
+
+/// The numbers (`id` in the registry) of the shipped meters, in the same order.
+const SHIPPED_IDS: [u16; 8] = [12, 13, 14, 16, 15, 17, 18, 19];
+
+/// The first 32 bits of a shipped meter's id, by its number in the registry. In hex it names the meter's folder of presets.
+pub fn id_hash_of_number(id: u16) -> Option<u32> {
+    let at = SHIPPED_IDS.iter().position(|n| *n == id)?;
+    Some(SHIPPED_METERS[at].0)
+}
 
 /// The persisted selection (31 bits of `id_hash`) of a layout 0 or 1 meter index; 0 (none: the player falls back to Winamp Bars) for an
 /// index that is not a shipped meter.
 pub fn hash31_of_index(i: usize) -> u32 {
-    SHIPPED_METERS.get(i).map_or(0, |m| m.0 & HASH31)
+    SHIPPED_METERS[..V1_METERS]
+        .get(i)
+        .map_or(0, |m| m.0 & HASH31)
 }
 
 /// The 20-bit key of a tuning record: the low 16 bits of `id_hash` and the low 4 bits of `params_rev`.
@@ -94,7 +120,9 @@ pub fn tune_key(id_hash: u32, params_rev: u16) -> u32 {
 
 /// The tuning key of a shipped meter's table index; `None` for an index that is not a shipped meter.
 pub fn key_of_index(i: usize) -> Option<u32> {
-    SHIPPED_METERS.get(i).map(|m| tune_key(m.0, m.1))
+    SHIPPED_METERS[..V1_METERS]
+        .get(i)
+        .map(|m| tune_key(m.0, m.1))
 }
 
 /// The table index of the shipped meter whose persisted selection (31 bits) is `hash31`.
@@ -166,14 +194,19 @@ fn v1_mpid(m: usize) -> (usize, u32, u32, u32, u32) {
 }
 
 /// Layout 2's fields in the firmware's order.
-pub fn fields() -> Vec<Field> {
+pub fn fields(player: Player) -> Vec<Field> {
+    let new = player == Player::Tau09;
     let mut t = vec![
         f("VOLUME", 2, 0, 7, 0, 100, 94),
         f("REPEAT", 2, 7, 2, 0, 2, 0),
         f("RGMODE", 2, 9, 2, 0, 2, 0),
         f("HALCYON", 2, 11, 5, 0, 30, 0),
-        f("COLOUR", 1, 0, 5, 0, 18, 1),
-        f("THEME", 1, 5, 6, 0, 31, 0),
+        if new {
+            f("COLOUR", 1, 15, 4, 0, 15, 0)
+        } else {
+            f("COLOUR", 1, 0, 5, 0, 18, 1)
+        },
+        f("THEME", 1, if new { 19 } else { 5 }, 6, 0, 31, 0),
         f("POLARITY", 1, 11, 1, 0, 1, 0),
         f("METER_HASH", 5, 0, 31, 0, HASH31, 0),
         f("FONT", 1, 12, 3, 0, 7, 0),
@@ -195,6 +228,10 @@ pub fn fields() -> Vec<Field> {
             0x7FFF_FFFF,
             0,
         ));
+    }
+    if new {
+        t.push(f("XFEED", 2, 16, 2, 0, 3, 0));
+        t.push(f("LANG", 2, 18, 4, 0, 12, 0));
     }
     t.push(f("LAST0", 19, 0, 31, 0, 0x7FFF_FFFF, 0));
     t.push(f("LAST1", 20, 0, 31, 0, 0x7FFF_FFFF, 0));
@@ -274,8 +311,8 @@ pub fn layout(words: &Words) -> Layout {
 }
 
 /// Layout 2: name -> value (a field out of its range reads as its default, like the firmware).
-pub fn unpack(words: &Words) -> Vec<(&'static str, u32)> {
-    fields()
+pub fn unpack(words: &Words, player: Player) -> Vec<(&'static str, u32)> {
+    fields(player)
         .into_iter()
         .map(|fl| {
             let v = (words[fl.word] >> fl.shift) & mask(fl.width);
@@ -304,12 +341,14 @@ fn legacy_value(words: &Words, name: &str) -> u32 {
 /// Values as a legacy register file holds them, as layout 2 fields: the selected meter index becomes `METER_HASH` (0 = none for an index
 /// that is not a shipped meter) and its preset position `METER_PRE_POS`; fields the legacy layout lacks take their default (the old
 /// single tuning is not carried over).
-pub fn legacy_unpack(words: &Words) -> Vec<(&'static str, u32)> {
+pub fn legacy_unpack(words: &Words, player: Player) -> Vec<(&'static str, u32)> {
     let idx = legacy_value(words, "METER") as usize;
-    fields()
+    fields(player)
         .into_iter()
         .map(|fl| {
             let v = match fl.name {
+                // TAU 0.9 starts with its own theme and accent.
+                "COLOUR" | "THEME" if player == Player::Tau09 => fl.default,
                 "VOLUME" | "REPEAT" | "RGMODE" | "HALCYON" | "COLOUR" | "THEME" | "POLARITY"
                 | "FONT" | "LAST0" | "LAST1" => legacy_value(words, fl.name),
                 "METER_HASH" => hash31_of_index(idx),
@@ -329,9 +368,9 @@ pub fn legacy_unpack(words: &Words) -> Vec<(&'static str, u32)> {
 
 /// Merges values into a copy of `words` keeping every other bit (values clamped to the field's range, a missing one taking its default);
 /// sets the converted marks (words 1 and 2 bit 30, word 6 bit 29).
-pub fn pack(words: &Words, values: &[(&str, u32)]) -> Words {
+pub fn pack(words: &Words, values: &[(&str, u32)], player: Player) -> Words {
     let mut w = *words;
-    for fl in fields() {
+    for fl in fields(player) {
         let v = values
             .iter()
             .find(|(n, _)| *n == fl.name)
@@ -356,7 +395,7 @@ fn get(words: &Words, spec: (usize, u32, u32, u32, u32)) -> u32 {
 /// no preset.
 pub fn v1_selection(words: &Words) -> (usize, u32, u32) {
     let idx = get(words, V1_METER) as usize;
-    if idx >= SHIPPED_METERS.len() {
+    if idx >= V1_METERS {
         return (idx, 0, 0);
     }
     (idx, get(words, v1_mpre(idx)), get(words, v1_mpid(idx)))
@@ -510,11 +549,11 @@ fn tune_migrate_slot(w4: &[u32; 4], max_of: Option<MaxOf>) -> [u32; 4] {
 
 /// The 32 words a layout 0 or layout 1 register file becomes (layout 2): what the player writes at its first boot of v0.7.5. `max_of` is
 /// needed only to keep the tunings of layout 1 (without it they are dropped). A file that is already layout 2 or newer is returned as is.
-pub fn migrate(words: &Words, max_of: Option<MaxOf>) -> Words {
+pub fn migrate(words: &Words, max_of: Option<MaxOf>, player: Player) -> Words {
     match version(words) {
         0 => {
-            let vals = legacy_unpack(words);
-            let mut out = pack(&[0; WORDS], &vals);
+            let vals = legacy_unpack(words, player);
+            let mut out = pack(&[0; WORDS], &vals, player);
             let idx = legacy_value(words, "METER");
             out[6] |= idx.min(63) << SCRATCH_SHIFT;
             out
@@ -540,8 +579,8 @@ pub fn migrate(words: &Words, max_of: Option<MaxOf>) -> Words {
 
 /// The same for a file a migration half wrote (the player writes [`WRITE_ORDER`], word 0 last, so the version is still 0 or 1): a word 6
 /// carrying [`MARK6`] is kept and word 5 is rebuilt from the index it keeps; (layout 0) a word 1 or 2 with its mark is kept.
-pub fn migrate_resume(words: &Words, max_of: Option<MaxOf>) -> Words {
-    let mut out = migrate(words, max_of);
+pub fn migrate_resume(words: &Words, max_of: Option<MaxOf>, player: Player) -> Words {
+    let mut out = migrate(words, max_of, player);
     if version(words) == 0 {
         for k in [1, 2] {
             if words[k] & NEW_MARK != 0 {
@@ -605,7 +644,47 @@ fn meter_text(hash31: u32) -> String {
     }
 }
 
+/// The built-in themes of TAU 0.9, in their order; themes made on the Pocket and themes from the card come after them.
+const THEMES_09: [&str; 20] = [
+    "TAU",
+    "GREY",
+    "RED",
+    "ORANGE",
+    "YELLOW",
+    "KIWI",
+    "GREEN",
+    "TEAL",
+    "BLUE",
+    "INDIGO",
+    "GRAPE",
+    "PINK",
+    "BERRY",
+    "GLOW",
+    "DMG",
+    "CLASSIC GB",
+    "CLEAR",
+    "SILVER",
+    "GOLD",
+    "SUPREME",
+];
+const LANGUAGES_09: [&str; 13] = [
+    "English",
+    "Japanese",
+    "Chinese",
+    "French",
+    "German",
+    "Spanish",
+    "Italian",
+    "Portuguese",
+    "Dutch",
+    "Swedish",
+    "Danish",
+    "Norwegian",
+    "Finnish",
+];
+
 fn describe_value(
+    player: Player,
     name: &str,
     v: u32,
     names: PresetNames,
@@ -623,6 +702,38 @@ fn describe_value(
                 .to_string(),
         ),
         "HALCYON" => ("Audio", "Halcyon EQ preset".into(), v.to_string()),
+        "COLOUR" if player == Player::Tau09 => (
+            "Appearance",
+            "Accent".into(),
+            format!("number {} in the theme's list", v + 1),
+        ),
+        "THEME" if player == Player::Tau09 => (
+            "Appearance",
+            "Theme".into(),
+            match THEMES_09.get(v as usize) {
+                Some(name) => (*name).to_string(),
+                None => format!(
+                    "number {} of the themes you added",
+                    v as usize - THEMES_09.len() + 1
+                ),
+            },
+        ),
+        "XFEED" => (
+            "Audio",
+            "Headphone crossfeed".into(),
+            ["off", "light", "medium", "strong"]
+                .get(v as usize)
+                .unwrap_or(&"unknown")
+                .to_string(),
+        ),
+        "LANG" => (
+            "Appearance",
+            "Menu language".into(),
+            LANGUAGES_09
+                .get(v as usize)
+                .unwrap_or(&"unknown")
+                .to_string(),
+        ),
         "COLOUR" => ("Appearance", "Colour index".into(), v.to_string()),
         "THEME" => ("Appearance", "Theme".into(), v.to_string()),
         "POLARITY" => (
@@ -708,24 +819,28 @@ fn describe_value(
     })
 }
 
-/// Decodes a settings file by its own layout. Nothing is guessed: the layout version in word 0 decides.
+/// Decodes a settings file by its own layout, as TAU 0.8 reads it. Nothing is guessed: the layout version in word 0 decides.
 pub fn describe(settings: &[PersistedSetting]) -> LayoutView {
-    describe_with_names(settings, &|_, _| None)
+    describe_with_names(settings, Player::default(), &|_, _| None)
 }
 
-/// As [`describe`], showing the chosen preset by its name when `names` can look it up (by shipped meter slot and preset file id).
-pub fn describe_with_names(settings: &[PersistedSetting], names: PresetNames) -> LayoutView {
+/// As [`describe`], as the given player reads it, showing the chosen preset by its name when `names` can look it up (by shipped meter slot and preset file id).
+pub fn describe_with_names(
+    settings: &[PersistedSetting],
+    player: Player,
+    names: PresetNames,
+) -> LayoutView {
     let w = words_from_settings(settings);
     let lay = layout(&w);
     let mut selected = None;
     let raw: Vec<(String, u32)> = match lay {
-        Layout::Legacy => legacy_unpack(&w)
+        Layout::Legacy => legacy_unpack(&w, player)
             .into_iter()
             .filter(|(n, _)| *n != "LAYOUT")
             .map(|(n, v)| (n.to_string(), v))
             .collect(),
         Layout::V2 => {
-            let vals = unpack(&w);
+            let vals = unpack(&w, player);
             selected = vals
                 .iter()
                 .find(|(n, _)| *n == "METER_HASH")
@@ -733,7 +848,7 @@ pub fn describe_with_names(settings: &[PersistedSetting], names: PresetNames) ->
             vals.into_iter().map(|(n, v)| (n.to_string(), v)).collect()
         }
         Layout::V1 => {
-            let mut out: Vec<(String, u32)> = unpack(&w)
+            let mut out: Vec<(String, u32)> = unpack(&w, player)
                 .into_iter()
                 .filter(|(n, _)| {
                     matches!(
@@ -744,6 +859,8 @@ pub fn describe_with_names(settings: &[PersistedSetting], names: PresetNames) ->
                             | "HALCYON"
                             | "COLOUR"
                             | "THEME"
+                            | "XFEED"
+                            | "LANG"
                             | "POLARITY"
                             | "FONT"
                             | "LAYOUT"
@@ -766,10 +883,10 @@ pub fn describe_with_names(settings: &[PersistedSetting], names: PresetNames) ->
     };
     let values = raw
         .into_iter()
-        .filter_map(|(n, v)| describe_value(&n, v, names, selected))
+        .filter_map(|(n, v)| describe_value(player, &n, v, names, selected))
         .collect();
     let migrated_words = if lay == Layout::Legacy {
-        migrate(&w, None)
+        migrate(&w, None, player)
             .iter()
             .enumerate()
             .filter(|(_, v)| **v != 0)
@@ -796,8 +913,17 @@ mod tests {
             .join("../../testdata/persist_layout")
             .join(name)
     }
+    /// Tau Alpha's vectors for each player.
+    const BOTH: [(Player, &str); 2] = [
+        (Player::Tau08, "golden_vectors.json"),
+        (Player::Tau09, "golden_vectors_0_9.json"),
+    ];
+    const OLD: Player = Player::Tau08;
+    fn vectors(name: &str) -> Value {
+        serde_json::from_slice(&std::fs::read(fixture(name)).unwrap()).unwrap()
+    }
     fn golden() -> Value {
-        serde_json::from_slice(&std::fs::read(fixture("golden_vectors.json")).unwrap()).unwrap()
+        vectors(BOTH[0].1)
     }
     fn words_of(map: &Value) -> Words {
         let mut w = [0u32; WORDS];
@@ -848,75 +974,77 @@ mod tests {
 
     #[test]
     fn the_constants_and_the_field_table_are_the_references() {
-        let g = golden();
-        assert_eq!(
-            u64::from(LAYOUT_VERSION),
-            g["layout_version"].as_u64().unwrap()
-        );
-        let ref_fields = g["fields"].as_array().unwrap();
-        let ours = fields();
-        assert_eq!(ours.len(), ref_fields.len());
-        for (a, b) in ours.iter().zip(ref_fields) {
-            let n = |k: &str| b[k].as_u64().unwrap() as u32;
+        for (player, file) in BOTH {
+            let g = vectors(file);
             assert_eq!(
-                (
-                    a.name,
-                    a.word as u32,
-                    a.shift,
-                    a.width,
-                    a.min,
-                    a.max,
-                    a.default
-                ),
-                (
-                    b["name"].as_str().unwrap(),
-                    n("word"),
-                    n("shift"),
-                    n("width"),
-                    n("min"),
-                    n("max"),
-                    n("default")
-                ),
-                "{}",
-                a.name
+                u64::from(LAYOUT_VERSION),
+                g["layout_version"].as_u64().unwrap()
             );
-        }
-        let order: Vec<usize> = g["write_order"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as usize)
-            .collect();
-        assert_eq!(order, WRITE_ORDER);
-        let marks: Vec<(usize, u32)> = g["marks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| {
+            let ref_fields = g["fields"].as_array().unwrap();
+            let ours = fields(player);
+            assert_eq!(ours.len(), ref_fields.len());
+            for (a, b) in ours.iter().zip(ref_fields) {
+                let n = |k: &str| b[k].as_u64().unwrap() as u32;
+                assert_eq!(
+                    (
+                        a.name,
+                        a.word as u32,
+                        a.shift,
+                        a.width,
+                        a.min,
+                        a.max,
+                        a.default
+                    ),
+                    (
+                        b["name"].as_str().unwrap(),
+                        n("word"),
+                        n("shift"),
+                        n("width"),
+                        n("min"),
+                        n("max"),
+                        n("default")
+                    ),
+                    "{}",
+                    a.name
+                );
+            }
+            let order: Vec<usize> = g["write_order"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as usize)
+                .collect();
+            assert_eq!(order, WRITE_ORDER);
+            let marks: Vec<(usize, u32)> = g["marks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        m[0].as_u64().unwrap() as usize,
+                        m[1].as_u64().unwrap() as u32,
+                    )
+                })
+                .collect();
+            assert_eq!(marks, MARKS);
+            assert_eq!(MARKED_WORDS, [1, 2, 6]);
+            let scratch = &g["scratch"];
+            assert_eq!(
+                (6, u64::from(SCRATCH_SHIFT), u64::from(SCRATCH_WIDTH)),
                 (
-                    m[0].as_u64().unwrap() as usize,
-                    m[1].as_u64().unwrap() as u32,
+                    scratch["word"].as_u64().unwrap(),
+                    scratch["shift"].as_u64().unwrap(),
+                    scratch["width"].as_u64().unwrap()
                 )
-            })
-            .collect();
-        assert_eq!(marks, MARKS);
-        assert_eq!(MARKED_WORDS, [1, 2, 6]);
-        let scratch = &g["scratch"];
-        assert_eq!(
-            (6, u64::from(SCRATCH_SHIFT), u64::from(SCRATCH_WIDTH)),
-            (
-                scratch["word"].as_u64().unwrap(),
-                scratch["shift"].as_u64().unwrap(),
-                scratch["width"].as_u64().unwrap()
-            )
-        );
-        assert_eq!(g["id_to_word"].as_object().unwrap().len(), ID_TO_WORD.len());
-        for (id, word) in g["id_to_word"].as_object().unwrap() {
-            assert_eq!(
-                word_of(id.parse().unwrap()),
-                Some(word.as_u64().unwrap() as usize),
-                "id {id}"
             );
+            assert_eq!(g["id_to_word"].as_object().unwrap().len(), ID_TO_WORD.len());
+            for (id, word) in g["id_to_word"].as_object().unwrap() {
+                assert_eq!(
+                    word_of(id.parse().unwrap()),
+                    Some(word.as_u64().unwrap() as usize),
+                    "id {id}"
+                );
+            }
         }
     }
 
@@ -924,7 +1052,7 @@ mod tests {
     fn the_shipped_meter_table_is_tau_alphas_and_the_meter_bin_vectors() {
         let g = golden();
         let rows = g["shipped_meters"].as_array().unwrap();
-        assert_eq!(rows.len(), SHIPPED_METERS.len());
+        assert_eq!(rows.len(), V1_METERS);
         for (i, r) in rows.iter().enumerate() {
             assert_eq!(r["index"].as_u64().unwrap() as usize, i);
             assert_eq!(
@@ -948,6 +1076,14 @@ mod tests {
             );
         }
         assert_eq!((hash31_of_index(7), key_of_index(7)), (0, None));
+        // TAU 0.9 has the same seven and LYRICS, which the older layouts have no number for.
+        let g = vectors(BOTH[1].1);
+        let rows = g["shipped_meters"].as_array().unwrap();
+        assert_eq!(rows.len(), SHIPPED_METERS.len());
+        for (r, (id_hash, params_rev)) in rows.iter().zip(SHIPPED_METERS) {
+            assert_eq!(r["id_hash"].as_u64(), Some(u64::from(id_hash)));
+            assert_eq!(r["params_rev"].as_u64(), Some(u64::from(params_rev)));
+        }
         // The same seven meters, in the same order, as the meter bin vector (ids, revisions, and names but one).
         let bin = std::fs::read(fixture("../meter_bin/v2_seven.bin")).unwrap();
         let rows = crate::meter_bin::parse(&bin).unwrap().rows;
@@ -969,133 +1105,144 @@ mod tests {
 
     #[test]
     fn every_legacy_vector_migrates_to_the_same_words_and_values() {
-        let g = golden();
-        let cases = g["cases"].as_array().unwrap();
-        assert!(cases.len() >= 38);
-        for c in cases {
-            let legacy = words_of(&c["legacy_words"]);
-            assert_eq!(layout(&legacy), Layout::Legacy, "{}", c["name"]);
-            assert_eq!(
-                migrate(&legacy, None),
-                words_of(&c["migrated_words"]),
-                "{}",
-                c["name"]
-            );
-            let got = legacy_unpack(&legacy);
-            assert_eq!(
-                got.len(),
-                c["values"].as_object().unwrap().len(),
-                "{}",
-                c["name"]
-            );
-            for (name, v) in got {
+        for (player, file) in BOTH {
+            let g = vectors(file);
+            let cases = g["cases"].as_array().unwrap();
+            assert!(cases.len() >= 38);
+            for c in cases {
+                let legacy = words_of(&c["legacy_words"]);
+                assert_eq!(layout(&legacy), Layout::Legacy, "{}", c["name"]);
                 assert_eq!(
-                    u64::from(v),
-                    c["values"][name].as_u64().unwrap(),
-                    "{} {name}",
+                    migrate(&legacy, None, player),
+                    words_of(&c["migrated_words"]),
+                    "{}",
                     c["name"]
                 );
+                let got = legacy_unpack(&legacy, player);
+                assert_eq!(
+                    got.len(),
+                    c["values"].as_object().unwrap().len(),
+                    "{}",
+                    c["name"]
+                );
+                for (name, v) in got {
+                    assert_eq!(
+                        u64::from(v),
+                        c["values"][name].as_u64().unwrap(),
+                        "{} {name}",
+                        c["name"]
+                    );
+                }
             }
         }
     }
 
     #[test]
     fn an_interrupted_legacy_migration_resumes_as_the_reference_says() {
-        for r in golden()["resume"].as_array().unwrap() {
-            let (legacy, half) = (words_of(&r["legacy_words"]), words_of(&r["half_words"]));
-            let resumed = migrate_resume(&half, None);
-            assert_eq!(resumed, words_of(&r["resumed_words"]));
-            let full = migrate(&legacy, None);
-            assert_eq!(
-                resumed == full,
-                r["equals_full_migration"].as_bool().unwrap()
-            );
-            assert_eq!(
-                resume_lost_slots(&resumed, &full),
-                lost(&r["lost_tuning_slots"])
-            );
+        for (player, file) in BOTH {
+            for r in vectors(file)["resume"].as_array().unwrap() {
+                let (legacy, half) = (words_of(&r["legacy_words"]), words_of(&r["half_words"]));
+                let resumed = migrate_resume(&half, None, player);
+                assert_eq!(resumed, words_of(&r["resumed_words"]));
+                let full = migrate(&legacy, None, player);
+                assert_eq!(
+                    resumed == full,
+                    r["equals_full_migration"].as_bool().unwrap()
+                );
+                assert_eq!(
+                    resume_lost_slots(&resumed, &full),
+                    lost(&r["lost_tuning_slots"])
+                );
+            }
         }
     }
 
     #[test]
     fn every_layout_1_vector_migrates_and_keeps_or_drops_its_tunings_as_the_reference_does() {
-        let (g, table) = (golden(), max_table());
-        let max_of = |i: usize| table.get(i).cloned();
-        let cases = g["cases_v1"].as_array().unwrap();
-        assert!(cases.len() >= 31);
-        for c in cases {
-            let w = words_of(&c["v1_words"]);
-            assert_eq!(layout(&w), Layout::V1, "{}", c["name"]);
-            let migrated = migrate(&w, Some(&max_of));
-            assert_eq!(migrated, words_of(&c["migrated_words"]), "{}", c["name"]);
-            let (idx, pos, pid) = v1_selection(&w);
-            let sel = &c["selected"];
-            assert_eq!(
-                (
-                    idx as u64,
-                    u64::from(pos),
-                    u64::from(pid),
-                    u64::from(hash31_of_index(idx))
-                ),
-                (
-                    sel["meter_index"].as_u64().unwrap(),
-                    sel["preset_position"].as_u64().unwrap(),
-                    sel["preset_id_plus_1"].as_u64().unwrap(),
-                    sel["id_hash31"].as_u64().unwrap()
-                ),
-                "{}",
-                c["name"]
-            );
-            let kept: Vec<bool> = slot_words(&migrated).iter().map(tune_v2_valid).collect();
-            let want: Vec<bool> = c["tuning_slots_kept"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|b| b.as_bool().unwrap())
-                .collect();
-            assert_eq!(kept, want, "{}", c["name"]);
-            assert_eq!(layout(&migrated), Layout::V2);
-        }
-        // Without the parameter tables no layout-1 tuning can be re-keyed: every slot is dropped, nothing else changes.
-        let some_tuned = cases
-            .iter()
-            .find(|c| {
-                c["tuning_slots_kept"]
+        for (player, file) in BOTH {
+            let (g, table) = (vectors(file), max_table());
+            let max_of = |i: usize| table.get(i).cloned();
+            let cases = g["cases_v1"].as_array().unwrap();
+            assert!(cases.len() >= 31);
+            for c in cases {
+                let w = words_of(&c["v1_words"]);
+                assert_eq!(layout(&w), Layout::V1, "{}", c["name"]);
+                let migrated = migrate(&w, Some(&max_of), player);
+                assert_eq!(migrated, words_of(&c["migrated_words"]), "{}", c["name"]);
+                let (idx, pos, pid) = v1_selection(&w);
+                let sel = &c["selected"];
+                assert_eq!(
+                    (
+                        idx as u64,
+                        u64::from(pos),
+                        u64::from(pid),
+                        u64::from(hash31_of_index(idx))
+                    ),
+                    (
+                        sel["meter_index"].as_u64().unwrap(),
+                        sel["preset_position"].as_u64().unwrap(),
+                        sel["preset_id_plus_1"].as_u64().unwrap(),
+                        sel["id_hash31"].as_u64().unwrap()
+                    ),
+                    "{}",
+                    c["name"]
+                );
+                let kept: Vec<bool> = slot_words(&migrated).iter().map(tune_v2_valid).collect();
+                let want: Vec<bool> = c["tuning_slots_kept"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|b| b.as_bool().unwrap())
-            })
-            .unwrap();
-        let w = words_of(&some_tuned["v1_words"]);
-        let (with, without) = (migrate(&w, Some(&max_of)), migrate(&w, None));
-        assert!(slot_words(&without).iter().all(|s| *s == [0; 4]));
-        assert!(
-            (0..WORDS)
-                .filter(|k| !TUNE_SLOT_WORDS.iter().flatten().any(|t| t == k))
-                .all(|k| with[k] == without[k])
-        );
+                    .map(|b| b.as_bool().unwrap())
+                    .collect();
+                assert_eq!(kept, want, "{}", c["name"]);
+                assert_eq!(layout(&migrated), Layout::V2);
+            }
+            // Without the parameter tables no layout-1 tuning can be re-keyed: every slot is dropped, nothing else changes.
+            let some_tuned = cases
+                .iter()
+                .find(|c| {
+                    c["tuning_slots_kept"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|b| b.as_bool().unwrap())
+                })
+                .unwrap();
+            let w = words_of(&some_tuned["v1_words"]);
+            let (with, without) = (
+                migrate(&w, Some(&max_of), player),
+                migrate(&w, None, player),
+            );
+            assert!(slot_words(&without).iter().all(|s| *s == [0; 4]));
+            assert!(
+                (0..WORDS)
+                    .filter(|k| !TUNE_SLOT_WORDS.iter().flatten().any(|t| t == k))
+                    .all(|k| with[k] == without[k])
+            );
+        }
     }
 
     #[test]
     fn an_interrupted_layout_1_migration_resumes_as_the_reference_says() {
-        let (g, table) = (golden(), max_table());
-        let max_of = |i: usize| table.get(i).cloned();
-        let all = g["resume_v1"].as_array().unwrap();
-        assert!(all.len() >= 48);
-        for r in all {
-            let (v1, half) = (words_of(&r["v1_words"]), words_of(&r["half_words"]));
-            let resumed = migrate_resume(&half, Some(&max_of));
-            assert_eq!(resumed, words_of(&r["resumed_words"]));
-            let full = migrate(&v1, Some(&max_of));
-            assert_eq!(
-                resumed == full,
-                r["equals_full_migration"].as_bool().unwrap()
-            );
-            assert_eq!(
-                resume_lost_slots(&resumed, &full),
-                lost(&r["lost_tuning_slots"])
-            );
+        for (player, file) in BOTH {
+            let (g, table) = (vectors(file), max_table());
+            let max_of = |i: usize| table.get(i).cloned();
+            let all = g["resume_v1"].as_array().unwrap();
+            assert!(all.len() >= 48);
+            for r in all {
+                let (v1, half) = (words_of(&r["v1_words"]), words_of(&r["half_words"]));
+                let resumed = migrate_resume(&half, Some(&max_of), player);
+                assert_eq!(resumed, words_of(&r["resumed_words"]));
+                let full = migrate(&v1, Some(&max_of), player);
+                assert_eq!(
+                    resumed == full,
+                    r["equals_full_migration"].as_bool().unwrap()
+                );
+                assert_eq!(
+                    resume_lost_slots(&resumed, &full),
+                    lost(&r["lost_tuning_slots"])
+                );
+            }
         }
     }
 
@@ -1117,8 +1264,8 @@ mod tests {
             (layout(&dev181), layout(&dev185), layout(&expected)),
             (Layout::Legacy, Layout::V1, Layout::V2)
         );
-        assert_eq!(migrate(&dev181, None), expected);
-        assert_eq!(migrate(&dev185, Some(&max_of)), expected);
+        assert_eq!(migrate(&dev181, None, OLD), expected);
+        assert_eq!(migrate(&dev185, Some(&max_of), OLD), expected);
         for (tag, input, with) in [
             ("dev181_layout0", &dev181, None),
             ("dev185_layout1", &dev185, Some(&max_of as MaxOf)),
@@ -1128,11 +1275,11 @@ mod tests {
                     "staged/interrupted_{tag}_after_{n}_writes_interact_persist.json"
                 ));
                 assert_eq!(
-                    migrate_resume(&cut, with),
+                    migrate_resume(&cut, with, OLD),
                     expected,
                     "{tag} cut after {n} writes"
                 );
-                assert_eq!(migrate(input, with), expected);
+                assert_eq!(migrate(input, with, OLD), expected);
             }
         }
     }
@@ -1168,7 +1315,7 @@ mod tests {
         w[5] = hash31_of_index(2);
         w[6] = (w[6] & !(0x7F << 4)) | 5 << 4;
         let s2 = from_settings_of(&w, &base);
-        let named = describe_with_names(&s2, &|slot, id| {
+        let named = describe_with_names(&s2, OLD, &|slot, id| {
             (slot == 2 && id == 4).then(|| "AURORA".to_string())
         });
         let row = |v: &LayoutView, l: &str| {
@@ -1190,7 +1337,7 @@ mod tests {
         );
         // A meter that is not one of the seven (added by the user): no name is asked for, the id is shown.
         w[5] = 0x1234_5678;
-        let other = describe_with_names(&from_settings_of(&w, &base), &|_, _| {
+        let other = describe_with_names(&from_settings_of(&w, &base), OLD, &|_, _| {
             panic!("a user meter has no shipped slot")
         });
         assert_eq!(
@@ -1261,9 +1408,10 @@ mod tests {
                 0, 0, 0, 0, 0,
             ],
             None,
+            OLD,
         );
         assert!(MARKS.iter().all(|(k, b)| w[*k] & (1 << b) != 0));
-        let get = |w: &Words, n: &str| unpack(w).into_iter().find(|(m, _)| *m == n).unwrap().1;
+        let get = |w: &Words, n: &str| unpack(w, OLD).into_iter().find(|(m, _)| *m == n).unwrap().1;
         assert_eq!(
             (get(&w, "VOLUME"), get(&w, "METER_HASH")),
             (73, hash31_of_index(6))
@@ -1292,7 +1440,7 @@ mod tests {
         let view = describe(&from_settings_of(&newer, &base));
         assert_eq!((view.layout, view.values.len()), (Layout::Newer, 1));
         assert_eq!(
-            migrate(&words_from_settings(&base), None),
+            migrate(&words_from_settings(&base), None, OLD),
             words_from_settings(&base)
         );
     }
@@ -1311,5 +1459,41 @@ mod tests {
             "a bit flipped in the record is refused"
         );
         assert_eq!(tune_v2_pack(key, 3, &[], &table[2]), [0; 4]);
+    }
+
+    #[test]
+    fn tau_0_9_reads_theme_accent_crossfeed_and_language_and_knows_lyrics() {
+        let base = settings("staged/expected_layout2_from_dev181_layout0_interact_persist.json");
+        let mut w = words_from_settings(&base);
+        // Accent 3 of theme 6, crossfeed medium, German, the LYRICS meter.
+        w[1] |= 2 << 15 | 6 << 19;
+        w[2] |= 2 << 16 | 4 << 18;
+        w[5] = SHIPPED_METERS[7].0 & HASH31;
+        let file = from_settings_of(&w, &base);
+        let show = |player| {
+            let view = describe_with_names(&file, player, &|_, _| None);
+            move |label: &str| {
+                view.values
+                    .iter()
+                    .find(|v| v.label == label)
+                    .map(|v| v.text.clone())
+            }
+        };
+        let new = show(Player::Tau09);
+        for (label, text) in [
+            ("Accent", "number 3 in the theme's list"),
+            ("Theme", "GREEN"),
+            ("Headphone crossfeed", "medium"),
+            ("Menu language", "German"),
+            ("Selected meter", "Lyrics"),
+            ("Volume", "73 of 100"),
+        ] {
+            assert_eq!(new(label).as_deref(), Some(text), "{label}");
+        }
+        assert_eq!(new("Colour index"), None);
+        // The same words, read by the player before it.
+        let old = show(Player::Tau08);
+        assert_eq!(old("Colour index").as_deref(), Some("7"));
+        assert_eq!((old("Accent"), old("Menu language")), (None, None));
     }
 }

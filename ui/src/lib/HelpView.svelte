@@ -34,11 +34,13 @@
       <h2>Music &amp; playlists</h2>
       <p>Cores that look like media players (Tau, or anything that can play your music files) get a large card on the Card screen. Anything else can be promoted with <strong>Set as player</strong>.</p>
       <p><strong>Music</strong> shows the selected card’s music on the right and a folder on this computer on the left. Tick albums (or drag them across) to add them, mark albums on the Pocket to remove, rename or change their cover, then press <strong>Start sync</strong>. Everything you stage sits in <strong>Pending changes</strong> until you confirm.</p>
+      <p><strong>Favorites</strong>, on the page of a TAU core (0.9 or later), shows what you marked and the playlists you made on the Pocket. Changes there are written right away, after a copy is saved on this computer. Put one back under <strong>Earlier copies</strong>.</p>
+      <p>For <strong>lyrics</strong>, put a .lrc or .txt file next to a song, with the same name. It goes along when you sync.</p>
     </article>
 
     <article class="help-card">
       <h2>Safety rules &amp; shortcuts</h2>
-      <p>Every write anywhere on a card goes through <strong>plan → review → confirm</strong> — nothing is copied, moved, or deleted until you have seen what will change and confirmed it. Replaced or removed files are backed up outside the card first.</p>
+      <p>Every write anywhere on a card goes through <strong>plan → review → confirm</strong> — nothing is copied, moved, or deleted until you have seen what will change and confirmed it. The Favorites page is the exception: each click is one small change, and you can undo it. Replaced or removed files are backed up outside the card first.</p>
       <ul>
         <li><code>I</code> toggles the right-hand details sidebar when viewing a core or game.</li>
         <li><code>Escape</code> closes sheets, pickers, and lightboxes.</li>

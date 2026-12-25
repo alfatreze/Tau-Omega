@@ -2,6 +2,7 @@
 // form, plan review and save, against the dev mock (which serves the real registry fixture and keeps a stateful "card").
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/meter-presets-test.cjs
 const { chromium } = require('playwright');
+const { openCoreTab } = require('./core-nav.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.URL || 'http://localhost:5173';
 let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
@@ -10,14 +11,16 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   const p = await b.newPage({ viewport: { width: 1400, height: 1100 } });
   const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.text().includes('unmocked') && errors.push(m.text()));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(1000);
-  await p.locator('nav button', { hasText: 'Meter Lab' }).first().click(); await p.waitForTimeout(1200);
+  // The one-time notices above the page are answered first, so the page is measured as it is from then on.
+  await p.getByRole('button', { name: 'No thanks' }).click();
+  await openCoreTab(p, 'Meter Lab'); await p.waitForTimeout(1200);
   const t = (id) => p.locator(`[data-testid=${id}]`);
   const go = async (name) => { await t(`mp-tab-${name}`).click(); };   // the controls are in tabs: Settings, Presets, Common
   const items = () => p.locator('[data-testid=mp-list] li:not(.mp-default):not(.mp-empty)');
   const names = async () => (await items().locator('.mp-name').allInnerTexts());
 
   assert.equal(await t('mp-no-registry').count(), 0); assert.equal(await t('mp-no-card').count(), 0);
-  assert.equal(await p.locator('.mp-meters button').count(), 7); ok('the meters of the registry are listed (the ones with parameters)');
+  assert.equal(await p.locator('.mp-meters button').count(), 8); ok('the meters of the registry are listed (the ones with parameters)');
   assert.deepEqual(await names(), ['FLUID', 'CLASSIC', 'BOUNCY', 'SLOW FADE', 'SNAPPY']); ok('Winamp Bars lists its five presets from the card, after the built-in DEFAULT');
   assert.equal(await p.locator('[data-testid=mp-list] .mp-default').count(), 1); ok('DEFAULT is shown as built in, not as a file');
   assert.notEqual(await p.locator('[data-testid=mp-list] .mp-default').evaluate((e) => getComputedStyle(e).position), 'sticky'); ok('DEFAULT scrolls with the list and never sits on top of the other presets');
@@ -125,6 +128,8 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.match(await rows.first().innerText(), /Built into the Pocket: always on/); assert.match(await rows.nth(5).innerText(), /Greyed out: It needs a newer Tau/); assert.match(await rows.last().innerText(), /Cannot remember tuned settings/); ok('the built-in meter, a greyed-out meter and a meter that cannot remember tuning are each explained');
   await t('mp-mode-edit').click(); assert.equal(await p.locator('.mp-layout').isVisible(), true); ok('switching back returns to the meter workspace');
   await p.screenshot({ path: process.env.SHOT || '/tmp/meter-presets.png' });
+  await p.locator('.mp-meters button', { hasText: 'LYRICS' }).click(); await go('settings'); await p.getByRole('button', { name: 'New preset from DEFAULT' }).click(); await p.waitForTimeout(300);
+  const align = p.locator('.mp-param', { hasText: /align/i }); assert.equal(await align.count(), 1); assert.match(await align.innerText(), /CENTRE[\s\S]*LEFT/i); ok('the LYRICS meter of TAU 0.9 can be shaped: centred or to the left');
   assert.deepEqual(errors, []); ok('no page errors');
   await b.close(); console.log(`\n${passed} checks passed`);
 })().catch((e) => { console.error('\nFAILED:', e.message); process.exit(1); });

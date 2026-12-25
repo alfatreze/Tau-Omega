@@ -472,7 +472,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   const ap = p.getByRole('region', { name: 'Appearance' });
   assert.equal(await ap.count(), 1); assert.match(await text(ap), /MY THEME/); ok('Appearance opens with a starter theme');
   await p.waitForTimeout(300);
-  assert.match(await text(ap), /passes every readability check/); assert.equal(await ap.getByRole('button', { name: /Save tau-assets/ }).isEnabled(), true); ok('the starter theme passes and can be saved');
+  assert.match(await text(ap), /readable in TAU 0\.9 and in earlier versions/); assert.equal(await ap.getByRole('button', { name: /Save tau-assets/ }).isEnabled(), true); ok('the starter theme passes and can be saved');
   // Install to the card: reviewed first, nothing happens until Install is pressed.
   const inst = ap.getByRole('button', { name: /^Install on / });
   assert.equal(await inst.isEnabled(), true); await inst.click(); await p.waitForTimeout(400);

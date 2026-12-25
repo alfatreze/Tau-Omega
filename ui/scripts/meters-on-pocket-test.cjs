@@ -1,6 +1,7 @@
 // The read-only "Meters on the Pocket" page in its other states: an older Tau that ignores the meter file, a file the Pocket refuses, no meter files.
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/meters-on-pocket-test.cjs   (URL=... to point elsewhere)
 const { chromium } = require('playwright');
+const { openCoreTab } = require('./core-nav.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.URL || 'http://localhost:5173';
 let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
@@ -12,7 +13,7 @@ let passed = 0; const ok = (n) => { passed++; console.log(`ok - ${n}`); };
     p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.text().startsWith('[dev-mock] unmocked') && errors.push(m.text()));
     await p.addInitScript((m) => { globalThis.__meters = m; }, mode);
     await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(900);
-    await p.locator('nav button', { hasText: 'Meter Lab' }).first().click(); await p.waitForTimeout(1000);
+    await openCoreTab(p, 'Meter Lab'); await p.waitForTimeout(1000);
     await p.locator('[data-testid=mp-mode-list]').click(); await p.waitForTimeout(300);
     return p;
   };

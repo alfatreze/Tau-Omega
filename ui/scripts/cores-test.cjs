@@ -199,7 +199,7 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await p.locator('.ov-card', { hasText: 'TAU' }).first().click(); await p.waitForTimeout(300);
   await p.locator('.pv-open', { hasText: /omega/i }).click(); await p.waitForTimeout(900);
   const tauTabs = (await p.getByRole('tablist', { name: 'Core sections' }).getByRole('tab').allInnerTexts()).map((t) => t.replace(/\s*\n.*/g, '').trim());
-  assert.deepEqual(tauTabs.slice(0, 6), ['Music', 'Playlists', 'Meter Lab', 'Halcyon EQ', 'Appearance', 'Files']); ok('Tau core shows Music, Playlists, Meter Lab, Halcyon EQ, and Appearance tabs before Files');
+  assert.deepEqual(tauTabs.slice(0, 7), ['Music', 'Favorites', 'Playlists', 'Meter Lab', 'Halcyon EQ', 'Appearance', 'Files']); ok('Tau core shows Music, Favorites, Playlists, Meter Lab, Halcyon EQ, and Appearance tabs before Files');
   assert.equal(await tab('Music').getAttribute('aria-selected'), 'true'); ok('Music is active by default on Tau core');
   await tab('Core').click(); await p.waitForTimeout(300);
   const insText = await panel().innerText();

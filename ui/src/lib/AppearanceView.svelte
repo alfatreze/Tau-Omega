@@ -26,6 +26,7 @@
   $: theme = themes[current];
   $: pol = theme[polarity];
   $: snapped = report ? (polarity === 'dark' ? report.dark_snapped : report.light_snapped) : {};
+  $: accent = (report && (polarity === 'dark' ? report.dark_accent : report.light_accent)) || pol.colors.splash_bar;
   $: checks = report ? report.checks.filter((c) => c.polarity === polarity) : [];
   $: bad = report ? report.problems.length : 0;
 
@@ -156,7 +157,7 @@
       />
       <label class="ap-field">Background brightness: {pol.bg_luma}
         <input type="range" min="20" max="235" value={pol.bg_luma} on:input={(e) => setLuma(+e.currentTarget.value)} />
-        <span class="muted">How bright the tinted background is (20 to 235).</span>
+        <span class="muted">How bright the gradient behind the screen is up to TAU 0.8 (20 to 235). TAU 0.9 does not use it.</span>
       </label>
       {#each ROLE_GROUPS as group}
         <fieldset>
@@ -177,22 +178,23 @@
         <div class="ap-card" style="background:{snapped.surface ?? pol.colors.surface}; color:{snapped.text_primary ?? pol.colors.text_primary}">
           <b>Now playing</b>
           <span style="color:{snapped.text_secondary ?? pol.colors.text_secondary}">Artist · Album</span>
-          <i style="background:{snapped.surface_track ?? pol.colors.surface_track}"><u style="background:{snapped.ok ?? pol.colors.ok}"></u></i>
+          <i style="background:{snapped.surface_track ?? pol.colors.surface_track}"><u style="background:{accent}"></u></i>
+          <em style="background:{accent}; color:{snapped.on_accent ?? pol.colors.on_accent}">Selected row</em>
           <small style="color:{snapped.faint ?? pol.colors.faint}">track-01.flac</small>
         </div>
-        <div class="ap-chrome" style="background:{snapped.chrome ?? pol.colors.chrome}; color:{snapped.text_secondary ?? pol.colors.text_secondary}">B BACK</div>
+        <div class="ap-chrome" style="background:{snapped.surface ?? pol.colors.surface}; color:{snapped.text_primary ?? pol.colors.text_primary}"><b style="color:{accent}">LIBRARY</b> <span style="color:{snapped.text_secondary ?? pol.colors.text_secondary}">QUEUE</span> B BACK</div>
       </div>
-      <p class="muted">A rough sketch with the real colours, not the real layout. The accent colour is chosen on the Pocket.</p>
+      <p class="muted">A rough sketch of TAU 0.9 with the real colours, not the real layout. The accent is made from “Accent and splash bar” so that it stays readable. Up to TAU 0.8 the background is a gradient, and the accent is the one chosen on the Pocket.</p>
 
       <h3>Readability</h3>
-      {#if report && !report.problems.length}<p class="ap-ok" role="status">This theme passes every readability check, so it can be saved.</p>{/if}
+      {#if report && !report.problems.length}<p class="ap-ok" role="status">This theme is readable in TAU 0.9 and in earlier versions, so it can be saved.</p>{/if}
       {#if report && report.problems.length}
         <ul class="ap-problems" role="alert">{#each report.problems as p}<li>{p}</li>{/each}</ul>
       {/if}
       <table>
         <caption class="sr-only">Contrast for the {polarity} version</caption>
-        <thead><tr><th>Check</th><th>Ratio</th><th>Needs</th><th></th></tr></thead>
-        <tbody>{#each checks as c}<tr class:low={!c.ok}><td>{label(c)}</td><td>{ratio(c.worst)}</td><td>{c.needed}</td><td>{c.ok ? 'OK' : 'Too faint'}</td></tr>{/each}</tbody>
+        <thead><tr><th>Check</th><th>TAU</th><th>Ratio</th><th>Needs</th><th></th></tr></thead>
+        <tbody>{#each checks as c}<tr class:low={!c.ok}><td>{label(c)}</td><td>{c.player === '0.9' ? '0.9' : 'to 0.8'}</td><td>{ratio(c.worst)}</td><td>{c.needed}</td><td>{c.ok ? 'OK' : 'Too faint'}</td></tr>{/each}</tbody>
       </table>
     </aside>
   </div>
@@ -244,6 +246,7 @@
   .ap-preview{border:1px solid var(--border);border-radius:10px;padding:14px;display:grid;gap:10px}
   .ap-card{border-radius:8px;padding:10px;display:grid;gap:4px}
   .ap-card i{display:block;height:6px;border-radius:3px;overflow:hidden}.ap-card u{display:block;height:100%;width:40%}
+    .ap-card em{font-style:normal;border-radius:4px;padding:2px 6px;justify-self:start;font-size:12px}
   .ap-chrome{border-radius:6px;padding:6px 10px;font-size:12px}
   .ap-ok{color:var(--accent);margin:0}
   .ap-problems{margin:0;padding-left:18px;color:var(--danger-text)}

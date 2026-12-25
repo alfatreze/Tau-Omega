@@ -31,7 +31,31 @@ pub const MAX_THEMES: usize = 4;
 const MAX_SECTIONS: usize = 8;
 pub const MAX_FILE_BYTES: usize = 65536;
 /// Themes the firmware already has; a file may not reuse their names.
-pub const BUILTIN_NAMES: [&str; 2] = ["TAU", "OCEAN"];
+pub const BUILTIN_NAMES: [&str; 21] = [
+    // Up to TAU 0.8.
+    "TAU",
+    "OCEAN",
+    // TAU 0.9.
+    "GREY",
+    "RED",
+    "ORANGE",
+    "YELLOW",
+    "KIWI",
+    "GREEN",
+    "TEAL",
+    "BLUE",
+    "INDIGO",
+    "GRAPE",
+    "PINK",
+    "BERRY",
+    "GLOW",
+    "DMG",
+    "CLASSIC GB",
+    "CLEAR",
+    "SILVER",
+    "GOLD",
+    "SUPREME",
+];
 mod theme;
 pub use theme::*;
 

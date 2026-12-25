@@ -2,19 +2,20 @@
 // across to the Pocket with the pointer.
 // Usage: (npm run dev &) && NODE_PATH=$(npm root -g) node scripts/library-footer-test.cjs
 const { chromium } = require('playwright');
+const { openCoreTab } = require('./core-nav.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.URL || 'http://localhost:5173';
 let passed = 0;
 const ok = (n) => { passed++; console.log(`ok - ${n}`); };
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+  const p = await b.newPage({ viewport: { width: 1280, height: 1400 } });
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.text().startsWith('[dev-mock] unmocked') && errors.push(m.text()));
   const pc = () => p.getByRole('region', { name: 'This computer' });
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.waitForTimeout(900);
-  await p.getByRole('button', { name: 'Music', exact: true }).click(); await p.waitForTimeout(500);
+  await openCoreTab(p, 'Music'); await p.waitForTimeout(500);
   await p.getByRole('button', { name: 'Choose folder…' }).click(); await p.waitForTimeout(800);
   const foot = pc().locator('.wb-pane-foot');
   const text = await foot.innerText();

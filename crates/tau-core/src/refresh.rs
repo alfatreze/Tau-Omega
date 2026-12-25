@@ -146,6 +146,9 @@ pub struct RefreshPlan {
     /// Cores whose favorites and play counts still belong to an earlier library and will be moved to this one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub favorites_to_move: usize,
+    /// The songs have words that are not in the card's lyrics file yet (TAU 0.9).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub lyrics_to_write: bool,
     /// Why some favorites and play counts will be left as they are (plain sentences).
     #[cfg_attr(feature = "serde", serde(default))]
     pub favorites_notes: Vec<String>,
@@ -764,7 +767,8 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
     // A cue image is several entries of one file: say each thing once.
     findings.dedup_by(|a, b| a.rel == b.rel && a.reason == b.reason);
     let favorites = card::check(media_root);
-    let nothing_to_do = refused.is_none()
+    let lyrics_to_write = refused.is_none() && crate::lyrics::needs_write(media_root);
+    let mut nothing_to_do = refused.is_none()
         && renames.is_empty()
         && playlist_fixes.is_empty()
         && cue_fixes.is_empty()
@@ -774,9 +778,15 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         && before.tracks == Some(would_index as u16)
         && !index_stale
         && favorites.moved() == 0
+        && !lyrics_to_write
         && !findings
             .iter()
             .any(|f| f.skipped && f.reason == Reason::OverCapacity);
+    // Playlists that are new, gone, longer or under another name (names were shorter before 0.6.9).
+    if nothing_to_do && playlists_differ(media_root, &scan.entries, &excluded) {
+        index_stale = true;
+        nothing_to_do = false;
+    }
 
     let mut hasher = Sha256::new();
     hasher.update(media_root.to_string_lossy().as_bytes());
@@ -804,6 +814,7 @@ fn analyse(media_root: &Path) -> Result<Analysis, TauError> {
         nothing_to_do,
         index_stale,
         favorites_to_move: favorites.moved(),
+        lyrics_to_write,
         favorites_notes: favorites.messages(),
     };
     Ok(Analysis {
@@ -835,6 +846,26 @@ fn stored_order_differs(media_root: &Path, fresh: &[u8]) -> bool {
         (Some(a), Some(b)) => a != b,
         _ => false,
     }
+}
+
+/// Whether the card's index lists other playlists than the files on the card give now.
+fn playlists_differ(
+    media_root: &Path,
+    entries: &[crate::Entry],
+    excluded: &BTreeSet<String>,
+) -> bool {
+    let stored = || {
+        let ix = parse(&fs::read(media_root.join(INDEX)).ok()?).ok()?;
+        crate::index_read::playlist_names(&ix).ok()
+    };
+    let fresh = crate::scan::scan_playlists(media_root, entries, &mut Vec::new()).map(|lists| {
+        let listed = |id: &&usize| !excluded.contains(&entries[**id].rel);
+        lists
+            .into_iter()
+            .map(|p| (p.name, p.rel_ids.iter().filter(listed).count()))
+            .collect::<Vec<_>>()
+    });
+    matches!((stored(), fresh), (Some(a), Ok(b)) if a != b)
 }
 
 /// Plans a refresh of the library in `media_root` (`Assets/<platform>/common`). Read-only.
@@ -1456,6 +1487,51 @@ mod tests {
             sync::sha256_bytes(&fs::read(common.join(INDEX)).unwrap()),
             wrong_hash
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_library_with_shorter_playlist_names_is_refreshed_once() {
+        let (root, common) = card("listnames");
+        put(&common, "A/B/01 One.mp3");
+        put(&common, "A/B/02 Two.mp3");
+        let long = "000 NieR Gestalt & RepliCant Original Soundtrack";
+        for name in [long, &"x".repeat(70), &"X".repeat(71)] {
+            fs::write(
+                common.join(format!("{name}.m3u")),
+                "/A/B/02 Two.mp3\n/A/B/01 One.mp3\n",
+            )
+            .unwrap();
+        }
+        let mut scan = scan_dir(&common, true).unwrap();
+        let names: Vec<&str> = scan.playlists.iter().map(|p| p.name.as_str()).collect();
+        assert!(names.contains(&long), "{names:?}");
+        let mut cut: Vec<usize> = names
+            .iter()
+            .filter(|n| n.starts_with(['x', 'X']))
+            .map(|n| n.len())
+            .collect();
+        cut.sort_unstable();
+        assert_eq!(cut, [62, 63], "a repeated name keeps 60 and a number");
+        // As 0.6.8 wrote it.
+        for p in &mut scan.playlists {
+            p.name.truncate(31);
+        }
+        let old = build_index(
+            &scan.entries,
+            &scan.playlists,
+            "/Assets/tau/common/",
+            &mut Vec::new(),
+        )
+        .unwrap();
+        fs::write(common.join(INDEX), old).unwrap();
+        let plan = plan_refresh(&common).unwrap();
+        assert!(plan.index_stale && !plan.nothing_to_do);
+        execute_refresh(&common, &plan, &plan.id, &backups(&root)).unwrap();
+        let ix = parse(fs::read(common.join(INDEX)).unwrap()).unwrap();
+        let stored = crate::index_read::playlist_names(&ix).unwrap();
+        assert!(stored.contains(&(long.to_string(), 2)), "{stored:?}");
+        assert!(plan_refresh(&common).unwrap().nothing_to_do);
         fs::remove_dir_all(root).unwrap();
     }
 

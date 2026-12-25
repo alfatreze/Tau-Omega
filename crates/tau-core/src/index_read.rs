@@ -490,6 +490,16 @@ pub(super) fn walk(ix: &Index) -> Result<(), TauError> {
     }
     Ok(())
 }
+/// The playlists of an index, by name and number of tracks.
+pub(crate) fn playlist_names(ix: &Index) -> Result<Vec<(String, usize)>, TauError> {
+    let at = ix.sections["playlists"].0;
+    (0..usize::from(ix.counts.playlists))
+        .map(|i| {
+            let name = string_at(ix, u32_at(&ix.data, at + i * 8))?;
+            Ok((name, usize::from(u16_at(&ix.data, at + i * 8 + 6))))
+        })
+        .collect()
+}
 pub fn track_path(ix: &Index, id: u16) -> Result<String, TauError> {
     if id >= ix.counts.tracks {
         return Err(TauError::e(ErrorCode::IndexRecordRange, "track id"));

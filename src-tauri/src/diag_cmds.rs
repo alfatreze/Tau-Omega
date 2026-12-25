@@ -158,7 +158,12 @@ pub fn describe_persisted_layout(path: String) -> Result<Option<tau_core::persis
     let settings = tau_core::diag::read_persisted_settings(&path)?;
     let card: std::path::PathBuf = components.iter().take_while(|c| *c != "Settings").collect();
     let namer = preset_namer(&card, core.map(String::as_str).unwrap_or_default());
-    Ok(Some(tau_core::persist_layout::describe_with_names(&settings, &|slot, id| namer(slot, id))))
+    // TAU 0.9 keeps the theme and the accent elsewhere, under the same layout number: the core on the card tells.
+    let player = match core {
+        Some(c) if tau_core::user_state::core_uses_it(&card.join("Cores").join(c)) => tau_core::persist_layout::Player::Tau09,
+        _ => tau_core::persist_layout::Player::Tau08,
+    };
+    Ok(Some(tau_core::persist_layout::describe_with_names(&settings, player, &|slot, id| namer(slot, id))))
 }
 
 /// A lookup from (saved meter slot, preset file id) to the preset's name on this card. The slot is the meter's table slot (`MPRE`/`MPID`
@@ -213,6 +218,17 @@ mod layout_tests {
         let loose = std::env::temp_dir().join("loose_interact_persist.json");
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/persist_layout/dev181_interact_persist.json"), &loose).unwrap();
         assert!(describe_persisted_layout(loose.to_string_lossy().into_owned()).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_core_on_the_card_says_which_player_reads_the_settings() {
+        let path = put("alfatreze.TAU DEV 300");
+        let shown = |label: &str| describe_persisted_layout(path.clone()).unwrap().unwrap().values.iter().any(|v| v.label == label);
+        assert!(shown("Colour index") && !shown("Menu language"));
+        let core = std::path::Path::new(&path).ancestors().nth(5).unwrap().join("Cores/alfatreze.TAU DEV 300");
+        std::fs::create_dir_all(&core).unwrap();
+        std::fs::write(core.join("data.json"), r#"{"data":{"data_slots":[{"id":11,"filename":"tau-user.bin"}]}}"#).unwrap();
+        assert!(!shown("Colour index") && shown("Menu language") && shown("Accent"));
     }
 
     #[test]

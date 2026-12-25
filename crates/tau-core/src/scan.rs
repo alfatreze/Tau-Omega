@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Characters of a playlist's name that the index keeps (what the Pocket shows), and how many of them stay when a number has to
+/// follow because the name is taken. Tau Alpha message 039.
+const PLAYLIST_NAME: usize = 63;
+const PLAYLIST_NAME_STEM: usize = 60;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Entry {
@@ -687,6 +692,21 @@ pub(super) fn collect_files(root: &Path, at: &Path, out: &mut Vec<PathBuf>) -> i
     Ok(())
 }
 
+/// The paths a `.m3u` names, under the media folder: relative to the file's folder, or to the media folder with a leading `/`.
+pub(crate) fn m3u_paths(bytes: &[u8], base: &str) -> Vec<String> {
+    use unicode_normalization::UnicodeNormalization;
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| match line.strip_prefix('/') {
+            Some(rest) => rest.nfc().collect(),
+            None if base.is_empty() => line.nfc().collect(),
+            None => format!("{base}/{line}").nfc().collect(),
+        })
+        .collect()
+}
+
 pub(super) fn scan_playlists(
     common: &Path,
     entries: &[Entry],
@@ -717,18 +737,7 @@ pub(super) fn scan_playlists(
             .replace('\\', "/");
         let mut ids = Vec::new();
         let mut dropped = 0;
-        for line in String::from_utf8_lossy(&fs::read(&file)?)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        {
-            let rel: String = if let Some(rest) = line.strip_prefix('/') {
-                rest.nfc().collect()
-            } else if base.is_empty() {
-                line.nfc().collect()
-            } else {
-                format!("{base}/{line}").nfc().collect()
-            };
+        for rel in m3u_paths(&fs::read(&file)?, &base) {
             if let Some(track_ids) = by_rel.get(&rel) {
                 ids.extend(track_ids.iter().copied());
             } else {
@@ -775,7 +784,7 @@ pub(super) fn scan_playlists(
             ids.truncate(MAX_TRACKS);
         }
         let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-        let mut name = ascii_text(&stem, 31);
+        let mut name = ascii_text(&stem, PLAYLIST_NAME);
         if name.is_empty() || name.eq_ignore_ascii_case("playlist") {
             name = if base.is_empty() {
                 "Playlist".into()
@@ -787,7 +796,7 @@ pub(super) fn scan_playlists(
                         .unwrap()
                         .to_string_lossy()
                         .as_ref(),
-                    31,
+                    PLAYLIST_NAME,
                 )
             };
         }
@@ -798,7 +807,13 @@ pub(super) fn scan_playlists(
         };
         let mut n = 2;
         while used.contains(&name.to_lowercase()) {
-            name = format!("{} {n}", basename.chars().take(28).collect::<String>());
+            name = format!(
+                "{} {n}",
+                basename
+                    .chars()
+                    .take(PLAYLIST_NAME_STEM)
+                    .collect::<String>()
+            );
             n += 1;
         }
         used.insert(name.to_lowercase());
