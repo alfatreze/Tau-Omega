@@ -34,6 +34,8 @@ and from the owner's working rules. They apply to Tau Omega exactly as they appl
    `Memories/` or `Settings/` except in the clearly labelled backup and cleanup tools, which read first and confirm.
    *Owner decision D-049 (2026-12-25):* a confirmed change to a card's music library also moves the player's favorites and play counts
    (`Saves/<platform>/<core>/tau-user.bin`) to the new library: copied to this computer first, only the older half of the file written.
+   *Owner decision D-050 (2026-12-25):* the user may also edit the favorites and playlists in that file, on the Favorites page of the core.
+   Each click is one write without a review step; the copy made just before it can be put back. Nothing else in `Saves/` is edited.
 6. **The five `System/*.bin` cache files** (`core_viewby_platform`, `corelist_cache`, `cores_cache`, `platform_viewby_category`,
    `platforms_cache`) are safe to delete after cores are added or removed so the Pocket rebuilds them. Back them up first.
 7. **macOS metadata:** `._*`, `.DS_Store` and `.fseventsd` are never copied. Files it creates on the card (`._*`) are removed after a

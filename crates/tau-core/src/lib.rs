@@ -70,6 +70,7 @@ pub mod jotego_names;
 pub mod journal;
 pub mod ledger;
 pub mod ledger_host;
+pub mod lyrics;
 pub mod manual_registry;
 pub mod manual_source;
 pub mod marker;

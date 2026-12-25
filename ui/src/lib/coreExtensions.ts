@@ -6,6 +6,7 @@ import type { ComponentType } from 'svelte';
 import AppearanceView from './AppearanceView.svelte';
 import CoreMusicPlugin from './CoreMusicPlugin.svelte';
 import CorePlaylistsPlugin from './CorePlaylistsPlugin.svelte';
+import FavoritesView from './FavoritesView.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
@@ -75,6 +76,7 @@ const VIEW_SCREENS: Record<string, ViewScreen> = {
   ),
   palettes: { component: GbPalettesTab, props: (ctx) => ({ card: ctx.card }) },
   music: { component: CoreMusicPlugin, ownsCorePicker: true, props: (ctx) => ({ ctx }) },
+  favorites: { component: FavoritesView, props: (ctx) => ({ card: ctx.card, coreId: ctx.coreId }) },
   playlists: {
     component: CorePlaylistsPlugin,
     props: (ctx) => ({ mediaRoot: ctx.mediaRoot, embedded: true }),

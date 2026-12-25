@@ -27,6 +27,7 @@ pub(crate) fn manifest() -> PluginManifest {
                 default_tab: true,
                 ..crate::core_view("music", "Music", 10)
             },
+            crate::core_view("favorites", "Favorites", 15),
             crate::core_view("playlists", "Playlists", 20),
             crate::core_view("meters", "Meter Lab", 30),
             crate::core_view("halcyon", "Halcyon EQ", 40),
@@ -37,7 +38,14 @@ pub(crate) fn manifest() -> PluginManifest {
             "Music",
             "music-notes",
             10,
-            &["music", "playlists", "meters", "halcyon", "appearance"],
+            &[
+                "music",
+                "favorites",
+                "playlists",
+                "meters",
+                "halcyon",
+                "appearance",
+            ],
         )],
         fallback: false,
         playlist_limits: Vec::new(),

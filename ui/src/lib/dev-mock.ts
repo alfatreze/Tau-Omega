@@ -1101,6 +1101,29 @@ const jtDrift = () => ({
 });
 
 /** What the engine says of favorites it must not touch. */
+// What a TAU core keeps on the card. localStorage 'tau.mock.favorites' = 'none' (no file yet) or 'damaged' shows those states.
+const favSongs = Array.from({ length: 60 }, (_, i) => ({ title: `Song ${String(i + 1).padStart(2, '0')}`, artist: i < 30 ? 'Charles Mingus' : 'Beyoncé', album: i < 30 ? 'Mingus Ah Um' : 'Lemonade' }));
+const favFile = { seen: 0, favorites: [0, 3, 31] as number[], playlists: [{ name: 'Mine', tracks: [1, null, 40] as (number | null)[] }, { name: 'Running', tracks: [5, 6] as (number | null)[] }], next: 3 };
+const favCopies: { name: string; time: number; favorites: number; playlists: number; was: string }[] = [];
+const favFail = (message: string) => { throw { code: 33, message }; };
+const favMode = () => { try { return localStorage.getItem('tau.mock.favorites') ?? ''; } catch { return ''; } };
+const favProblem = () => favMode() === 'damaged' ? 'The file on the card is damaged. You can put back one of the copies on this computer.' : favMode() === 'none' ? 'Start TAU on the Pocket once and quit it, so that it makes the file for your favorites. Then put the card back in this computer.' : null;
+const favState = (withLibrary: boolean) => JSON.parse(JSON.stringify({ core: 'tau.omega', seen: String(favFile.seen), library: withLibrary ? favSongs : [], favorites: favFile.favorites, plays: [[0, 12], [3, 1]], listened_seconds: 9240, playlists: favFile.playlists, playlists_problem: null, next_number: favFile.next, room: 1500, copies: [...favCopies].reverse() }));
+const favCopy = () => favCopies.push({ name: `copy-${favCopies.length}`, time: 1766600000 + favCopies.length * 60, favorites: favFile.favorites.length, playlists: favFile.playlists.length, was: JSON.stringify(favFile) });
+const favEdit = (e: any) => {
+  const lists = favFile.playlists; const move = (items: unknown[], at: number, to: number) => items.splice(to, 0, items.splice(at, 1)[0]);
+  if (e.name !== undefined && e.name.length > 31) favFail(`The name has ${e.name.length} characters; the Pocket shows at most 31.`);
+  favCopy(); favFile.seen += 1;
+  if (e.op === 'favorite') favFile.favorites = [...new Set(e.on ? [...favFile.favorites, ...e.tracks] : favFile.favorites.filter((t) => !e.tracks.includes(t)))].sort((a: any, b: any) => a - b) as number[];
+  else if (e.op === 'create') { lists.push({ name: e.name, tracks: e.tracks }); favFile.next += 1; }
+  else if (e.op === 'duplicate') { lists.push({ name: e.name, tracks: [...lists[e.list].tracks] }); favFile.next += 1; }
+  else if (e.op === 'rename') lists[e.list].name = e.name;
+  else if (e.op === 'delete') lists.splice(e.list, 1);
+  else if (e.op === 'move_list') move(lists, e.list, e.to);
+  else if (e.op === 'add') lists[e.list].tracks.push(...e.tracks);
+  else if (e.op === 'remove') lists[e.list].tracks = lists[e.list].tracks.filter((_, i) => !e.at.includes(i));
+  else if (e.op === 'move') move(lists[e.list].tracks, e.at, e.to);
+};
 const FAVORITES_NOTE = 'The favorites and play counts of alfatreze.TAU Preview were made by a newer TAU, so they were not moved to this library. Update Tau Omega.';
 const handlers: Record<string, (args: any) => unknown> = {
   get_reports_dir: () => '~/Library/Application Support/Tau Omega/reports',
@@ -1136,6 +1159,12 @@ const handlers: Record<string, (args: any) => unknown> = {
     return result;
   },
   list_library_saved: () => { try { const s = localStorage.getItem('tau.mock.saved'); return s ? JSON.parse(s) : null; } catch { return null; } },
+  favorites_cores: () => [{ core: 'tau.omega', problem: favProblem(), copies: favMode() === 'damaged' && !favCopies.length ? [favCopies[favCopy() - 1]] : favCopies }],
+  favorites_open: () => { const p = favProblem(); if (p) favFail(p); return favState(true); },
+  favorites_change: (a) => { if (a.seen !== String(favFile.seen)) throw { code: 41, message: 'The favorites or the library on the card changed since this page was opened. Nothing was written; open it again.' }; favEdit(a.edit); return favState(false); },
+  favorites_restore: (a) => { const copy = favCopies.find((c) => c.name === a.copy); if (!copy) favFail('That copy is not on this computer any more.'); favCopy(); Object.assign(favFile, JSON.parse(copy!.was), { seen: favFile.seen + 1 }); try { localStorage.removeItem('tau.mock.favorites'); } catch { /* none */ } return favState(false); },
+  favorites_read_m3u: () => ({ name: 'Party', tracks: [2, 4, 8], left_out: 1 }),
+  favorites_write_m3u: (a) => favFile.playlists[a.list as number].tracks.filter((t) => t === null).length,
   scan_media: () => ({ playlists: [{ name: 'Favourites', file: 'Favourites.m3u8', tracks: ['Music/a.mp3'] }], warnings: [] }),
   find_problems: () => [{ kind: 'missing_tag', files: ['Music/x.mp3'], message: 'No artist tag' }],
   check_storage_capacity: (a) => {
@@ -1265,7 +1294,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   execute_cover_files: () => 3,
   plan_library_refresh: () => ({ id: 'rp', media_root: '/x', root_prefix: '/Assets/tau/common/', before: { present: true, valid: true, tracks: 120, root: '/Assets/tau_dev_42/common/', root_matches: false, missing_files: 120 }, media_files: 124, would_index: 122,
     findings: [{ rel: 'Beyoncé/Lemonade/01 Formation.mp3', reason: 'non_ascii_name', message: 'The Pocket cannot open names with accents or other non-ASCII characters; this is renamed to its plain form.', fix: 'Beyonce/Lemonade/01 Formation.mp3', skipped: false }, { rel: 'Misc/voice memo.m4a', reason: 'unsupported_format', message: 'The Pocket plays MP3 and FLAC only, not .m4a; this file is not in the library.', fix: null, skipped: true }],
-    renames: [{ from: 'Beyoncé', to: 'Beyonce' }], playlist_fixes: [{ file: 'All.m3u', lines: 2 }], stubs_to_remove: 3, refused: null, nothing_to_do: false, favorites_to_move: 1, favorites_notes: [FAVORITES_NOTE] }),
+    renames: [{ from: 'Beyoncé', to: 'Beyonce' }], playlist_fixes: [{ file: 'All.m3u', lines: 2 }], stubs_to_remove: 3, refused: null, nothing_to_do: false, favorites_to_move: 1, lyrics_to_write: true, favorites_notes: [FAVORITES_NOTE] }),
   execute_library_refresh: () => { void emit('tau://card-notices', [FAVORITES_NOTE]); return { backup_dir: '/backups/refresh-rp', renamed: 1, playlists_rewritten: 1, stubs_removed: 3, before: { present: true, valid: true, tracks: 120, root: '', root_matches: false, missing_files: 120 }, after: { present: true, valid: true, tracks: 122, root: '/Assets/tau/common/', root_matches: true, missing_files: 0 }, index_path: '/x/tau-library.tdb', nothing_to_do: false }; },
   rollback_library_refresh: () => null,
   card_marker_status: () => ({ setting: prefs.card_marker, is_card: true, present: prefs.card_marker === 'on', applies: markerApplies }),
@@ -4001,15 +4030,18 @@ function lumOf(hex: string) {
 function appearanceCheckMock(t: { name: string; dark: any; light: any }) {
   const problems: string[] = []; const checks: any[] = [];
   if (!/^[A-Z0-9 _-]{1,15}$/.test(t.name)) problems.push('The name must be 1 to 15 characters: capital letters, digits, space, _ or - (the Pocket\'s font is capitals only).');
-  if (['TAU', 'OCEAN'].includes(t.name)) problems.push(`“${t.name}” is already a built-in theme; pick another name.`);
+  if (['TAU', 'OCEAN', 'GREEN'].includes(t.name)) problems.push(`“${t.name}” is already a built-in theme; pick another name.`);
   for (const pol of ['dark', 'light'] as const) {
     const c = t[pol].colors;
     for (const [text, back, need] of [['text_primary', 'surface', 4.5], ['text_secondary', 'surface', 3.0]] as const) {
       const a = lumOf(c[text]), b = lumOf(c[back]);
       const worst = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      checks.push({ polarity: pol, text, against: back, worst, needed: need, ok: worst >= need });
+      checks.push({ polarity: pol, text, against: back, worst, needed: need, ok: worst >= need, player: '0.8' });
       if (worst < need) problems.push(`${pol === 'dark' ? 'Dark' : 'Light'}: ${text.replace('_', ' ')} on ${back} is too faint (${worst.toFixed(2)}, needs ${need}).`);
     }
+    const a = lumOf(c.on_accent), b = lumOf(c.splash_bar);
+    const worst = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    checks.push({ polarity: pol, text: 'on_accent', against: 'accent', worst, needed: 4.5, ok: true, player: '0.9' });
   }
-  return { problems, checks, dark_snapped: { ...t.dark.colors }, light_snapped: { ...t.light.colors } };
+  return { problems, checks, dark_snapped: { ...t.dark.colors }, light_snapped: { ...t.light.colors }, dark_accent: t.dark.colors.splash_bar, light_accent: t.light.colors.splash_bar };
 }

@@ -23,6 +23,13 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const DIR: &str = "tau-presets";
+
+/// Whether a folder in [`DIR`] is a meter's: eight hex digits of its id (TAU 0.7.5 and later), or its number.
+pub fn is_meter_folder(name: &str) -> bool {
+    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    (name.len() == 8 && name.bytes().all(hex))
+        || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()))
+}
 pub const INDEX_NAME: &str = "index.tpi";
 pub const MAX_ID: u8 = 126;
 pub const MAX_PRESETS: usize = 127;
@@ -153,6 +160,16 @@ pub fn build_index(meter_id: u16, entries: &[IndexEntry]) -> Result<Vec<u8>, Tau
 }
 
 /// Checks the common header and returns `(ident byte, meter id, body)`; the same refusals as `mp_index_check`/`mp_preset_check`.
+/// The same file for a meter named another way: files in a folder named by the meter's id carry the low half of that id, files in a
+/// numbered folder the number. (The checksum does not cover this field.) A file for any other meter is returned as it is.
+pub fn renumbered(bytes: &[u8], from: u16, to: u16) -> Vec<u8> {
+    let mut v = bytes.to_vec();
+    if v.get(6..8) == Some(from.to_le_bytes().as_slice()) {
+        v[6..8].copy_from_slice(&to.to_le_bytes());
+    }
+    v
+}
+
 fn split<'a>(data: &'a [u8], magic: &[u8; 4], what: &str) -> Result<(u8, u16, &'a [u8]), TauError> {
     if data.len() < 14 || &data[..4] != magic {
         return Err(bad(format!("not a {what} file")));

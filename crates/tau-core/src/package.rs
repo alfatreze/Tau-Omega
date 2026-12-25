@@ -118,8 +118,7 @@ pub fn kept_for_user(card_root: &Path, path: &str) -> bool {
     assets == "Assets"
         && common == "common"
         && dir == crate::preset_files::DIR
-        && !meter.is_empty()
-        && meter.bytes().all(|b| b.is_ascii_digit())
+        && crate::preset_files::is_meter_folder(meter)
         && card_root
             .join(parts[..5].join("/"))
             .join(crate::preset_files::INDEX_NAME)

@@ -2545,6 +2545,46 @@
     ],
     "default_preset": 0,
     "list_position": 0
+   },
+   {
+    "id": 19,
+    "schema": 1,
+    "key": "lyrics",
+    "name": "LYRICS",
+    "enum": "VIZ_LYRICS",
+    "selectable": true,
+    "retired": false,
+    "cost_class": 2,
+    "caps": [],
+    "needs_hw_spec": false,
+    "params": [
+     {
+      "key": "align",
+      "label": "Align",
+      "type": "enum",
+      "values": [
+       "CENTRE",
+       "LEFT"
+      ],
+      "default": 0
+     }
+    ],
+    "presets": [
+     {
+      "name": "CENTRED",
+      "values": {
+       "align": 0
+      }
+     },
+     {
+      "name": "LEFT",
+      "values": {
+       "align": 1
+      }
+     }
+    ],
+    "default_preset": 0,
+    "list_position": 0
    }
   ]
  },
@@ -2637,6 +2677,10 @@
     "full": true
    },
    "18": {
+    "small": true,
+    "full": true
+   },
+   "19": {
     "small": true,
     "full": true
    }

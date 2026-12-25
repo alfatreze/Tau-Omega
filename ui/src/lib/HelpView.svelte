@@ -34,7 +34,11 @@
       'In the Library, open Collections. Add games by hand, or set rules and let the collection fill itself. Your files do not move.' ] },
     { title: 'Add music', text: [
       'Open a music core, such as Tau, and choose Music. Pick a folder on this computer, tick albums and press Start sync. Your own music files are never changed.',
-      'To have Music in the main menu, go to Settings, Plugins.' ] },
+      'To have Music in the main menu, go to Settings, Plugins.',
+      'For lyrics on TAU 0.9, put a .lrc or .txt file next to a song, with the same name. It goes along when you sync.' ] },
+    { title: 'Change favorites and playlists', text: [
+      'Open TAU (0.9 or later) and choose Favorites. You see what you marked and the playlists you made on the Pocket, and you can change them.',
+      'Each change is written to the card right away, after a copy is saved on this computer. To undo, choose Earlier copies and put one back.' ] },
     { title: 'Remove files and get them back', text: [
       'Library files you remove go to the Trash, under Files & Imports. You can restore them until you empty it.',
       'Files replaced or removed on a card are copied to a backup folder on this computer first. Activity shows where.' ] },

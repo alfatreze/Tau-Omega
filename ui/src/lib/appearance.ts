@@ -7,11 +7,11 @@ export type RoleGroup = { title: string; roles: { key: string; label: string; hi
 
 export const ROLE_GROUPS: RoleGroup[] = [
   { title: 'Background and panels', roles: [
-    { key: 'bg_bottom', label: 'Background (bottom)', hint: 'Bottom of the background gradient. The top comes from the accent colour.' },
-    { key: 'surface', label: 'Panel', hint: 'Cards, rows and menus.' },
+    { key: 'bg_bottom', label: 'Background (bottom)', hint: 'TAU 0.9 fills the screen with it. Up to TAU 0.8 it is the bottom of a gradient.' },
+    { key: 'surface', label: 'Panel', hint: 'Cards, rows and menus. In TAU 0.9 also the bottom bar.' },
     { key: 'surface_track', label: 'Track', hint: 'Unfilled part of sliders and progress bars.' },
     { key: 'base', label: 'Base', hint: 'Behind panels and overlays.' },
-    { key: 'chrome', label: 'Header and action bar', hint: 'Menu headers and the bottom action bar.' },
+    { key: 'chrome', label: 'Header and action bar', hint: 'Only used up to TAU 0.8.' },
   ] },
   { title: 'Text', roles: [
     { key: 'text_primary', label: 'Main text', hint: 'Titles and values. Must be easy to read on every panel and accent.' },
@@ -23,12 +23,12 @@ export const ROLE_GROUPS: RoleGroup[] = [
     { key: 'ok', label: 'OK', hint: 'Pass and good states.' },
     { key: 'warn', label: 'Warning', hint: 'Caution states.' },
     { key: 'danger', label: 'Danger', hint: 'Top of the level meter ladder.' },
-    { key: 'error', label: 'Error', hint: 'Failure text.' },
+    { key: 'error', label: 'Error', hint: 'Failure text. In TAU 0.9 also the clipping mark of the meters.' },
   ] },
   { title: 'Other', roles: [
     { key: 'pill', label: 'Preset pill', hint: 'The small preset tag on the now-playing screen.' },
     { key: 'splash_bg', label: 'Splash background', hint: 'Start-up screen.' },
-    { key: 'splash_bar', label: 'Splash bar', hint: 'Start-up loading bar.' },
+    { key: 'splash_bar', label: 'Accent and splash bar', hint: 'TAU 0.9 makes the accent of the theme from it. Also the start-up loading bar.' },
     { key: 'fs_red', label: 'Fullscreen progress (paused)', hint: 'Fullscreen meter progress line while stopped or paused.' },
     { key: 'fs_track', label: 'Fullscreen track', hint: 'Unplayed part of the fullscreen progress line.' },
   ] },
@@ -49,4 +49,3 @@ export function newTheme(name: string): ThemeInput {
   return { name, dark: { bg_luma: DARK.bg_luma, colors: { ...DARK.colors } }, light: { bg_luma: LIGHT.bg_luma, colors: { ...LIGHT.colors } } };
 }
 export const MAX_THEMES = 4;
-export const BUILTIN_NAMES = ['TAU', 'OCEAN'];

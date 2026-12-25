@@ -8,10 +8,14 @@
 //! against their example files in `testdata/user_state`. What Omega does not know in the file is copied unchanged.
 
 pub mod card;
+pub mod edit;
 
 use crate::{ErrorCode, Index, TF_CUE, TauError, u16_at, u32_at};
 use crc32fast::Hasher;
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 
 /// The Pocket refuses the file at any other size.
 pub const FILE_SIZE: usize = 2 * BANK;
@@ -208,6 +212,16 @@ pub fn track_key(path: &[u8], cue_start: Option<u32>) -> u64 {
         start.to_le_bytes().into_iter().for_each(eat);
     }
     ((h ^ (h >> 48)) & 0xffff_ffff_ffff).max(1)
+}
+
+/// Whether a core (its folder in `Cores`) keeps this file: TAU 0.9 and later. The core's own list of files says so, which also holds
+/// for a test build, whose version number does not.
+pub fn core_uses_it(core_dir: &Path) -> bool {
+    std::fs::read(core_dir.join("data.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|d| d["data"]["data_slots"].as_array().cloned())
+        .is_some_and(|slots| slots.iter().any(|s| s["filename"] == FILE_NAME))
 }
 
 /// The bytes of a name in the index, as the card stores them.
@@ -465,5 +479,7 @@ pub fn rebase(data: &[u8], old_keys: Option<&[u64]>, new_keys: &[u64], new_build
     }
 }
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;

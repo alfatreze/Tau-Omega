@@ -4,6 +4,11 @@ What the Experimental builds have that the newest Stable release (0.6.8) does no
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
+- **Favorites**, a new page for TAU 0.9: see and change your favorites and playlists, and see how often you played each song. A copy is saved on this computer before each change, and you can put one back. Not tried on a Pocket yet.
+- Lyrics for TAU 0.9: put a .lrc or .txt file next to a song, with the same name. On a card you already use, choose Refresh library once.
+- The LYRICS meter of TAU 0.9 in the Meter Lab.
+- The theme editor shows the colors TAU 0.9 will use, and warns when text would be hard to read.
+- Playlist names on the Pocket can have 63 characters. On a card you already use, choose Refresh library once.
 - Favorites and play counts from TAU 0.9 stay with your music when Tau Omega changes the library on your card. A copy is kept on this computer first. Not tried on a Pocket yet.
 - **What belongs on a card:** a new tab on the Card page where you choose the collections, systems and games a card should hold. Tau Omega shows what to add, replace or remove, and changes nothing until you agree. Removals are never ticked for you, and only files Tau Omega sent itself are offered.
 - "Add to a card…" on games, systems and collections in the Library. You can also keep a game off a card for good.
@@ -37,6 +42,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit asks before it sends anything to an online service, and tells you what it sends.
 
 ## Fixed
+- Meter presets now show up on TAU 0.7.5 and later. If you saved presets for such a version before, please make them again.
 - Installing a TAU package, or undoing one, never replaces your saves or your music library.
 - An Experimental build no longer offers an older Stable release as an update when it starts. You can still switch to Stable in Settings.
 - Tau 0.8.0 installs again. Earlier Experimental builds refused it.

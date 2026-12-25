@@ -33,7 +33,7 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
     await p.waitForTimeout(200);
   };
   const place = async (value) => { await openPluginSettings(); await p.getByLabel('Where Tau Music shows').selectOption(value); await p.waitForTimeout(200); };
-  const musicTabs = ['Music', 'Playlists', 'Meter Lab', 'Halcyon EQ', 'Appearance'];
+  const musicTabs = ['Music', 'Favorites', 'Playlists', 'Meter Lab', 'Halcyon EQ', 'Appearance'];
 
   await fresh();
   assert.equal(await entry().count(), 0); ok('by default nothing new is in the main menu');

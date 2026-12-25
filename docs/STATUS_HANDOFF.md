@@ -1,25 +1,28 @@
 # Tau Omega — status handoff
 
-## LATEST (2026-12-25): favorites and play counts follow a rebuilt library (Tau Alpha 038)
-**State.** Built for both channels, committed and **not pushed**: on `main`, and as **0.6.9** on the local branch `release/v0.6.9` (from tag `v0.6.8`,
-worktree `../tau-omega-0.6.9`), with only this change, the version and `docs/RELEASE_NOTES_0.6.9.md`. Not tagged, not published.
+## LATEST (2026-12-25): ready for TAU 0.9 (Tau Alpha 038 to 043)
+**State.** On both channels, committed and not all pushed: `main`, and **0.6.9** on `release/v0.6.9` (worktree `../tau-omega-0.6.9`). On GitHub that
+branch still ends at `6bd2563` (the favorites move only, Verify green). Not tagged, not published.
 
-- `tau-core/src/user_state.rs` (pure) and `user_state/card.rs` (copies, moving, notices); D-049. `user_state` is the same on both branches,
-  except that `main` also has the part for dated save copies.
-- App: `register_store` at start-up, `CardWrite` sends `tau://card-notices`, `CardNotices.svelte`; the Refresh review says what will move.
-- Fixtures: `testdata/user_state` (byte copies, README).
+- **Favorites follow a rebuilt library** (038, D-049): `user_state.rs`, `user_state/card.rs`.
+- **Editing favorites and playlists** (041, 043, D-050): `user_state/edit.rs`, `user_state/card/mine.rs`, `src-tauri/src/favorites_cmds.rs`,
+  `FavoritesView.svelte` (view `favorites` of the Tau manifest), suite `favorites`.
+- **Lyrics** (041, D-051): `lyrics.rs`, written by `card::settle`. **Playlist names** (039): `scan.rs`, 63 characters.
+- **Theme editor** (040): `assets/theme.rs` checks for 0.8 and 0.9. **LYRICS meter** (041, 042): drop `0.9.0-77e7e9a7`.
+- **Settings view for 0.9** (040/R-2): Stable only; `main` has no such view since the Pocket developer tools were split off.
+- **Preset folders** (D-052): an older fault, found on the way.
 
-**Checked:** Tau Alpha's example byte for byte and all track-key vectors; a stop at every write; every path. 108 refreshes over the owner's real earlier
-library (272 songs, stand-in music) gave byte for byte what Tau Alpha's own `tools/user_state.py` gives. TAU 0.9 package (a stand-in made from the real
-0.8.0): installs, updates, goes back and is removed in both versions, and `tau-user.bin` is never touched.
+**Checked:** their thirteen edits, the zeros case, the lyrics file and the move byte for byte; 383 random edits, the lyrics of 120 stand-in songs and a
+move afterwards on a made-up card with the real 0.9.0 trial package, all equal to Tau Alpha's own tools; a stop at every write. All Rust tests and all
+browser suites on both branches (the eight old suites of Stable work again).
 
-**Not checked:** a moved file on a Pocket, a real card, the real 0.9 package, Windows. Eight browser suites of the 0.6.9 branch fail, and fail the same way
-on the untouched `v0.6.8`: they look for the menu entries Music and Meter Lab that release had moved.
+**Not checked:** an edited or moved file, lyrics and presets on a Pocket; a real card; Windows for the new part.
 
-**Hazard:** older Omega versions (0.6.8, and Experimental before this) lose the favorites when they change the library of a card with TAU 0.9.
+**Hazard:** older Omega versions (0.6.8, and Experimental before this) lose the favorites when they change the library of a card with TAU 0.9. The trial
+package is for tests only: never publish it.
 
-**Next (each needs the owner):** push `main`; push and release 0.6.9 (`docs/RELEASING.md`); then tell Tau Alpha the published version (their R-6). Tau Alpha
-039 (playlist names) is unread.
+**Next (each needs the owner):** push `release/v0.6.9` and `main`; release 0.6.9 (`docs/RELEASING.md`) once Verify is green; reply 030 to Tau Alpha, and the
+published version (their A038/R-6; TAU 0.9 will ask for Omega 0.6.9).
 
 
 ## 2026-12-24: a library that remembers, and card profiles

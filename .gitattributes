@@ -8,3 +8,5 @@ testdata/meter_settings/** -text
 testdata/persist_layout/** -text
 testdata/spectrumdeck/** -text
 testdata/user_state/** -text
+testdata/lyrics/** -text
+testdata/preset_files/card_0_9/** -text

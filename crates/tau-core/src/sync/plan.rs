@@ -123,6 +123,23 @@ pub(crate) fn plan_candidates(
             *rel = card;
         }
     }
+    // The lyrics next to a song go with it, under the song's own card name, when a core on the card can show them (TAU 0.9).
+    if crate::lyrics::wanted(&destination) {
+        let mut named: std::collections::BTreeSet<String> = Default::default();
+        let mut words = Vec::new();
+        for (source, relative) in &candidates {
+            if (audio_file(source) || crate::convert::convertible_extension(source))
+                && let Some(file) = crate::lyrics::file_beside(source)
+            {
+                let ext = file.extension().unwrap_or_default().to_ascii_lowercase();
+                let relative = relative.with_extension(ext);
+                if named.insert(relative.to_string_lossy().to_lowercase()) {
+                    words.push((file, relative));
+                }
+            }
+        }
+        candidates.extend(words);
+    }
     let mut origins: std::collections::BTreeMap<String, String> = Default::default();
     candidates.sort_by(|a, b| a.1.cmp(&b.1));
     let mut seen = std::collections::BTreeSet::new();

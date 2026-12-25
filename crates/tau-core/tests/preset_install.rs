@@ -292,3 +292,95 @@ fn a_folder_the_firmware_would_refuse_is_refused_before_anything_is_written() {
     let e = preset_install::plan(&card.dir, &desired(&set, &specs)).unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidMediaRoot);
 }
+
+#[test]
+fn presets_go_to_the_folder_the_pocket_reads() {
+    let (mut set, specs) = lw();
+    let card = Card::new("folder");
+    let presets = card.media.join("tau-presets");
+    // Both folders, as on a card that was updated from TAU 0.7.1: the player reads the one named by the id.
+    install(&card, &desired(&set, &specs), None);
+    assert!(presets.join("16/index.tpi").is_file());
+    fs::create_dir_all(presets.join("58128034")).unwrap();
+    for e in fs::read_dir(presets.join("16")).unwrap().flatten() {
+        let bytes = preset_files::renumbered(&fs::read(e.path()).unwrap(), 16, 0x8034);
+        fs::write(presets.join("58128034").join(e.file_name()), bytes).unwrap();
+    }
+    let old = fs::read(presets.join("16/p0.tpr")).unwrap();
+    set.presets[0].name = "MINE".into();
+    let d = desired(&set, &specs);
+    let backup = card.backup();
+    let report = install(&card, &d, Some(&backup));
+    assert!(report.backup.unwrap().join("58128034/p0.tpr").is_file());
+    let written = fs::read(presets.join("58128034/p0.tpr")).unwrap();
+    assert_eq!(preset_files::parse_preset(&written).unwrap().name, "MINE");
+    assert_eq!(
+        preset_files::parse_preset(&written).unwrap().meter_id,
+        0x8034
+    );
+    assert_eq!(fs::read(presets.join("16/p0.tpr")).unwrap(), old);
+    assert_eq!(preset_install::read_folder(&card.media, 16), d[&16]);
+    // An interrupted write in that folder is found and put back.
+    fs::rename(
+        presets.join("58128034/p0.tpr"),
+        presets.join("58128034/p0.tpr.old"),
+    )
+    .unwrap();
+    assert!(preset_install::plan(&card.media, &d).unwrap().interrupted);
+    install(&card, &d, Some(&backup));
+    assert!(presets.join("58128034/p0.tpr").is_file());
+    let _ = fs::remove_dir_all(backup);
+}
+
+#[test]
+fn lyrics_presets_are_the_players_own_files_in_its_folder() {
+    let reg =
+        MeterRegistry::from_json(&fs::read(root().join("meters_schema.json")).unwrap()).unwrap();
+    let m = reg.find("lyrics").unwrap();
+    let specs = preset_files::param_specs(m).unwrap();
+    let set = preset_files::factory_from_registry(m).unwrap();
+    let card = Card::new("lyrics");
+    install(&card, &desired(&set, &specs), None);
+    let theirs = root().join("card_0_9/tau-presets/3c016eb5");
+    let ours = card.media.join("tau-presets/3c016eb5");
+    for e in fs::read_dir(theirs).unwrap().flatten() {
+        assert_eq!(
+            fs::read(e.path()).unwrap(),
+            fs::read(ours.join(e.file_name())).unwrap()
+        );
+    }
+    assert_eq!(fs::read_dir(ours).unwrap().count(), 3);
+    // A preset of one's own, aligned left.
+    let mut mine = set.clone();
+    mine.presets.push(preset_files::SetPreset {
+        id: 2,
+        name: "SIDE".into(),
+        ..set.presets[1].clone()
+    });
+    install(&card, &desired(&mine, &specs), Some(&card.backup()));
+    let back =
+        PresetSet::from_card_files(19, &preset_install::read_folder(&card.media, 19), &specs)
+            .unwrap();
+    assert_eq!(
+        (back.presets.len(), back.presets[2].name.as_str()),
+        (3, "SIDE")
+    );
+    assert_eq!(back.presets[2].values, set.presets[1].values);
+}
+
+#[test]
+fn the_folder_names_are_the_ids_of_the_shipped_meters() {
+    use tau_core::preset_install::SHIPPED_METERS;
+    let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let bin = std::fs::read(fixtures.join("meter_bin/v2_seven.bin")).unwrap();
+    let rows = tau_core::meter_bin::parse(&bin).unwrap().rows;
+    assert_eq!(rows.len(), 7);
+    for (row, (_, hash)) in rows.iter().zip(SHIPPED_METERS) {
+        assert_eq!(row.id_hash, hash, "{}", row.name);
+    }
+    let lyrics = format!(
+        "preset_files/card_0_9/tau-presets/{:08x}",
+        SHIPPED_METERS[7].1
+    );
+    assert!(fixtures.join(lyrics).is_dir());
+}

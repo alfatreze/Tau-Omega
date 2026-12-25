@@ -3,6 +3,9 @@
 **State 2026-12-24:** Stable is v0.6.8 (release branches from v0.6.4; its features are also on `main`). `main` is 0.7.0 and feeds the
 Experimental channel.
 
+**First, 2026-12-25: ready for TAU 0.9 (Tau Alpha 038 to 043).** Built on both channels: favorites and playlists (kept and edited), lyrics, playlist names,
+themes, settings, the LYRICS meter. Owed: release 0.6.9, which TAU 0.9 waits for, and a try on a Pocket.
+
 **Order of work from 2026-12-24, second plan (owner-approved): a library that remembers, and card profiles.**
 
 1. **Rescans reuse what is known** (D-045). Built 2026-12-24: 50,000 unchanged files in 0.6 s on the owner's Mac, 6 to 8 s before.

@@ -19,6 +19,13 @@ Read from Tau Alpha branch `rtl-0.9`, commit `3b1f174b` (TAU 0.9, not released):
 move, and the 48-bit track key. Checked by `testdata/user_state` (their example files and vectors). **Look again when 0.9 is released**, and when the version goes up:
 Omega then leaves the file alone and says so.
 
+Read again on 2026-12-25 at `168e74dc` (messages 039 to 043), and relied on since then:
+- `tau-user.bin` editing rules (sections 6, 10, 12): `testdata/user_state/edits` (thirteen edits, byte for byte).
+- `tau-lyrics.bin`: `testdata/lyrics`. Playlist names of the library: 63 characters.
+- Themes in 0.9 (accent made from the theme's accent word, contrast checks): `assets/theme.rs`, vectors of their tool.
+- LYRICS meter, id 19, setting `align`: `testdata/preset_files`, lab drop `vendor/tau-lab/0.9.0-77e7e9a7`.
+- Preset folders since 0.7.5: named by the meter's id (`preset_install::SHIPPED_METERS`).
+
 ## Re-check against v0.6.0-alpha.1 (2026-10-02)
 
 Checked tau-alpha tag `v0.6.0-alpha.1` (`273b67b`) and its `main`. **Docs and shipped files only; nothing yet re-verified against a file captured from a card.**

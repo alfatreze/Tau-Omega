@@ -37,6 +37,14 @@
         "on_platform_page": false
       },
       {
+        "id": "favorites",
+        "label": "Favorites",
+        "needs": "matching_core",
+        "order": 15,
+        "default_tab": false,
+        "on_platform_page": false
+      },
+      {
         "id": "playlists",
         "label": "Playlists",
         "needs": "matching_core",
@@ -77,6 +85,7 @@
         "order": 10,
         "views": [
           "music",
+          "favorites",
           "playlists",
           "meters",
           "halcyon",

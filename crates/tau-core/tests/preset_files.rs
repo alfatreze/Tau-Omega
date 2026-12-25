@@ -284,9 +284,18 @@ fn kept_for_user_only_matches_a_meter_folder_with_an_index() {
         "Assets/tau/common/other/16/p0.tpr",
         "Cores/alfatreze.TAU/core.json",
         "Assets/tau/common/tau-presets/abc/p0.tpr",
+        "Assets/tau/common/tau-presets/58128034/p0.tpr",
     ] {
         assert!(!kept_for_user(&dir, other), "{other}");
     }
+    // The folder names since TAU 0.7.5.
+    let hashed = dir.join("Assets/tau/common/tau-presets/58128034");
+    fs::create_dir_all(&hashed).unwrap();
+    fs::write(hashed.join("index.tpi"), b"x").unwrap();
+    assert!(kept_for_user(
+        &dir,
+        "Assets/tau/common/tau-presets/58128034/p0.tpr"
+    ));
     let _ = fs::remove_dir_all(&dir);
 }
 

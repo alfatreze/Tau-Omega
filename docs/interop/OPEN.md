@@ -38,7 +38,7 @@ Tau Alpha keeps `LEDGER.md` in their repository; this is Omega's own list of **w
 - **A030/R-1, A031/R-1, A034/R-1: DONE** (`to-alpha/027`): category accepted both ways, layout-2 mirror agrees with every golden case, the seven test-sheet cases pass. Not done: composing a bin and installing a package (A034's rest).
 - **O027/Q-1: ANSWERED** (Tau Alpha `035`, D-M31: `min_omega` is the first Omega that knows the release's layout; v0.7.5's asset is not changed yet). **Omega 0.6.1 is published (2026-11-23) and Tau Alpha was told (`to-alpha/028`):** the republish decision for v0.7.5's `min_omega` is theirs. Still ours: the composer and package install (A034's remaining checks).
 
-- **A038/R-1 to R-5: built 2026-12-25** (D-049), on `main` and on `release/v0.6.9`, not pushed. **A038/R-6 is owed:** tell them the first published Stable that has it (planned: 0.6.9); TAU 0.9 waits for it in `min_omega`.
+- **A038/R-1 to R-5, A039/R-1, A040/R-1 and R-2, A041/R-1 and R-3 to R-5, A042, A043: built 2026-12-25** (D-049 to D-052) on `main` and `release/v0.6.9`; A040/R-2 on Stable only. The answer is `to-alpha/030`. **A038/R-6 is owed:** tell them when 0.6.9 is published; TAU 0.9 waits for it in `min_omega`.
 
 ## Closed since the last list
 R-011 (`required` rule, aligned), Q-010 (no CARDWRITE run), D-007 (lab drop approved and pinned), Q-016 (sandbox `allow-scripts` only), Q-020 (8 slots), Q-022 (`METR` replaces the whole set), F-009b (real-card rehearsal).

@@ -170,8 +170,8 @@ export type SyncView = {
 // ---- Appearance (theme file) ----------------------------------------------------------------------
 export type PolarityInput = { bg_luma: number; colors: Record<string, string> };
 export type ThemeInput = { name: string; dark: PolarityInput; light: PolarityInput };
-export type ContrastCheck = { polarity: 'dark' | 'light'; text: string; against: string; worst: number; needed: number; ok: boolean };
-export type ThemeReport = { problems: string[]; checks: ContrastCheck[]; dark_snapped: Record<string, string>; light_snapped: Record<string, string> };
+export type ContrastCheck = { polarity: 'dark' | 'light'; text: string; against: string; worst: number; needed: number; ok: boolean; player?: string };
+export type ThemeReport = { problems: string[]; checks: ContrastCheck[]; dark_snapped: Record<string, string>; light_snapped: Record<string, string>; dark_accent?: string; light_accent?: string };
 export type ExistingAssets = { bytes: number; sha256: string; themes: string[]; other_sections: string[]; readable: boolean };
 export type ThemeFileReader = { core_id: string; version: string; declares_slot: boolean };
 export type AssetsInstallPlan = { id: string; destination: string; bytes: number; sha256: string; themes: string[]; presets: string[]; existing: ExistingAssets | null; readers: ThemeFileReader[]; interrupted_install: boolean; warnings: string[] };
@@ -214,7 +214,7 @@ export type RefreshReason = 'unsupported_format' | 'non_ascii_name' | 'name_coll
 export type RefreshFinding = { rel: string; reason: RefreshReason; message: string; fix: string | null; skipped: boolean };
 export type IndexState = { present: boolean; valid: boolean; tracks: number | null; root: string | null; root_matches: boolean; missing_files: number; albums_without_cover_file: number; format_version?: number; cue_tracks?: number };
 export type CoverFilePlan = { id: string; albums: number; have_cover_file: number; items: { source_folder: string; destination: string; cover_source: string; from_embedded: boolean }[]; no_picture: string[] };
-export type RefreshPlan = { id: string; media_root: string; root_prefix: string; before: IndexState; media_files: number; would_index: number; findings: RefreshFinding[]; renames: { from: string; to: string }[]; playlist_fixes: { file: string; lines: number }[]; cue_fixes?: { file: string; lines: number }[]; stubs_to_remove: number; refused: string | null; nothing_to_do: boolean; favorites_to_move?: number; favorites_notes?: string[] };
+export type RefreshPlan = { id: string; media_root: string; root_prefix: string; before: IndexState; media_files: number; would_index: number; findings: RefreshFinding[]; renames: { from: string; to: string }[]; playlist_fixes: { file: string; lines: number }[]; cue_fixes?: { file: string; lines: number }[]; stubs_to_remove: number; refused: string | null; nothing_to_do: boolean; favorites_to_move?: number; lyrics_to_write?: boolean; favorites_notes?: string[] };
 export type RefreshReport = { backup_dir: string; renamed: number; playlists_rewritten: number; stubs_removed: number; before: IndexState; after: IndexState; index_path: string; nothing_to_do: boolean };
 
 /** The Spotlight setting and whether the card holding a path has the `.metadata_never_index` marker. */
@@ -675,3 +675,23 @@ export interface NeededFile {
   filename: string; folder_rel: string; platform: string; platform_name: string; slot: string; cores: string[];
   core_specific: boolean; required: boolean; size_exact: number | null; state: 'present' | 'wrong_size' | 'missing';
 }
+
+export type FavoritesTrack = { title: string; artist: string; album: string };
+/** A copy on this computer; `time` is in seconds since 1970. */
+export type FavoritesBackup = { name: string; time: number; favorites: number; playlists: number };
+/** What a TAU core keeps on the card. Tracks are numbers in `library`, `null` = missing. `library` is empty after a change. */
+export type FavoritesState = {
+  core: string; seen: string; library: FavoritesTrack[]; favorites: number[]; plays: [number, number][]; listened_seconds: number;
+  playlists: { name: string; tracks: (number | null)[] }[]; playlists_problem: string | null; next_number: number; room: number; copies: FavoritesBackup[];
+};
+export type FavoritesCore = { core: string; problem: string | null; copies: FavoritesBackup[] };
+export type FavoritesImport = { name: string; tracks: number[]; left_out: number };
+export type FavoritesEdit =
+  | { op: 'favorite'; tracks: number[]; on: boolean }
+  | { op: 'create'; name: string | null; tracks: number[] }
+  | { op: 'rename' | 'duplicate'; list: number; name: string }
+  | { op: 'delete'; list: number }
+  | { op: 'move_list'; list: number; to: number }
+  | { op: 'add'; list: number; tracks: number[] }
+  | { op: 'remove'; list: number; at: number[] }
+  | { op: 'move'; list: number; at: number; to: number };
