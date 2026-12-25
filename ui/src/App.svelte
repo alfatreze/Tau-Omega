@@ -51,7 +51,7 @@
   import { coresSelection, coresTab, coresTreeStore, findCore, refreshCores } from './lib/coresStore';
   import { cardDevice, loadSystems, syncSystemForCard } from './lib/systemStore';
   import { autoCheckUpdates } from './lib/updatesStore';
-  import { isMusicCoreAllowed, musicFeatures, syncDetectedMusicCores } from './lib/musicFlagsStore';
+  import { isTauAlphaId, isMusicCoreAllowed, musicFeatures, syncDetectedMusicCores } from './lib/musicFlagsStore';
   import type { CorePluginHost } from './lib/coreExtensions';
   import { get } from 'svelte/store';
   let page: 'cards' | 'workbench' | 'compare' | 'settings' | 'playlists' | 'problems' | 'backup' | 'package' | 'meters' | 'appearance' | 'halcyon' | 'diagnostics' | 'marketplace' | 'cores' | 'builds' | 'results' | 'check' | 'builder' | 'feedback' | 'help' = 'cards'; let cores: Core[] = []; let path = ''; let problemsPath = ''; let problems: Problem[] | null = null; let problemsNotice = 'Choose a media root to inspect it for problems.'; let problemsLoading = false; let playlistPath = ''; let playlistResult: MediaScan | null = null; let playlistNotice = 'Choose a media root to inspect playlists.'; let playlistOutput = ''; let selectedPlaylist = ''; let settingsPath = ''; let settings: Setting[] = []; let settingsNotice = 'Choose a persisted settings file to inspect it.';
@@ -111,7 +111,7 @@
   let helpOpen = false;
   function toggleHelp() { helpOpen = !helpOpen; }
   /** True when the open card carries a Tau core that supports Check diagnostics (later: per-core plugin capability). */
-  $: hasTauCore = cores.some((c) => /^(alfatreze\.)?tau($|[ ._])/i.test(c.id));
+  $: hasTauCore = cores.some((c) => isTauAlphaId(c.id));
   // The selected core's media root: what the Library screen lists and writes.
   // What each opened card is plugged in as (the Pocket itself or a reader), for the sidebar icon.
   let connectionKinds: Record<string, ConnectionKind> = {};

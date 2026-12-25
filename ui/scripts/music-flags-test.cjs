@@ -177,6 +177,15 @@ async function openHarpMuddCoreTabs(page) {
 
   assert.deepEqual(errors, [], errors.join(' | '));
   ok('no page errors and no unmocked commands');
+  // The rule that tells a Tau Alpha core from another core whose name starts the same way.
+  const ids = await p.evaluate(async () => {
+    const { isTauAlphaId } = await import('/src/lib/musicFlagsStore.ts');
+    const all = ['alfatreze.TAU', 'alfatreze.TAU DEV 266', 'alfatreze.TAU_DEV_61', 'alfatreze.TAU Preview Diagnostics', 'alfatreze.TAU_DIAGNOSTIC', 'tau.omega', 'tau', 'alfatreze.Tau Gallery', 'alfatreze.Tau Gallery DEV 001', 'alfatreze.Tauros', 'taurus.Engine'];
+    return all.filter(isTauAlphaId);
+  });
+  assert.deepEqual(ids, ['alfatreze.TAU', 'alfatreze.TAU DEV 266', 'alfatreze.TAU_DEV_61', 'alfatreze.TAU Preview Diagnostics', 'alfatreze.TAU_DIAGNOSTIC', 'tau.omega', 'tau']);
+  ok('Tau Gallery is not taken for a Tau music core');
+
 
   await browser.close();
   console.log(`\n${passed} checks passed`);

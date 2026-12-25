@@ -58,7 +58,7 @@ fn source_note(s: &Source) -> String {
     }
 }
 
-/// `tau catalog [--search words] [--category c] [--license yes|no] [--sort name|newest] [--limit n] [--refresh] [--cache dir]`
+/// `tau catalog [--search words] [--category c] [--license yes|no] [--sort name|newest|played|rated] [--limit n] [--refresh] [--cache dir]`
 pub fn catalog(a: &[String], j: bool) -> Result<(), CliError> {
     let (cat, source) = load_catalog(a)?;
     let filter = Filter {
@@ -72,15 +72,42 @@ pub fn catalog(a: &[String], j: bool) -> Result<(), CliError> {
             None => None,
         },
     };
-    let sort = match value(a, "--sort") {
-        Some("name") => Sort::Name,
-        Some("newest") | None => Sort::Newest,
-        Some(_) => return Err("--sort is name or newest".into()),
+    let by = value(a, "--sort").unwrap_or("newest");
+    let sort = match by {
+        "name" => Sort::Name,
+        "newest" | "played" | "rated" => Sort::Newest,
+        _ => return Err("--sort is name, newest, played or rated".into()),
     };
+    // Ratings and player counts are asked for only when they decide the order.
+    let popular = matches!(by, "played" | "rated")
+        .then(|| marketplace::fetch_popularity(&Http, &cache_dir(a), now(), refresh(a)));
+    let of = |c: &CatalogCore| {
+        popular
+            .as_ref()
+            .and_then(|p| p.cores.get(&c.id.to_lowercase()))
+            .copied()
+            .unwrap_or_default()
+    };
+    if popular.as_ref().is_some_and(|p| {
+        if by == "rated" {
+            !p.has_ratings
+        } else {
+            !p.has_players
+        }
+    }) {
+        return Err("The ratings and player counts could not be loaded. Try again later.".into());
+    }
     let limit = value(a, "--limit")
         .map_or(Ok(usize::MAX), str::parse)
         .map_err(|_| CliError::Usage("--limit is a number".into()))?;
-    let found: Vec<&CatalogCore> = cat.search(&filter, sort).into_iter().take(limit).collect();
+    let mut found: Vec<&CatalogCore> = cat.search(&filter, sort);
+    // Both sorts are stable, so cores with the same figure stay newest first.
+    match by {
+        "played" => found.sort_by_key(|c| std::cmp::Reverse(of(c).players)),
+        "rated" => found.sort_by_key(|c| std::cmp::Reverse(of(c).rank)),
+        _ => {}
+    }
+    found.truncate(limit);
     emit(j, &found, || {
         let mut s = format!(
             "{} of {} cores ({})\n",
@@ -90,7 +117,7 @@ pub fn catalog(a: &[String], j: bool) -> Result<(), CliError> {
         );
         for c in &found {
             s += &format!(
-                "{:<34} {:<10} {:<12} {}{}\n",
+                "{:<34} {:<10} {:<12} {}{}{}\n",
                 c.id,
                 c.version,
                 c.release_date,
@@ -99,6 +126,16 @@ pub fn catalog(a: &[String], j: bool) -> Result<(), CliError> {
                     "  needs a licence file"
                 } else {
                     ""
+                },
+                match by {
+                    "played" => format!("  {} players", of(c).players),
+                    "rated" if of(c).ratings > 0 => format!(
+                        "  {}.{} stars from {}",
+                        of(c).rating_tenths / 10,
+                        of(c).rating_tenths % 10,
+                        of(c).ratings
+                    ),
+                    _ => String::new(),
                 }
             );
         }

@@ -144,7 +144,7 @@ pub fn check(
     Ok(Some(check))
 }
 
-/// Every Tau-family core on a card (folder id starts `alfatreze.TAU`, as the storage breakdown groups them), in
+/// Every Tau-family core on a card (as [`tau_core::core_update::is_tau_core`] tells them), in
 /// folder order.
 fn installed_tau_cores(card: &std::path::Path) -> Vec<update::BuildIdentity> {
     let Ok(card) = tau_core::inspect_card(card) else {
@@ -152,7 +152,7 @@ fn installed_tau_cores(card: &std::path::Path) -> Vec<update::BuildIdentity> {
     };
     card.cores
         .iter()
-        .filter(|c| c.id.to_ascii_lowercase().starts_with("alfatreze.tau"))
+        .filter(|c| tau_core::core_update::is_tau_core(&c.id))
         .filter_map(|c| update::installed_identity(&card.root, &c.id))
         .collect()
 }

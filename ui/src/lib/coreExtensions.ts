@@ -12,7 +12,7 @@ import FavoritesView from './FavoritesView.svelte';
 import GbPalettesTab from './GbPalettesTab.svelte';
 import HalcyonView from './HalcyonView.svelte';
 import MetersView from './MetersView.svelte';
-import { isHarpMuddCore, isTauAlphaCore, type MusicFeatures } from './musicFlagsStore';
+import { isHarpMuddCore, isTauAlphaCore, isTauAlphaId, type MusicFeatures } from './musicFlagsStore';
 import type { Core, DeviceKind } from './types';
 
 export type CoreExtensionScope = 'core' | 'both';
@@ -65,8 +65,7 @@ function isTauCoreContext(ctx: CoreExtensionContext): boolean {
   if (ctx.core) return isTauAlphaCore(ctx.core);
   const id = (ctx.coreId || '').toLowerCase();
   return (
-    /^(alfatreze\.)?tau($|[ ._])/i.test(id) ||
-    id.startsWith('tau.') ||
+    isTauAlphaId(id) ||
     ctx.platformIds.includes('tau')
   );
 }

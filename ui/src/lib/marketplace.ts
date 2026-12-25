@@ -1,7 +1,12 @@
 /** Pure helpers for the Marketplace page (kept out of the component so they can be checked on their own). */
-import type { CatalogCore, CoreStatus, CoreStatusKind, MarketSource } from './types';
+import type { CatalogCore, CoreStatus, CoreStatusKind, MarketSource, Popularity } from './types';
 
-export type Sort = 'newest' | 'name';
+export type Sort = 'newest' | 'played' | 'rated' | 'name';
+/** Ratings and player counts by lowercase core id. They are about Analogue Pocket cores only. */
+export type PopularityMap = Record<string, Popularity>;
+export const popularityOf = (c: CatalogCore, map: PopularityMap): Popularity | null => ((c.device ?? 'analogue_pocket') === 'analogue_pocket' ? map[c.id.toLowerCase()] ?? null : null);
+export const stars = (p: Popularity): string => (p.rating_tenths / 10).toFixed(1);
+export const people = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export type Filters = { query: string; category: string; installedOnly: boolean; sort: Sort; source: string };
 
 /** The marketplace sources, in the order they are offered, with the words people see. */
@@ -20,11 +25,12 @@ export function matches(core: CatalogCore, f: Filters): boolean {
     && (!f.source || listedBy(core).includes(f.source));
 }
 
-export function filterCores(cores: CatalogCore[], f: Filters, installed: Set<string>): CatalogCore[] {
+export function filterCores(cores: CatalogCore[], f: Filters, installed: Set<string>, popularity: PopularityMap = {}): CatalogCore[] {
   const out = cores.filter((c) => matches(c, f) && (!f.installedOnly || installed.has(c.id.toLowerCase())));
-  return f.sort === 'name'
-    ? out.sort((a, b) => a.name.localeCompare(b.name))
-    : out.sort((a, b) => b.release_date.localeCompare(a.release_date) || a.name.localeCompare(b.name));
+  if (f.sort === 'name') return out.sort((a, b) => a.name.localeCompare(b.name));
+  // Unknown counts as 0, so those cores come last, newest first. `rank` already weighs the average by the number of votes.
+  const figure = (c: CatalogCore) => (f.sort === 'newest' ? 0 : popularityOf(c, popularity)?.[f.sort === 'played' ? 'players' : 'rank'] ?? 0);
+  return out.sort((a, b) => figure(b) - figure(a) || b.release_date.localeCompare(a.release_date) || a.name.localeCompare(b.name));
 }
 
 /** Cards per category among the other filters (the category itself is ignored so every chip shows what choosing it would give). */

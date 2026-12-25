@@ -128,7 +128,7 @@ pub fn read(card_root: &Path, screenshot_limit: usize) -> Result<DiagReading, Ta
     for core in card
         .cores
         .iter()
-        .filter(|c| c.library_capable || c.id.to_ascii_lowercase().starts_with("alfatreze.tau"))
+        .filter(|c| c.library_capable || crate::core_update::is_tau_core(&c.id))
     {
         let date = fs::read(root.join("Cores").join(&core.id).join("core.json"))
             .ok()

@@ -10,11 +10,11 @@
   import { modal } from './a11y';
   import { errorMessage } from './backend';
   import { platformFallbackArt } from './platformArt';
-  import { gamebubDownloadCore, gamebubExecuteInstall, gamebubPlanInstall, getPrefs, marketplaceArt, marketplaceCatalog, marketplaceCoreUpdates, marketplaceGallery, marketplaceOpenRepo, marketplaceRepoDetails, setPrefs } from './tau-api';
+  import { gamebubDownloadCore, gamebubExecuteInstall, gamebubPlanInstall, getPrefs, marketplaceArt, marketplaceCatalog, marketplaceCoreUpdates, marketplaceGallery, marketplaceOpenRepo, marketplacePopularity, marketplaceRepoDetails, setPrefs } from './tau-api';
   import { activeSystem, setActiveSystem, syncSystemForCard, systemsStore } from './systemStore';
-  import { categoryCounts, filterCores, listedBy, size, sourceLabel, sourceNote, sourcesOf, statusLabel, statusMap, type Filters } from './marketplace';
+  import { categoryCounts, filterCores, listedBy, people, popularityOf, size, sourceLabel, sourceNote, sourcesOf, stars, statusLabel, statusMap, type Filters } from './marketplace';
   import { coreUpdateCount } from './marketStore';
-  import type { CatalogCore, CatalogResult, CoreStatus, DeviceKind, GalleryItem, GameBubDownloaded, GameBubInstallPlan, GameBubInstallReport, MarketplaceDownload, RepoDetails } from './types';
+  import type { CatalogCore, CatalogResult, CoreStatus, DeviceKind, GalleryItem, GameBubDownloaded, GameBubInstallPlan, GameBubInstallReport, MarketplaceDownload, PopularityResult, RepoDetails } from './types';
   /** The card folder currently open (empty when none): used for the installed/update chips and for installing. */
   export let card = '';
   /** Opens an installed core's page in Cores. */
@@ -111,7 +111,14 @@
   $: cores = allCores.filter((c) => coreDevice(c) === $activeSystem);
   $: installed = new Set([...statuses.keys()]);
   $: sources = sourcesOf(cores);
-  $: shown = filterCores(cores, filters, installed);
+  /** Ratings and player counts: they arrive after the list, and the page works without them. */
+  let popularity: PopularityResult | null = null;
+  $: popular = popularity?.cores ?? {};
+  $: canPlayed = !!popularity?.has_players && cores.some((c) => popularityOf(c, popular)?.players);
+  $: canRated = !!popularity?.has_ratings && cores.some((c) => popularityOf(c, popular)?.ratings);
+  $: if (result && ((filters.sort === 'played' && !canPlayed) || (filters.sort === 'rated' && !canRated))) filters.sort = 'newest';
+  $: selectedPopularity = selected ? popularityOf(selected, popular) : null;
+  $: shown = filterCores(cores, filters, installed, popular);
   $: counts = categoryCounts(cores, filters, installed);
   $: note = result ? sourceNote(result.source, result.fetched) : null;
   $: if (result) announce = `${shown.length} of ${cores.length} cores`;
@@ -122,6 +129,10 @@
     try { result = await marketplaceCatalog(force); }
     catch (e) { error = errorMessage(e); }
     finally { loading = false; }
+    if (result) void loadPopularity(force);
+  }
+  async function loadPopularity(force: boolean) {
+    try { popularity = await marketplacePopularity(force); } catch { /* the figures stay as they were */ }
   }
   async function loadStatuses(path: string) {
     if (!path) { statuses = new Map(); return; }
@@ -254,7 +265,7 @@
       <Input bind:el={searchEl} type="search" placeholder="Search by name, author or system   ( / )" bind:value={filters.query} />
     </label>
     <label><span class="sr">Sort</span>
-      <Select bind:value={filters.sort}><option value="newest">Newest release</option><option value="name">Name</option></Select>
+      <Select bind:value={filters.sort}><option value="newest">Newest release</option>{#if canPlayed}<option value="played">Most played</option>{/if}{#if canRated}<option value="rated">Highest rated</option>{/if}<option value="name">Name</option></Select>
     </label>
     {#if sources.length > 1}<label class="mk-default"><span class="sr">Marketplace to check for updates</span><span aria-hidden="true">Updates from</span>
       <Select value={defaultSource} on:change={(e) => setDefaultSource(e.currentTarget.value)} title="The marketplace used when a core is listed by several. A newer version in another one is still offered.">{#each sources as src}<option value={src}>{sourceLabel(src)}</option>{/each}</Select></label>{/if}
@@ -299,14 +310,16 @@
   {:else if result}
     <ul class="mk-grid" aria-busy={loading} aria-label="Cores">
       {#each shown as item (item.id)}
+        {@const pop = popularityOf(item, popular)}
         <li class="mk-card" use:visible={item.id}>
-          <button class="mk-open" on:keydown={cardKey} aria-label={`${item.name}, ${item.category}, version ${item.version || 'unknown'}. Show details`} on:click={() => open(item)}>
+          <button class="mk-open" on:keydown={cardKey} aria-label={`${item.name}, ${item.category}, version ${item.version || 'unknown'}${pop?.ratings ? `, rated ${stars(pop)} out of 5 by ${people(pop.ratings, 'person', 'people')}` : ''}${pop?.players ? `, ${people(pop.players, 'player', 'players')}` : ''}. Show details`} on:click={() => open(item)}>
             <span class="mk-art" class:is-pocket-art={!!art[`Banner:${item.id}`] && $activeSystem !== 'game_bub'} aria-hidden="true">
               <img src={art[`Banner:${item.id}`] || platformFallbackArt(item)} alt="" class:mk-art-gen={!art[`Banner:${item.id}`]} />
             </span>
             <span class="mk-body">
               <strong class="mk-title">{item.name}</strong>
               <small class="mk-sub">{item.manufacturer || item.category}{item.year ? ` · ${item.year}` : ''}</small>
+              {#if pop}<small class="mk-pop" data-testid="mk-pop">{#if pop.ratings}<span><Icon name="star-fill" size={12} /> {stars(pop)} ({pop.ratings.toLocaleString('en-US')})</span>{/if}{#if pop.players}<span>{people(pop.players, 'player', 'players')}</span>{/if}</small>{/if}
               <span class="mk-author">
                 <span class="mk-avatar" aria-hidden="true">{#if art[`Icon:${item.id}`]}<img class="mk-icon" src={art[`Icon:${item.id}`]} alt="" width="28" height="28" />{:else}{item.author.slice(0, 1).toUpperCase()}{/if}</span>
                 <span class="mk-author-name">{item.author}</span>
@@ -459,6 +472,10 @@
 
       <dl class="mk-facts">
         <div><dt>Newest version</dt><dd>{selected.version || 'none published'}{selected.release_date ? ` · ${selected.release_date}` : ''}</dd></div>
+        {#if selectedPopularity}
+          <div data-testid="mk-popularity"><dt>Popularity</dt><dd>{#if selectedPopularity.ratings}{stars(selectedPopularity)} out of 5 from {people(selectedPopularity.ratings, 'rating', 'ratings')}{:else}Not rated yet{/if}{#if selectedPopularity.players}{' · '}{people(selectedPopularity.players, 'player', 'players')} in the last 90 days ({selectedPopularity.share_percent < 1 ? 'less than 1' : selectedPopularity.share_percent}% of those on this system){/if}
+            <small class="mk-popnote">From openFPGA cores, where people rate cores and share what they play. Tau Omega only reads these figures and sends nothing about you.</small></dd></div>
+        {/if}
         <div><dt>Downloads</dt><dd>{#if repoState === 'loading'}<span class="sk mk-sk-inline" aria-label="Loading downloads"></span>{:else if repo?.downloads}{repo.downloads.complete ? '' : 'At least '}{count(repo.downloads.total)} in total{#if repo.downloads.newest_tag}{' · '}{count(repo.downloads.newest)} for {repo.downloads.newest_tag}{/if}{:else}not available{/if}</dd></div>
         {#if repo?.info?.license || selected.license}<div><dt>Licence</dt><dd>{repo?.info?.license || selected.license}</dd></div>{/if}
         <div><dt>Source</dt><dd><a class="mk-link" href={repoUrl(selected)} on:click={openRepo}>{selected.repository.owner}/{selected.repository.name} on GitHub</a>{#if linkError}<span class="err"> {linkError}</span>{/if}</dd></div>
@@ -558,6 +575,8 @@
   .mk-body{display:flex;flex-direction:column;gap:4px;padding:12px 14px 10px}
   .mk-title{font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mk-sub{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mk-pop{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}.mk-pop span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .mk-popnote{display:block;margin-top:2px;font-size:12px;color:var(--text-muted)}
   .mk-author{display:flex;align-items:center;gap:8px;margin-top:6px;min-width:0}
   .mk-avatar{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:7px;background:var(--bg-elevated);color:var(--accent);font-weight:700;font-size:12px;overflow:hidden}
   .mk-author-name{font-size:12.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

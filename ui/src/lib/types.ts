@@ -300,6 +300,10 @@ export type CatalogCore = {
 export type Listing = { source: string; version: string; release_date: string; download_url: string };
 export type InstallOption = { core_id: string; channel: string; diagnostics: boolean; history: ReleaseSummary[] };
 export type MarketSource = 'Network' | 'NotModified' | 'Cache' | { Offline: string };
+/** How liked and used a core is (mirrors `tau_core::popularity`). `ratings` and `players` are 0 when nothing is known; `rating_tenths` 46 is 4.6 stars. */
+export type Popularity = { ratings: number; rating_tenths: number; rank: number; players: number; share_percent: number };
+/** Keyed by lowercase core id. */
+export type PopularityResult = { cores: Record<string, Popularity>; has_ratings: boolean; has_players: boolean; fetched: number };
 export type CatalogResult = { catalog: { cores: CatalogCore[] }; source: MarketSource; fetched: number; notes?: string[] };
 export type ArtKind = 'Icon' | 'Banner';
 export type CoreStatusKind = 'UpToDate' | 'UpdateAvailable' | 'NewerThanCatalog' | 'Unknown' | 'NotInCatalog' | 'Excluded' | { ReplacedBy: string };

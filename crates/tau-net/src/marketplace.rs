@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -19,12 +20,14 @@ use tau_core::{
     catalog::{self, CATALOG_URL, Catalog, CatalogCore, PLATFORMS_URL},
     catalog_release::{self, CoreRelease},
     github_release,
+    popularity::{self, PLAYERS_URL, Popularity, SCORES_URL},
     repo_info::{self, Downloads, RepoInfo},
 };
 
 /// The v3 core list is about 4.5 MB (all releases of 333 cores); the platform list is small.
 const CATALOG_LIMIT: u64 = 16 * 1024 * 1024;
 const PLATFORMS_LIMIT: u64 = 1024 * 1024;
+const POPULARITY_LIMIT: u64 = 2 * 1024 * 1024;
 const DIGEST_LIMIT: u64 = 2 * 1024 * 1024;
 const ART_LIMIT: u64 = 200 * 1024;
 /// The catalog changes a few times a day; do not ask more often than this unless the user presses Refresh.
@@ -61,12 +64,13 @@ pub trait Transport {
     fn download(&self, url: &str, limit: u64, dest: &Path) -> Result<(u16, u64, String), TauError>;
 }
 
-/// The real transport. Only the three hosts the marketplace needs are ever contacted.
+/// The real transport. Only the hosts the marketplace needs are ever contacted.
 pub struct Http;
 
 fn host_allowed(url: &str) -> bool {
     url.starts_with("https://openfpga-library.github.io/analogue-pocket/")
         || url.starts_with("https://cores.gamebub.net/")
+        || url.starts_with(popularity::API_BASE)
         || url.starts_with("https://api.github.com/repos/")
         || url.starts_with("https://github.com/")
         || url.starts_with("https://raw.githubusercontent.com/")
@@ -418,6 +422,60 @@ pub fn fetch_catalog(
         fetched: cores.fetched,
         notes: Vec::new(),
     })
+}
+
+/// Star ratings and player counts, by lowercase core id.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PopularityResult {
+    pub cores: BTreeMap<String, Popularity>,
+    /// Whether each list is there (now, or as a saved copy). The page offers a sort order only for a list it has.
+    pub has_ratings: bool,
+    pub has_players: bool,
+    /// Unix seconds of the older of the two lists; 0 when there is none.
+    pub fetched: u64,
+}
+
+/// The ratings and player counts of the openFPGA cores API: two public lists, cached like the catalog, saved copies when offline. It
+/// never fails: a list that cannot be had is left out, because the Marketplace works without it. Nothing about the user is sent.
+pub fn fetch_popularity(
+    t: &dyn Transport,
+    cache: &Path,
+    now: u64,
+    force: bool,
+) -> PopularityResult {
+    type List = BTreeMap<String, (u32, u32)>;
+    let dir = root(cache);
+    let get = |file: &str, url: &str, parse: fn(&[u8]) -> Result<List, TauError>| {
+        let valid = |b: &[u8]| parse(b).map(|_| ()).map_err(|e| e.message);
+        let f = fetch_cached(
+            t,
+            &dir.join(file),
+            url,
+            POPULARITY_LIMIT,
+            CATALOG_TTL,
+            now,
+            force,
+            &valid,
+        )
+        .ok()?;
+        Some((parse(&f.body).ok()?, f.fetched))
+    };
+    let scores = get("ratings.json", SCORES_URL, popularity::parse_scores);
+    let players = get("players.json", PLAYERS_URL, popularity::parse_players);
+    PopularityResult {
+        has_ratings: scores.is_some(),
+        has_players: players.is_some(),
+        fetched: [&scores, &players]
+            .into_iter()
+            .flatten()
+            .map(|(_, at)| *at)
+            .min()
+            .unwrap_or(0),
+        cores: popularity::combine(
+            &scores.map(|s| s.0).unwrap_or_default(),
+            &players.map(|p| p.0).unwrap_or_default(),
+        ),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -947,6 +1005,46 @@ mod tests {
         v.extend(h.to_be_bytes());
         v.extend([8, 0, 0, 0, 0, 0, 0, 0, 0]);
         v
+    }
+
+    #[test]
+    fn popularity_is_cached_and_a_missing_list_never_fails_the_page() {
+        const SCORES: &[u8] =
+            br#"{"data":{"a.B":{"n":2,"questions":{"rating":{"4":1,"5":1,"total":2}}}}}"#;
+        const PLAYERS: &[u8] = br#"{"data":{"a.B":{"platform_id":"b","players":7,"share":0.5}}}"#;
+        let (dir, f) = (scratch(), Fake::default());
+        f.push(ok(200, SCORES, None)).push(ok(200, PLAYERS, None));
+        let r = fetch_popularity(&f, &dir, 1000, false);
+        assert!(r.has_ratings && r.has_players && r.fetched == 1000);
+        assert_eq!(
+            (r.cores["a.b"].rating_tenths, r.cores["a.b"].players),
+            (45, 7)
+        );
+        // inside the TTL nothing is asked; the two addresses carry nothing about the user
+        assert_eq!(fetch_popularity(&f, &dir, 1060, false).cores, r.cores);
+        let asked: Vec<String> = f.asked.borrow().iter().map(|a| a.0.clone()).collect();
+        assert_eq!(asked, [SCORES_URL, PLAYERS_URL]);
+        assert!(asked.iter().all(|u| host_allowed(u)));
+        assert!(!host_allowed(
+            "https://openfpga-cores.mattpannella.workers.dev.evil.example/"
+        ));
+        // offline later: the saved copies, with their age
+        let later = 1000 + CATALOG_TTL + 1;
+        f.push(offline()).push(offline());
+        let r = fetch_popularity(&f, &dir, later, false);
+        assert!(r.has_ratings && r.has_players && r.fetched == 1000);
+        // never fetched, and only one of the lists answers
+        let (dir, f) = (scratch(), Fake::default());
+        f.push(ok(503, b"{}", None)).push(ok(200, PLAYERS, None));
+        let r = fetch_popularity(&f, &dir, 1000, false);
+        assert!(!r.has_ratings && r.has_players);
+        assert_eq!((r.cores["a.b"].ratings, r.cores["a.b"].players), (0, 7));
+        // neither: an empty answer, not an error; a page that is not the list is not kept
+        let (dir, f) = (scratch(), Fake::default());
+        f.push(ok(200, b"<html>", None)).push(ok(404, b"", None));
+        let r = fetch_popularity(&f, &dir, 1000, false);
+        assert!(!r.has_ratings && !r.has_players && r.cores.is_empty() && r.fetched == 0);
+        assert!(!dir.join("marketplace/ratings.json").exists());
     }
 
     #[test]

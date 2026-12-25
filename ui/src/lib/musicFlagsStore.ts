@@ -73,6 +73,11 @@ export function resetMusicFlags(): void {
   musicFlagsConfig.set({ ...DEFAULT_MUSIC_FLAGS });
 }
 
+/** A Tau Alpha core by its id: `alfatreze.TAU` alone, or followed by a channel word or a number (the engine's `is_tau_core`), or a core named
+ *  just Tau. Another core of the family, such as `alfatreze.Tau Gallery`, is an ordinary core. */
+export const isTauAlphaId = (id: string): boolean =>
+  /^tau($|[ ._])/i.test(id) || /^alfatreze\.tau($|[ _]+((dev|preview|diagnostics?|experimental)($|[ _])|\d))/i.test(id);
+
 /** Identifies Tau Alpha family music cores on a card. */
 export function isTauAlphaCore(
   c: Pick<Core, 'id' | 'author' | 'platform' | 'media_platform' | 'library_capable'>,
@@ -82,8 +87,7 @@ export function isTauAlphaCore(
   const plat = (c.platform || '').toLowerCase();
   const mediaPlat = (c.media_platform || '').toLowerCase();
   return (
-    /^(alfatreze\.)?tau($|[ ._])/.test(id) ||
-    id.startsWith('tau.') ||
+    isTauAlphaId(id) ||
     plat === 'tau' ||
     mediaPlat === 'tau'
   );

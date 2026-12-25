@@ -85,6 +85,7 @@ pub mod package;
 pub mod persist_layout;
 pub mod platforms;
 pub mod playlist;
+pub mod popularity;
 pub mod preset_files;
 pub mod preset_install;
 pub mod problems;
