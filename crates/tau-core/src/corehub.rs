@@ -195,9 +195,9 @@ pub fn platform_tree(card: &Path) -> Result<Vec<PlatformNode>, TauError> {
 
 pub const TAU_PLATFORM: &str = "tau";
 
-/// A core of the Tau family: it serves the library index, or its id starts with `alfatreze.TAU`.
+/// A core of the Tau family: it serves the library index, or it is a Tau Alpha core by its id.
 fn is_tau_family(c: &crate::card::Core) -> bool {
-    c.library_capable || c.id.to_ascii_lowercase().starts_with("alfatreze.tau")
+    c.library_capable || crate::core_update::is_tau_core(&c.id)
 }
 
 /// The platform record of a tree row. The Tau row uses `tau`'s own platform file; a card that only has a dev build's platform file

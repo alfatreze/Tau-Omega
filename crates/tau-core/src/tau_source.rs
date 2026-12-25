@@ -35,7 +35,7 @@ pub fn core_id_of_zip(release: &GithubRelease, zip: &str, docs: &[CompatDoc]) ->
     let at = (1..bytes.len()).find(|&i| bytes[i - 1] == b'_' && bytes[i].is_ascii_digit())?;
     let id = &stem[..at - 1];
     let lower = id.to_ascii_lowercase();
-    if !lower.starts_with("alfatreze.tau") {
+    if !is_source_core(id) {
         return None;
     }
     Some(

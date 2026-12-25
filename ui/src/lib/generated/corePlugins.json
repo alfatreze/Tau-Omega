@@ -24,7 +24,12 @@
             "value": "tau"
           }
         ],
-        "none": []
+        "none": [
+          {
+            "kind": "id_word",
+            "value": "alfatreze.tau gallery"
+          }
+        ]
       }
     ],
     "views": [

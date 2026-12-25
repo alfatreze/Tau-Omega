@@ -272,7 +272,7 @@ pub fn manual_inspect(app: tauri::AppHandle, args: InspectArgs) -> Result<Manual
             return Err(e);
         }
     };
-    if preview.core_id.to_ascii_lowercase().starts_with("alfatreze.tau") {
+    if tau_core::core_update::is_tau_core(&preview.core_id) {
         return Err(err(ErrorCode::InstallRefused, "This is a Tau core. Tau cores are installed and updated from Packages and the Tau update bar, not from here."));
     }
     let mut preview = preview;

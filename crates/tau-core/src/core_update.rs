@@ -37,10 +37,28 @@ pub struct CoreStatus {
     pub manual_url: Option<String>,
 }
 
-/// Tau's cores (`alfatreze.TAU...`) use their own release channels.
+/// Tau Alpha's cores use their own release channels: `alfatreze.TAU` alone, or followed by a channel word or a number
+/// (`alfatreze.TAU DEV 266`, `alfatreze.TAU_Preview`). Another core of the same family, such as `alfatreze.Tau Gallery`, is an
+/// ordinary core with its own repository, releases and pictures. This is the only test for it: do not compare the start of an id.
 pub fn is_tau_core(id: &str) -> bool {
     let l = id.to_ascii_lowercase();
-    l == "alfatreze.tau" || l.starts_with("alfatreze.tau ") || l.starts_with("alfatreze.tau_")
+    let Some(rest) = l.strip_prefix("alfatreze.tau") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    if !rest.starts_with([' ', '_']) {
+        return false;
+    }
+    let word = rest
+        .split([' ', '_'])
+        .find(|w| !w.is_empty())
+        .unwrap_or_default();
+    matches!(
+        word,
+        "dev" | "preview" | "diagnostic" | "diagnostics" | "experimental"
+    ) || word.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// The Tau cores a release supersedes, for manifests that do not say (the v0.6.0 and v0.6.1 manifests carry `replaces: []`, and the changelog
@@ -244,10 +262,19 @@ mod tests {
             "alfatreze.TAU Preview",
             "alfatreze.TAU_DEV_105",
             "alfatreze.TAU DEV 111",
+            "alfatreze.TAU Preview Diagnostics",
+            "alfatreze.TAU_DIAGNOSTIC",
         ] {
             assert!(is_tau_core(id), "{id}");
         }
-        assert!(!is_tau_core("alfatreze.Tauntaun") && !is_tau_core("agg23.NES"));
+        for id in [
+            "alfatreze.Tau Gallery",
+            "alfatreze.Tau Gallery DEV 001",
+            "alfatreze.Tauntaun",
+            "agg23.NES",
+        ] {
+            assert!(!is_tau_core(id), "{id}");
+        }
     }
 
     #[test]

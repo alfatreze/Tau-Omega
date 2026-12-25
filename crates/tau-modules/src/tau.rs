@@ -20,7 +20,8 @@ pub(crate) fn manifest() -> PluginManifest {
                 C::IdWord("alfatreze.tau".into()),
                 C::Platform("tau".into()),
             ],
-            none: vec![],
+            // Another core by the same author: it shows photos and has no music.
+            none: vec![C::IdWord("alfatreze.tau gallery".into())],
         }],
         views: vec![
             ViewManifest {

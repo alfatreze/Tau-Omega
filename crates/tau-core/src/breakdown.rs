@@ -33,10 +33,9 @@ impl CoreRef {
     }
 }
 
-/// The Tau family: a core that serves the library index, or whose id starts with
-/// `alfatreze.TAU`. Cores that are neither count as "other data".
+/// The Tau family: a core that serves the library index, or a Tau Alpha core by its id. Cores that are neither count as "other data".
 pub fn is_tau_core(core: &CoreRef) -> bool {
-    core.library_capable || core.id.to_ascii_lowercase().starts_with("alfatreze.tau")
+    core.library_capable || crate::core_update::is_tau_core(&core.id)
 }
 
 /// One platform folder's share of the card. Cores that share a platform (for
