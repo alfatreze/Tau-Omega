@@ -1,7 +1,7 @@
 # Tau Omega — status handoff
 
 ## LATEST (2026-12-25): ready for TAU 0.9 (Tau Alpha 038 to 043)
-**State.** On both channels, committed: `main` (not pushed), and **0.6.9** on `release/v0.6.9` (worktree `../tau-omega-0.6.9`), pushed at
+**State.** On both channels: `main` (Experimental, pushed 2026-12-25), and **0.6.9** on `release/v0.6.9` (worktree `../tau-omega-0.6.9`), pushed at
 `1cb895f`. Not tagged, not published. Reply 030 answers 039 to 043.
 
 - **Favorites follow a rebuilt library** (038, D-049): `user_state.rs`, `user_state/card.rs`.
