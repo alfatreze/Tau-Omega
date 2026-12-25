@@ -39,6 +39,32 @@ const ok = (name) => { passed++; console.log(`ok - ${name}`); };
   await tags.getByRole('button', { name: /^All/ }).click(); await p.waitForTimeout(200);
   assert.match(await p.locator('.mk-note').innerText(), /of 27 cores/); ok('the list says how many cores it shows and how fresh it is');
 
+  // Ratings and player counts (they come after the list, from their own service).
+  const sort = () => p.locator('.mk-filters select').first();
+  const names = async () => (await p.locator('.mk-title').allInnerTexts()).map((t) => t.trim());
+  assert.deepEqual((await sort().locator('option').allInnerTexts()).map((t) => t.trim()), ['Newest release', 'Most played', 'Highest rated', 'Name']); ok('the list can be sorted by players and by rating');
+  const newest = await names();
+  const snes = p.locator('.mk-card', { has: p.locator('.mk-open[aria-label^="SNES,"]') });
+  assert.match(await snes.getByTestId('mk-pop').innerText(), /4\.8 \(20\)\s*385 players/); assert.match(await snes.locator('.mk-open').getAttribute('aria-label'), /rated 4\.8 out of 5 by 20 people, 385 players/); ok('a card shows its stars, how many people rated it and how many play it');
+  assert.equal(await p.locator('.mk-card', { has: p.locator('.mk-open[aria-label^="Arduboy,"]') }).getByTestId('mk-pop').count(), 0); ok('a core nobody rated or played shows no figures');
+  await sort().selectOption('played'); await p.waitForTimeout(200);
+  assert.deepEqual((await names()).slice(0, 4), ['Tau', 'SNES', 'Game Boy Advance', 'GBA (mincer_ray)']); ok('Most played puts the cores with the most players first');
+  assert.match(await p.locator('.mk-card').first().getByTestId('mk-pop').innerText(), /^1,036 players$/); ok('a core with players and no rating shows no stars');
+  await sort().selectOption('rated'); await p.waitForTimeout(200);
+  assert.deepEqual((await names()).slice(0, 5), ['SNES', 'Game Boy Advance', 'GBA (mincer_ray)', 'NES', 'Kicker']); ok('Highest rated weighs the number of votes: one vote of five stars does not come first');
+  const rest = (await names()).slice(5); assert.deepEqual(rest, newest.filter((n) => rest.includes(n))); ok('cores without a rating come last, newest first');
+  await rows().first().click(); await p.waitForTimeout(500);
+  assert.match(await sheet().getByTestId('mk-popularity').innerText(), /4\.8 out of 5 from 20 ratings · 385 players in the last 90 days \(76% of those on this system\)[\s\S]*sends nothing about you/); ok('the details say what the figures mean and where they come from');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+  await p.evaluate(() => { globalThis.__pop = 'ratings'; });
+  await sort().selectOption('played'); await p.getByRole('button', { name: 'Refresh' }).click(); await p.waitForTimeout(500);
+  assert.equal(await sort().inputValue(), 'newest'); assert.equal(await sort().locator('option', { hasText: 'Most played' }).count(), 0); assert.equal(await sort().locator('option', { hasText: 'Highest rated' }).count(), 1); ok('without player counts the list goes back to newest first and offers only what it has');
+  await p.evaluate(() => { globalThis.__pop = 'none'; });
+  await p.getByRole('button', { name: 'Refresh' }).click(); await p.waitForTimeout(500);
+  assert.equal(await p.getByTestId('mk-pop').count(), 0); assert.deepEqual(await names(), newest); assert.equal(await p.locator('.mk-note .err').count(), 0); ok('when the service is away the Marketplace works as before');
+  await p.evaluate(() => { globalThis.__pop = undefined; });
+  await p.getByRole('button', { name: 'Refresh' }).click(); await p.waitForTimeout(500);
+
   await search('snes'); await p.waitForTimeout(200);
   assert.equal(await rows().count(), 1); assert.match(await rows().first().getAttribute('aria-label'), /^SNES, Console/); ok('search narrows the list by name');
   await search('zzzz'); await p.waitForTimeout(200);

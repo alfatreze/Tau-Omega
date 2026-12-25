@@ -84,6 +84,7 @@ pub mod meters_on_card;
 pub mod name_sidecar;
 pub mod package;
 pub mod playlist;
+pub mod popularity;
 pub mod preset_files;
 pub mod preset_install;
 pub mod problems;

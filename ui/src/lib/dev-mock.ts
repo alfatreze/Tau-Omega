@@ -1308,6 +1308,16 @@ const handlers: Record<string, (args: any) => unknown> = {
     if (mode === 'slow') return new Promise((resolve) => setTimeout(() => resolve({ notes: [], catalog: { cores: marketCores }, source: 'Network', fetched: Math.floor(Date.now() / 1000) }), 1500));
     return { notes: [], catalog: { cores: marketCores }, source: mode === 'offline' ? { Offline: 'Could not reach the server. Are you offline?' } : 'Network', fetched: Math.floor(Date.now() / 1000) - (mode === 'offline' ? 3 * 86400 : 120) };
   },
+  // `__pop` = 'none' (service away), 'ratings' (no player counts); otherwise both lists, with cores nobody rated or played left out.
+  marketplace_popularity: () => {
+    const mode = (globalThis as { __pop?: string }).__pop;
+    if (mode === 'none') return { cores: {}, has_ratings: false, has_players: false, fetched: 0 };
+    const pop = (ratings: number, rating_tenths: number, rank: number, players: number, share_percent: number) => ({ ratings, rating_tenths, rank, players: mode === 'ratings' ? 0 : players, share_percent });
+    return {
+      cores: { 'agg23.snes': pop(20, 48, 4333, 385, 76), 'spiritualized.gba': pop(11, 46, 3963, 268, 49), 'mincer_ray.gba': pop(9, 43, 3667, 190, 34), 'pack.nes': pop(1, 50, 2887, 1, 0), 'jotego.jtkicker': pop(4, 10, 1814, 0, 0), 'alfatreze.tau': pop(0, 0, 0, 1036, 100) },
+      has_ratings: true, has_players: mode !== 'ratings', fetched: Math.floor(Date.now() / 1000),
+    };
+  },
   marketplace_art: (a) => (a.coreId === 'zz.NoRelease' ? null : a.kind === 'Banner' ? svgUrl(521, 165, a.coreId as string) : svgUrl(36, 36, a.coreId as string)),
   marketplace_repo_details: (a) => {
     const g = globalThis as { __mkt?: string; __repo?: string };

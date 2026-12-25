@@ -10,6 +10,7 @@
       'When you are done, eject the card from this computer before you take it out.' ] },
     { title: 'Install or update a core', text: [
       'Find a core in the Marketplace and press Install. You see what will be written first.',
+      'Stars and player counts help you choose. Sort by Most played or Highest rated. They come from people who rate cores and share what they play; Tau Omega only reads them.',
       'The number beside Marketplace shows how many of your cores have an update. Some cores need an extra file, such as a BIOS, which you have to supply. On the Card page, BIOS and system files lists what is there and what is missing.' ] },
     { title: 'Add your games', text: [
       'In the Library, choose the folder with your games. Your files stay where they are.',

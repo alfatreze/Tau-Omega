@@ -67,6 +67,12 @@ pub fn marketplace_catalog(app: tauri::AppHandle, force: bool) -> Result<Catalog
     full_catalog(&app, force)
 }
 
+/// Star ratings and player counts for the Marketplace. Asked for on its own after the list, so a slow service never holds the list up.
+#[tauri::command(async)]
+pub fn marketplace_popularity(app: tauri::AppHandle, force: bool) -> Result<marketplace::PopularityResult, TauError> {
+    Ok(marketplace::fetch_popularity(&Http, &cache(&app)?, now(), force))
+}
+
 /// The icon (36x36) or the platform banner (521x165) of one catalog core as a PNG data URL, or `None` when the library has no
 /// picture for it. Cached for a week and revalidated, so a picture is downloaded again only when the library changes it.
 #[tauri::command(async)]
