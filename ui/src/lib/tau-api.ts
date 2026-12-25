@@ -91,8 +91,9 @@ export const halcyonInstall = (presets: HalcyonPreset[], mediaRoot: string, conf
 export const meterPresetsRead = (registryJson: string, mediaRoot: string) => invoke<MeterPresetsView[]>('meter_presets_read', { registryJson, mediaRoot });
 export const meterPresetsPlan = (registryJson: string, mediaRoot: string, sets: PresetSet[]) => invoke<PresetInstallPlan>('meter_presets_plan', { registryJson, mediaRoot, sets });
 export const meterPresetsInstall = (registryJson: string, mediaRoot: string, sets: PresetSet[], confirmation: string, backup: string | null) => invoke<PresetInstallReport>('meter_presets_install', { registryJson, mediaRoot, sets, confirmation, backup });
-export const omegaUpdateCheck = () => invoke<OmegaUpdate | null>('omega_update_check');
-export const omegaUpdateInstall = () => invoke<void>('omega_update_install');
+/** `notice`: for the message at start-up, which never offers Stable to an Experimental or Dev build. */
+export const omegaUpdateCheck = (notice = false) => invoke<OmegaUpdate | null>('omega_update_check', { notice });
+export const omegaUpdateInstall = (notice = false) => invoke<void>('omega_update_install', { notice });
 export const omegaBuildInfo = () => invoke<import('./types').OmegaBuildInfo>('omega_build_info');
 export const omegaChangelog = () => invoke<import('./types').OmegaChangelog>('omega_changelog');
 

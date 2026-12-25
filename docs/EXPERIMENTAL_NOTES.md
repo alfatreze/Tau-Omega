@@ -36,6 +36,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Bit asks before it sends anything to an online service, and tells you what it sends.
 
 ## Fixed
+- An Experimental build no longer offers an older Stable release as an update when it starts. You can still switch to Stable in Settings.
 - Tau 0.8.0 installs again. Earlier Experimental builds refused it.
 - Patching a game never takes the place of another file, and updating a mod keeps the old one safe until the new one is ready.
 - If sending to a card is interrupted, the card keeps the old file whole. Activity says how far it got and where the replaced files are.

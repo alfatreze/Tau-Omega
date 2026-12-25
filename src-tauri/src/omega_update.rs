@@ -134,6 +134,15 @@ pub fn effective_channel(setting: &str, current: &str) -> &'static str {
     }
 }
 
+/// The channel the notice at start-up follows. Stable and the other builds share their settings, so Stable chosen in a Stable release
+/// must not have an Experimental or Dev build offer Stable by itself: there the notice follows the build. Settings still offers the switch.
+pub fn notice_channel(setting: &str, current: &str) -> &'static str {
+    match effective_channel(setting, current) {
+        "stable" => channel_of_version(current),
+        other => other,
+    }
+}
+
 /// The feeds a channel reads, in order. Experimental reads only `[EXPERIMENTAL_FEED]` so it stays on `main` builds until switched explicitly.
 /// Dev has none: its builds are installed by hand.
 pub fn feeds(channel: &str) -> Vec<&'static str> {
@@ -226,10 +235,11 @@ async fn newest(app: &tauri::AppHandle, channel: &str, current: &str) -> Result<
     if answered { Ok(best.map(|u| (u, switch))) } else { Err(err(first_error.unwrap_or_else(|| "No update feed answered.".into()))) }
 }
 
-fn channel_of(app: &tauri::AppHandle) -> (String, String) {
+fn channel_of(app: &tauri::AppHandle, notice: Option<bool>) -> (String, String) {
     let setting = crate::read_prefs(app).map(|p| p.omega_channel).unwrap_or_else(|_| "auto".into());
     let current = app.package_info().version.to_string();
-    (effective_channel(&setting, &current).to_string(), current)
+    let channel = if notice == Some(true) { notice_channel(&setting, &current) } else { effective_channel(&setting, &current) };
+    (channel.to_string(), current)
 }
 
 /// Reports the running Tau Omega version and whether it is an Experimental build so the UI can show an indicator badge.
@@ -259,28 +269,32 @@ pub fn omega_changelog() -> Result<OmegaChangelog, TauError> {
     Ok(parsed)
 }
 
-/// Looks for a newer Tau Omega on the chosen channel. `None` means this one is current. Downloads nothing.
+/// Looks for a newer Tau Omega on the chosen channel. `None` means this one is current. Downloads nothing. `notice` is for the message at
+/// start-up (`notice_channel`).
 #[tauri::command]
-pub async fn omega_update_check(app: tauri::AppHandle) -> Result<Option<OmegaUpdate>, TauError> {
-    let (channel, current) = channel_of(&app);
+pub async fn omega_update_check(app: tauri::AppHandle, notice: Option<bool>) -> Result<Option<OmegaUpdate>, TauError> {
+    let (channel, current) = channel_of(&app, notice);
+    if notice == Some(true) && feeds(&channel).is_empty() {
+        return Ok(None);
+    }
     let found = newest(&app, &channel, &current).await?;
     Ok(found.map(|(u, switch)| OmegaUpdate { current: u.current_version.to_string(), version: u.version.clone(), notes: u.body.clone(), date: u.date.map(|d| d.to_string()), channel: channel.clone(), switch }))
 }
 
 /// Downloads the update found by a fresh check, verifies its signature, installs it and restarts Tau Omega.
-/// Refused while a card write is running (the app would be killed halfway through it).
+/// Refused while a card write is running (the app would be killed halfway through it). `notice` as in the check, so that what was shown is installed.
 #[tauri::command]
-pub async fn omega_update_install(app: tauri::AppHandle) -> Result<(), TauError> {
+pub async fn omega_update_install(app: tauri::AppHandle, notice: Option<bool>) -> Result<(), TauError> {
     // Refuse while a card write runs, and stop one starting during the install (the guard cannot be held across an await).
     drop(crate::card_write_guard().map_err(|_| err("A card write is running. Wait for it to finish before updating Tau Omega."))?);
     UPDATING.store(true, Ordering::SeqCst);
-    let result = install(&app).await;
+    let result = install(&app, notice).await;
     UPDATING.store(false, Ordering::SeqCst);
     result
 }
 
-async fn install(app: &tauri::AppHandle) -> Result<(), TauError> {
-    let (channel, current) = channel_of(app);
+async fn install(app: &tauri::AppHandle, notice: Option<bool>) -> Result<(), TauError> {
+    let (channel, current) = channel_of(app, notice);
     let Some((update, _)) = newest(app, &channel, &current).await? else {
         return Err(err("Tau Omega is already up to date."));
     };
@@ -326,6 +340,17 @@ mod tests {
         assert_eq!(effective_channel("experimental", "0.9.0"), "experimental");
         assert_eq!(effective_channel("preview", "0.9.0"), "experimental", "legacy preview preference migrates to experimental");
         assert_eq!(effective_channel("nonsense", "0.9.0"), "stable");
+    }
+
+    #[test]
+    fn the_notice_never_offers_stable_to_another_build() {
+        assert_eq!(notice_channel("stable", "0.7.0-dev.2"), "dev");
+        assert_eq!(notice_channel("stable", "0.7.0-experimental.42"), "experimental");
+        assert_eq!(notice_channel("stable", "0.6.8"), "stable");
+        assert_eq!(notice_channel("auto", "0.6.8"), "stable");
+        assert_eq!(notice_channel("experimental", "0.6.8"), "experimental", "asked for in Settings");
+        assert_eq!(notice_channel("experimental", "0.7.0-dev.2"), "experimental");
+        assert_eq!(effective_channel("stable", "0.7.0-dev.2"), "stable", "Settings still offers the switch");
     }
 
     #[test]

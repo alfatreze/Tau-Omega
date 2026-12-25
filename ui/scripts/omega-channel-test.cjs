@@ -53,6 +53,22 @@ const ok = (n) => { passed++; console.log(`ok - ${n}`); };
   assert.match(await p.locator('.ou-card').innerText(), /Experimental 0\.7\.0-experimental\.42/);
   ok('running an experimental build shows the subtle Experimental badge in sidebar and Settings');
 
+  // The message at start-up. Stable and the other builds share their settings, so "Stable" may be left over from a Stable release.
+  const start = async (version, setting) => {
+    await p.evaluate((v) => localStorage.setItem('tau.mock.version', v), version);
+    await p.goto(`${url}/?omegaChannel=${setting}`); await p.waitForTimeout(900);
+    return (await p.locator('.ou-bar').allInnerTexts()).join(' ');
+  };
+  assert.equal(await start('0.7.0-dev.2', 'stable'), '');
+  assert.equal(await start('0.7.0-dev.2', 'auto'), '');
+  ok('a Dev build shows no update message, whatever a Stable release was set to');
+  const experimental = await start('0.7.0-experimental.42', 'stable');
+  assert.match(experimental, /0\.7\.0-experimental\.43 is available on the experimental channel/);
+  assert.doesNotMatch(experimental, /0\.5\.0|9\.0\.0/);
+  ok('an Experimental build only hears of newer Experimental builds');
+  assert.match(await start('0.6.8', 'stable'), /Tau Omega 9\.0\.0 is available/);
+  ok('a Stable release still hears of a newer Stable release');
+
   assert.deepEqual(errors, []); ok('no page errors and no unmocked commands');
   console.log(`${passed} checks passed`); await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

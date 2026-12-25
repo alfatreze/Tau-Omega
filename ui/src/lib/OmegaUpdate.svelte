@@ -72,13 +72,13 @@
 
   async function check(report: boolean) {
     busy = true; notice = '';
-    try { found = await omegaUpdateCheck(); checked = true; if (report && !found) notice = 'Tau Omega is up to date.'; }
+    try { found = await omegaUpdateCheck(!manual); checked = true; if (report && !found) notice = 'Tau Omega is up to date.'; }
     catch (error) { if (report) notice = errorMessage(error); }
     finally { busy = false; }
   }
   async function install() {
     installing = true; notice = '';
-    try { await omegaUpdateInstall(); } catch (error) { notice = errorMessage(error); installing = false; }
+    try { await omegaUpdateInstall(!manual); } catch (error) { notice = errorMessage(error); installing = false; }
   }
   onMount(async () => {
     void omegaBuildInfo().then((info) => { buildInfo = info; }, () => {});

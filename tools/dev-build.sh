@@ -28,13 +28,17 @@ DIRTY=clean
 
 if [ "${NO_BUILD:-0}" != "1" ]; then
   (cd ui && npm run build)
-  # The version override puts the build id into the app itself (Finder > Get Info).
+  # The version override puts the build id into the app itself (Finder > Get Info). Test builds wear the red icon of the
+  # Experimental channel, so they are not taken for the Stable release beside them.
+  ICONS=""
+  for f in 32x32.png 128x128.png 128x128@2x.png icon.icns icon.ico; do ICONS="$ICONS${ICONS:+,}\"icons-experimental/$f\""; done
   (cd src-tauri && cargo tauri build --bundles app \
-      --config "{\"version\":\"$NAME\",\"build\":{\"beforeBuildCommand\":\"\"}}")
+      --config "{\"version\":\"$NAME\",\"build\":{\"beforeBuildCommand\":\"\"},\"bundle\":{\"icon\":[$ICONS]}}")
 fi
 
 APP="src-tauri/target/release/bundle/macos/Tau Omega.app"
 [ -d "$APP" ] || { echo "no built app at $APP" >&2; exit 1; }
+cmp -s "$APP/Contents/Resources/icon.icns" src-tauri/icons-experimental/icon.icns || { echo "the app does not have the red icon" >&2; exit 1; }
 mkdir -p "$OUT"
 ditto "$APP" "$OUT/Tau Omega.app"
 (cd "$OUT" && shasum -a 256 "Tau Omega.app/Contents/MacOS/tau-omega" > SHA256SUMS.txt)

@@ -317,6 +317,10 @@ let connection: 'direct_usb' | 'card_reader' | 'unknown' = 'direct_usb';
 /** `?os=windows` shows what someone without a Mac sees. */
 const markerApplies = !(typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('os') === 'windows');
 let prefs = { history_keep_last: 100, history_keep_days: 365, remove_mode: 'backup', backup_dir: null as string | null, remove_explained: false, slow_alert_suppressed: false, check_updates: true, update_notice_shown: true, card_marker: 'ask', manage_jotego_names: false, force_cue_index: false, core_disable: (() => { try { return localStorage.getItem('tau.mock.coreDisable') ?? 'never'; } catch { return 'never'; } })(), core_keep: {} as Record<string, string[]>, speeds: {} as Record<string, number>, connections: {} as Record<string, string>, omega_channel: 'auto', marketplace_default_source: 'openfpga-library', enabled_image_packs: ['spiritualized1997/openFPGA-Platform-Art-Set', 'dyreschlock/pocket-platform-images#home'], trim: { enabled: true, threshold_db10: -600, lead_margin_ms: 200, tail_margin_ms: 500, min_ms: 2000 }, convert: { enabled: true, mode: 'auto', max_rate: 48000, flac_bits: 24, reduce_playable: false, mp3: { vbr: 0 }, lame_path: null as string | null, lame_dir: null as string | null, analysis_cache: null as string | null, replaygain: 'add_missing' } };
+if (typeof window !== 'undefined') {
+  const channel = new URLSearchParams(window.location.search).get('omegaChannel');
+  if (channel) prefs = { ...prefs, omega_channel: channel as typeof prefs.omega_channel };
+}
 const mockImagePacks = [
   { id: 'spiritualized1997/openFPGA-Platform-Art-Set', owner: 'spiritualized1997', repository: 'openFPGA-Platform-Art-Set', variant: null, name: 'spiritualized1997 · openFPGA Platform Art Set', cached: true, cached_platforms: 64 },
   { id: 'dyreschlock/pocket-platform-images#home', owner: 'dyreschlock', repository: 'pocket-platform-images', variant: 'home', name: 'dyreschlock · pocket platform images (home)', cached: true, cached_platforms: 78 },
@@ -1205,7 +1209,17 @@ const handlers: Record<string, (args: any) => unknown> = {
       { version: 'v0.6.3', date: '2026-11-28', summary: 'Per-game Libretro artwork, Light/Dark themes, and tabbed Settings.', url: 'https://github.com/alfatreze/Tau-Omega/releases/tag/v0.6.3' },
     ],
   }),
-  omega_update_check: () => { if (prefs.omega_channel === 'stable') return { current: '0.5.1-dev.1', version: '0.5.0', notes: 'Release', date: null, channel: 'stable', switch: true }; if (prefs.omega_channel === 'experimental' || prefs.omega_channel === 'preview') return { current: '0.5.1-dev.1', version: '0.7.0-experimental.42', notes: '### Added\n- Experimental channel build', date: null, channel: 'experimental', switch: true }; throw { code: 7, message: 'Development builds are updated by hand. Choose Experimental or Stable above to follow releases.' }; },
+  // `?omegaChannel=` is the channel setting at start-up; `notice` follows the build when that is Stable, like the app.
+  omega_update_check: (a) => {
+    const current = localStorage.getItem('tau.mock.version') || '0.5.1-dev.1';
+    const build = !current.includes('-') ? 'stable' : current.includes('-experimental') ? 'experimental' : 'dev';
+    let channel: string = prefs.omega_channel === 'preview' ? 'experimental' : prefs.omega_channel;
+    if (channel === 'auto' || (a.notice && channel === 'stable')) channel = build;
+    if (channel === 'stable') return { current, version: build === 'stable' ? '9.0.0' : '0.5.0', notes: 'Release', date: null, channel, switch: build !== channel };
+    if (channel === 'experimental') return { current, version: build === channel ? '0.7.0-experimental.43' : '0.7.0-experimental.42', notes: '### Added\n- Experimental channel build', date: null, channel, switch: build !== channel };
+    if (a.notice) return null;
+    throw { code: 7, message: 'Development builds are updated by hand. Choose Experimental or Stable above to follow releases.' };
+  },
   omega_update_install: () => undefined,
   meter_presets_read: (a) => mpMeters(a.registryJson).map((m) => {
     if (!(m.id in mpCard) && m.id >= 12 && m.id <= 18) mpCard[m.id] = mpFactory(m);
