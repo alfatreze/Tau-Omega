@@ -537,6 +537,55 @@ mod tests {
         assert!(found["snes"].loads.is_empty());
     }
 
+    /// What a profile of whole systems would change on a real card. Reads the card and a COPY of the library database, writes
+    /// neither card nor library: `TAU_DRY_RUN_CARD=/Volumes/Pock TAU_DRY_RUN_DB=/copy.sqlite TAU_DRY_RUN_SYSTEMS=gb,gba
+    /// cargo test --locked dry_run -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "reads a real card"]
+    fn a_dry_run() {
+        use crate::library_scan::{ScanOptions, run};
+        use tau_engine::library_source::LibrarySourceKind;
+        use tau_providers::VaultScanControl;
+        let need = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
+        let (at, db, systems) = (need("TAU_DRY_RUN_CARD"), need("TAU_DRY_RUN_DB"), need("TAU_DRY_RUN_SYSTEMS"));
+        assert!(!db.contains("Application Support"), "give it a copy of the database");
+        let state = HostState::new(HostStore::open(Path::new(&db)).unwrap());
+        for source in state.store.library_source_list().unwrap().iter().filter(|s| s.kind == LibrarySourceKind::LocalVault) {
+            for round in ["first", "second"] {
+                let options = ScanOptions { fingerprints: true, fresh: false, accept_fewer: false };
+                let t = std::time::Instant::now();
+                let found = run(&state, source, options, &VaultScanControl::default(), |_| {}).unwrap();
+                println!("{round} scan of {}: {} games, {:.2?}", source.name, found.items.len(), t.elapsed());
+            }
+        }
+        let t = std::time::Instant::now();
+        let card = cards::connected(&state, &at).unwrap();
+        let on = systems_on(&card);
+        println!("card {} ({}), looked at in {:.2?}", card.label, card.id, t.elapsed());
+        let wants: Vec<ProfileWant> = state
+            .store
+            .vault_list_items(None, None)
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.platform_id.as_deref().is_some_and(|p| systems.split(',').any(|s| s == p)))
+            .map(|i| ProfileWant { title: i.title, source_id: i.source_id, rel_path: i.rel_path, entry: 0 })
+            .collect();
+        for _ in 0..2 {
+            let t = std::time::Instant::now();
+            let r = review(&state, &card, &on, &wants, &[], &mut None).unwrap();
+            println!(
+                "review of {}: {:.2?}, {} in place, {} left alone, {:?} bytes free",
+                wants.len(), t.elapsed(), r.in_place, r.left_alone, r.free_bytes
+            );
+            for c in &r.changes {
+                println!(
+                    "  {:?} ticked={} {:?} | {} -> {} | {} bytes",
+                    c.group, c.ticked, c.why, c.title, c.dest_rel_path.as_deref().unwrap_or("-"), c.bytes_to_write
+                );
+            }
+        }
+    }
+
     /// Everything from the profile to the card, on a volume formatted as cards are. Run by hand on a throwaway disk image
     /// called TAUTEST: `TAU_TEST_CARD=/path cargo test --locked real_volume -- --ignored --nocapture`.
     #[test]

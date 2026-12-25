@@ -74,7 +74,7 @@ What is new, and what does not work yet: [`docs/EXPERIMENTAL_NOTES.md`](docs/EXP
 
 **Safety, by design**
 - Every card write is **plan → review → confirm → verify**, with backups kept outside the card, a journal, rollback, a write lock and
-  a safe eject. See `SAFETY_RULES.md`. Tests that write to a real card are ignored by default and refuse any volume not named `Pock` or `CARDWRITE`.
+  a safe eject. See `SAFETY_RULES.md`. Tests that write to a real card are ignored by default and refuse any volume not named `Pock`.
 
 **Command line:** the `tau` CLI does everything the app does, with `--json` output (`tau --help`).
 

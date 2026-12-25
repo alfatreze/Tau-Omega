@@ -18,12 +18,16 @@ stopped partway, a file edited on the card, removals, a card that is too full. 5
 Schema 17: the last published Experimental (schema 13) opened, scanned and queued in a database from this version, and nothing was lost.
 Stable 0.6.8 has no library database, so there is nothing to compare there.
 
-**Hazards and what is not checked:** no real card yet; nothing in the packaged app beyond building it; the Windows card ID (`vol`) has never run on
+**Hazards and what is not checked:** no real card written yet; nothing in the packaged app beyond building it; the Windows card ID (`vol`) has never run on
 Windows; network drives not measured. A file on a card changed without its size or date changing shows as "in place" until it is replaced or
 removed, when it is read again. The first review of a card reads every file there that shares a name with a wanted game.
 
-**Next:** a dry run on `CARDWRITE` (not connected on 2026-12-24), then a send with the owner's yes. The owner's answers on pushing and on the
-Spectrum controls list. Later: joined game records, devices as data, a second library plugin.
+**2026-12-25:** `CARDWRITE` is retired (owner); `Pock` is the only test card. Dry run on `Pock` (`profile_cmds::tests::a_dry_run`, reads only, on a
+copy of the library database): 15 games asked for, 13 to add (48 MB), 2 in place, 613 other files left alone; first review 0.96 s, the next 0.01 s. The
+card's file list was the same before and after. Nothing written yet.
+
+**Next:** the send on `Pock`, after a snapshot and the owner's yes. The owner's answers on pushing and on the Spectrum controls list. Later: joined
+game records, devices as data, a second library plugin.
 
 ## 2026-12-24: review of Experimental, the six-step plan
 **State.** The owner approved a six-step plan (`ROADMAP.md`, top). All six are on `main`, committed and not pushed, except

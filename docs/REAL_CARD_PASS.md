@@ -1,5 +1,7 @@
 # Real-card pass: the cores section and the developer tools (CARDWRITE)
 
+**2026-12-25: `CARDWRITE` is retired (owner). `Pock` is the only test card; snapshot it before a step that writes, and read `Pock` where a step says CARDWRITE.**
+
 Everything below was built and tested against the dev mock and synthetic cards. This is the first run on a real Pocket card. **CARDWRITE is the only test card**; the owner's real card (`Pock`) is only ever read. Each step that writes says so; none starts without a yes. Do it with the test build `releases/dev-builds/0.5.0-alpha.10` (or newer), and keep a backup folder outside the card (every Omega write makes one itself).
 
 Result column: fill in as you go (ok / what happened). Anything that fails goes into `docs/AUDIT_TRAIL.md`-style notes in `docs/STATUS_HANDOFF.md`.
