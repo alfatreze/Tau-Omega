@@ -2,7 +2,7 @@
 
 ## LATEST (2026-12-25): ready for TAU 0.9 (Tau Alpha 038 to 043)
 **State.** On both channels: `main` (Experimental, pushed 2026-12-25), and **0.6.9** on `release/v0.6.9` (worktree `../tau-omega-0.6.9`), pushed at
-`1cb895f`. Not tagged, not published. Reply 030 answers 039 to 043.
+`1cb895f`, **published 2026-12-25 as v0.6.9**. Replies 030 and 031 answer 038 to 043.
 
 - **Favorites follow a rebuilt library** (038, D-049): `user_state.rs`, `user_state/card.rs`.
 - **Editing favorites and playlists** (041, 043, D-050): `user_state/edit.rs`, `user_state/card/mine.rs`, `src-tauri/src/favorites_cmds.rs`,
@@ -21,8 +21,7 @@ browser suites on both branches (the eight old suites of Stable work again).
 **Hazard:** older Omega versions (0.6.8, and Experimental before this) lose the favorites when they change the library of a card with TAU 0.9. The trial
 package is for tests only: never publish it.
 
-**Next (each needs the owner):** push `main`; release 0.6.9 (`docs/RELEASING.md`) once Verify is green on `1cb895f`; then tell Tau Alpha the
-published version (their A038/R-6; TAU 0.9 will ask for Omega 0.6.9).
+**Next (each needs the owner):** the Experimental build of `c7f412d` (publishes itself once Verify passes on `main`).
 
 
 ## 2026-12-24: a library that remembers, and card profiles
