@@ -1,6 +1,6 @@
 # Experimental: what is new and what does not work yet
 
-What the Experimental builds have that the newest Stable release (0.6.9) does not, and what both got at the same time. Plain words, for the people who use the app.
+What the Experimental builds have that the newest Stable release (0.6.10) does not, and what both got at the same time. Plain words, for the people who use the app.
 Edit this in the same commit as the change it describes; each build publishes it as its notes and in **View history**.
 
 ## New
@@ -26,7 +26,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 - Spectrum controls that come with Omega can be used for one game again, or replace the ones on the card when you send. Your own are kept.
 - Patch games (IPS, BPS, UPS and more) into a new file. The original stays as it is.
 - Choose games while the card is not plugged in, and send them when it is.
-- **See which cores people like and play.** The Marketplace shows star ratings and player counts, and can sort by Most played or Highest rated. Tau Omega only reads these figures; it sends nothing about you.
+- **See which cores people like and play** (also in Stable 0.6.10). The Marketplace shows star ratings and player counts, and can sort by Most played or Highest rated. Tau Omega only reads these figures; it sends nothing about you.
 - Compare cores in the Marketplace, and give Jotego arcade cores readable names on the Pocket.
 - Bit, an assistant that finds games and prepares cards. It works on this computer; an online service is optional.
 
@@ -44,7 +44,7 @@ Edit this in the same commit as the change it describes; each build publishes it
 
 ## Fixed
 - Meter presets now show up on TAU 0.7.5 and later (also in Stable 0.6.9). If you saved presets for such a version before, please make them again.
-- Tau Gallery shows its own picture in the Marketplace, installs from its own releases and gets its own updates. Tau Omega took it for Tau.
+- Tau Gallery shows its own picture in the Marketplace, installs from its own releases and gets its own updates (also in Stable 0.6.10). Tau Omega took it for Tau.
 - Installing a TAU package, or undoing one, never replaces your saves or your music library.
 - An Experimental build no longer offers an older Stable release as an update when it starts. You can still switch to Stable in Settings.
 - Tau 0.8.0 installs again. Earlier Experimental builds refused it.

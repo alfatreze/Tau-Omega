@@ -21,9 +21,9 @@ browser suites on both branches (the eight old suites of Stable work again).
 **Hazard:** older Omega versions (0.6.8, and Experimental before this) lose the favorites when they change the library of a card with TAU 0.9. The trial
 package is for tests only: never publish it.
 
-**After the releases (2026-12-25, on `main`, not pushed).** 0.6.9 and 0.7.0-experimental.9 are published. The Marketplace shows ratings and player counts (D-053). Tau Gallery was taken for a Tau Alpha core because its id starts the same way (picture, download, updates, music pages); `core_update::is_tau_core` is now the one exact test. Stable 0.6.9 still has that fault.
+**After the releases (2026-12-25, on `main`, pushed at `4887ef5`).** 0.6.9 and 0.7.0-experimental.9 are published. The Marketplace shows ratings and player counts (D-053). Tau Gallery was taken for a Tau Alpha core because its id starts the same way (picture, download, updates, music pages); `core_update::is_tau_core` is now the one exact test. Both are also in Stable **0.6.10**, published the same day from `release/v0.6.10` (`bd8f2aa`, same worktree as 0.6.9). The Experimental build of `4887ef5` is not published: GitHub had no free Mac for one Verify job, three times.
 
-**Next (each needs the owner):** push `main` (publishes a new Experimental build); whether the Tau Gallery fix goes to Stable.
+**Next (each needs the owner):** get a new Experimental build out (restart that job, or push `main`).
 
 
 ## 2026-12-24: a library that remembers, and card profiles
